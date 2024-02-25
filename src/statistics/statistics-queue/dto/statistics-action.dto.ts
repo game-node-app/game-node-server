@@ -1,12 +1,13 @@
 import { StatisticsSourceType } from "../../statistics.constants";
-import { IsEnum, IsNotEmpty, IsString } from "class-validator";
-import { Transform } from "class-transformer";
+import { IsEnum, IsNotEmpty } from "class-validator";
+import { ApiProperty } from "@nestjs/swagger";
 
 export class StatisticsActionDto {
     @IsNotEmpty()
-    @IsString()
-    @Transform(({ value }) => (typeof value === "number" ? `${value}` : value))
-    sourceId: string;
+    @ApiProperty({
+        oneOf: [{ type: "string" }, { type: "number" }],
+    })
+    sourceId: string | number;
     @IsNotEmpty()
     @IsEnum(StatisticsSourceType)
     sourceType: StatisticsSourceType;
