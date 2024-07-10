@@ -1,5 +1,4 @@
 import {
-    Column,
     CreateDateColumn,
     Entity,
     OneToOne,
@@ -7,21 +6,12 @@ import {
     UpdateDateColumn,
 } from "typeorm";
 import { Profile } from "./profile.entity";
+import { PersistedImageDetails } from "../../utils/persisted-image-details.entity";
 
 @Entity()
-export class ProfileAvatar {
+export class ProfileAvatar extends PersistedImageDetails {
     @PrimaryGeneratedColumn()
     id: number;
-    @Column({ nullable: false })
-    mimetype: string;
-    @Column({ nullable: false })
-    extension: string;
-    @Column({ nullable: false })
-    size: number;
-    @Column({ nullable: false })
-    filename: string;
-    @Column({ nullable: false })
-    encoding: string;
     @OneToOne(() => Profile, (profile) => profile.avatar)
     profile: Profile;
     @CreateDateColumn()
