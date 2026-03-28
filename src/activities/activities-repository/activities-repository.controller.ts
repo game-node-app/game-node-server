@@ -14,6 +14,7 @@ import { PaginationInterceptor } from "../../interceptor/pagination.interceptor"
 import { AuthGuard } from "../../auth/auth.guard";
 import { Public } from "../../auth/public.decorator";
 import { Activity } from "./entities/activity.entity";
+import { ActivityType } from "../activities-queue/activities-queue.constants";
 
 @Controller("activities")
 @ApiTags("activities")
@@ -30,7 +31,9 @@ export class ActivitiesRepositoryController {
     @UseInterceptors(PaginationInterceptor)
     @Public()
     async findLatest(@Query() dto: FindLatestActivitiesDto) {
-        return this.activitiesRepositoryService.findLatest(dto);
+        return this.activitiesRepositoryService.findLatestExcludingTypes(dto, [
+            ActivityType.OBTAINED_GAME_ACHIEVEMENT,
+        ]);
     }
 
     @Get("detail/:id")
