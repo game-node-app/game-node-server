@@ -8,5 +8,6 @@ import { PreferredPlatformController } from "./preferred-platform.controller";
     imports: [TypeOrmModule.forFeature([PreferredPlatform])],
     providers: [PreferredPlatformService],
     controllers: [PreferredPlatformController],
+    exports: [PreferredPlatformService],
 })
 export class PreferredPlatformModule {}

@@ -1,4 +1,5 @@
 import {
+    BadRequestException,
     Inject,
     Injectable,
     Logger,
@@ -50,6 +51,27 @@ export interface LockoutState {
     isSuspended: boolean;
     isBanned: boolean;
 }
+
+/** Auth-side user data for staff lookup tools; profile data is joined by the caller. */
+export interface AuthUserSummary {
+    id: string;
+    email: string;
+    roles: string[];
+    banned: boolean;
+    banReason: string | null;
+    banExpires: Date | null;
+    createdAt: Date;
+}
+
+type AuthUserRow = {
+    id: string;
+    email: string;
+    role?: unknown;
+    banned?: boolean | null;
+    banReason?: string | null;
+    banExpires?: Date | null;
+    createdAt: Date;
+};
 
 /** Row shape of the Better Auth Stripe plugin's `subscription` table (design D4/D5). */
 export interface SupporterSubscriptionRow {
@@ -333,6 +355,12 @@ export class AuthService implements OnModuleDestroy {
                     ? new Date(Date.now() + expiresIn)
                     : null,
         });
+        await this.revokeAccess(userId);
+    }
+
+    /** Signs the user out everywhere and revokes their MCP refresh tokens and consents. */
+    async revokeAccess(userId: string) {
+        const ctx = await this.auth.$context;
         await ctx.internalAdapter.deleteUserSessions(userId);
         // Stops MCP clients from refreshing: access tokens are short-lived JWTs, refresh tokens are not.
         for (const model of ["oauthRefreshToken", "oauthConsent"]) {
@@ -341,6 +369,69 @@ export class AuthService implements OnModuleDestroy {
                 where: [{ field: "userId", value: userId }],
             });
         }
+    }
+
+    /** Lifts a ban or suspension; the ranking stops excluding the user without waiting for its cache TTL. */
+    async unlock(userId: string) {
+        const ctx = await this.auth.$context;
+        await ctx.internalAdapter.updateUser(userId, {
+            banned: false,
+            banReason: null,
+            banExpires: null,
+        });
+        await this.cache?.del(LOCKED_USERS_CACHE_KEY).catch(() => undefined);
+    }
+
+    /** Writes the comma-separated `role` string the admin plugin and getUserRoles read. */
+    async setRoles(userId: string, roles: EUserRoles[] | string[]) {
+        const unique = [...new Set(roles)];
+        const allowed: string[] = Object.values(EUserRoles);
+        if (
+            unique.length === 0 ||
+            unique.some((role) => !allowed.includes(role))
+        ) {
+            throw new BadRequestException(
+                `Roles must be a non-empty subset of: ${allowed.join(", ")}.`,
+            );
+        }
+        const ctx = await this.auth.$context;
+        await ctx.internalAdapter.updateUser(userId, {
+            role: unique.join(","),
+        });
+    }
+
+    /**
+     * Auth data for staff user lookup; usernames are searched through the profile search elsewhere.
+     * The adapter caps rows at 100, so the limit is the number of ids or one email.
+     */
+    async findUsers(filter: {
+        ids?: string[];
+        email?: string;
+    }): Promise<AuthUserSummary[]> {
+        const { ids, email } = filter;
+        const where = [
+            ...(ids?.length
+                ? [{ field: "id", operator: "in" as const, value: ids }]
+                : []),
+            ...(email ? [{ field: "email", value: email }] : []),
+        ];
+        if (where.length === 0) return [];
+        const ctx = await this.auth.$context;
+        const users = (await ctx.internalAdapter.listUsers(
+            Math.max(ids?.length ?? 0, 1),
+            undefined,
+            undefined,
+            where,
+        )) as AuthUserRow[];
+        return users.map((user) => ({
+            id: user.id,
+            email: user.email,
+            roles: parseRoles(user.role),
+            banned: !!user.banned,
+            banReason: user.banReason ?? null,
+            banExpires: user.banExpires ?? null,
+            createdAt: user.createdAt,
+        }));
     }
 
     /**
