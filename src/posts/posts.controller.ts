@@ -30,6 +30,8 @@ import { CursorPaginationInterceptor } from "../interceptor/cursor-pagination.in
 import { seconds, Throttle } from "@nestjs/throttler";
 import { Public } from "../auth/public.decorator";
 
+const POST_IMAGE_MAX_BYTES = 5 * 1024 * 1000;
+
 @Controller("posts/repository")
 @ApiTags("posts")
 @UseGuards(AuthGuard)
@@ -62,7 +64,12 @@ export class PostsController {
 
     @Post("image")
     @ApiConsumes("multipart/form-data")
-    @UseInterceptors(FileInterceptor("file"))
+    // Multer buffers in memory; without this limit the whole body is read before the size check.
+    @UseInterceptors(
+        FileInterceptor("file", {
+            limits: { fileSize: POST_IMAGE_MAX_BYTES, files: 1 },
+        }),
+    )
     @Throttle({ default: { limit: 10, ttl: seconds(60) } })
     async uploadPostImage(
         @Session() session: SessionContainer,
@@ -75,7 +82,7 @@ export class PostsController {
                         fileType: "image",
                     }),
                     new MaxFileSizeValidator({
-                        maxSize: 5 * 1024 * 1000,
+                        maxSize: POST_IMAGE_MAX_BYTES,
                     }),
                 ],
             }),
