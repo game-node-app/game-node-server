@@ -4,21 +4,59 @@ import {
     NotFoundException,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
+import type { CallToolResult } from "@modelcontextprotocol/server";
 import { EntityNotFoundError } from "typeorm";
-import { AuthService } from "../auth/auth.service";
-import { SearchService } from "../search/search.service";
-import { GameRepositoryService } from "../game/game-repository/game-repository.service";
-import { CollectionsService } from "../collections/collections.service";
-import { CollectionsEntriesService } from "../collections/collections-entries/collections-entries.service";
-import { CollectionEntryStatus as Status } from "../collections/collections-entries/collections-entries.constants";
-import { ReviewsService } from "../reviews/reviews.service";
-import { PostsService } from "../posts/posts.service";
-import { ExternalGameService } from "../game/external-game/external-game.service";
-import { EGameExternalGameCategory } from "../game/game-repository/game-repository.constants";
-import { McpToolsService } from "./mcp-tools.service";
+import { SearchService } from "../../search/search.service";
+import { GameRepositoryService } from "../../game/game-repository/game-repository.service";
+import { CollectionsService } from "../../collections/collections.service";
+import { CollectionsEntriesService } from "../../collections/collections-entries/collections-entries.service";
+import { CollectionEntryStatus as Status } from "../../collections/collections-entries/collections-entries.constants";
+import { ReviewsService } from "../../reviews/reviews.service";
+import { PostsService } from "../../posts/posts.service";
+import { ExternalGameService } from "../../game/external-game/external-game.service";
+import { EGameExternalGameCategory } from "../../game/game-repository/game-repository.constants";
+import { EUserRoles } from "../../utils/constants";
+import { registerTools } from "../mcp-registry";
+import type {
+    McpRegistryDeps,
+    McpToolContext,
+    McpToolDef,
+} from "../mcp-registry";
+import { CoreTools } from "./core.tools";
 
-describe("McpToolsService", () => {
-    const auth = { getLockoutStates: jest.fn() };
+const auth = { getLockoutStates: jest.fn() };
+
+/** Captures what the registry would register, so write lockout goes through the real path. */
+function register(defs: McpToolDef[], ctx: McpToolContext) {
+    const registered = new Map<
+        string,
+        { handler: (input: any) => Promise<CallToolResult> }
+    >();
+    const server = {
+        registerTool: (name: string, _config: unknown, handler: any) => {
+            registered.set(name, { handler });
+        },
+    };
+    registerTools(server as never, ctx, defs, {
+        authService: auth as unknown as McpRegistryDeps["authService"],
+        throttlerStorage: {} as McpRegistryDeps["throttlerStorage"],
+        auditLog: {
+            insert: jest.fn(async () => ({
+                identifiers: [],
+                generatedMaps: [],
+                raw: [],
+            })),
+            update: jest.fn(async () => ({
+                affected: 1,
+                generatedMaps: [],
+                raw: [],
+            })),
+        } as unknown as McpRegistryDeps["auditLog"],
+    });
+    return registered;
+}
+
+describe("CoreTools", () => {
     const search = { searchGames: jest.fn() };
     const games = { findOneByIdOrFail: jest.fn() };
     const collections = { findAllByUserIdWithPermissions: jest.fn() };
@@ -49,13 +87,12 @@ describe("McpToolsService", () => {
         startedAt: new Date("2026-01-01Z"),
         finishedAt: null,
     };
-    let service: McpToolsService;
+    let service: CoreTools;
 
     beforeEach(() => {
         jest.resetAllMocks();
-        service = new McpToolsService(
+        service = new CoreTools(
             new ConfigService({ DOMAIN_WEBSITE: "https://gamenode.test" }),
-            auth as unknown as AuthService,
             search as unknown as SearchService,
             games as unknown as GameRepositoryService,
             collections as unknown as CollectionsService,
@@ -79,19 +116,58 @@ describe("McpToolsService", () => {
         posts.create.mockResolvedValue({ id: "post" });
     });
 
+    it("exposes every core tool, with the mapping tools admin-only", () => {
+        const defs = service.tools();
+        expect(defs.map((def) => def.name).sort()).toEqual([
+            "add_game_to_library",
+            "create_post",
+            "dismiss_unmapped_game",
+            "get_game",
+            "get_library_entry",
+            "list_collections",
+            "list_unmapped_games",
+            "map_external_game",
+            "review_game",
+            "search_games",
+        ]);
+        expect(
+            defs
+                .filter((def) => def.roles)
+                .map((def) => def.name)
+                .sort(),
+        ).toEqual([
+            "dismiss_unmapped_game",
+            "list_unmapped_games",
+            "map_external_game",
+        ]);
+        expect(
+            defs
+                .filter((def) => def.kind !== "read")
+                .map((def) => def.name)
+                .sort(),
+        ).toEqual([
+            "add_game_to_library",
+            "create_post",
+            "dismiss_unmapped_game",
+            "map_external_game",
+            "review_game",
+        ]);
+    });
+
     it.each([
         { isSuspended: true, isBanned: false },
         { isSuspended: false, isBanned: true },
     ])("refuses all writes for a restricted user (%j)", async (state) => {
         auth.getLockoutStates.mockResolvedValue(new Map([["user", state]]));
+        const tools = register(service.tools(), { userId: "user", roles: [] });
         const results = await Promise.all([
-            service.createPost("user", { game_id: 1, content: "hello" }),
-            service.reviewGame("user", {
+            tools.get("create_post")!.handler({ game_id: 1, content: "hello" }),
+            tools.get("review_game")!.handler({
                 game_id: 1,
                 rating: 4,
                 overwrite: false,
             }),
-            service.addGameToLibrary("user", {
+            tools.get("add_game_to_library")!.handler({
                 game_id: 1,
                 status: Status.PLAYING,
                 platform_ids: [6],
@@ -470,7 +546,7 @@ describe("McpToolsService", () => {
                 id: 7,
                 name: "Metro Exodus",
             });
-            const result = await service.mapExternalGame("user", {
+            const result = await service.mapExternalGame({
                 id: 5,
                 game_id: 7,
             });
@@ -486,7 +562,7 @@ describe("McpToolsService", () => {
             externalGames.mapUnmappedGame.mockRejectedValue(
                 new ConflictException("A mapping already exists."),
             );
-            const result = await service.mapExternalGame("user", {
+            const result = await service.mapExternalGame({
                 id: 5,
                 game_id: 7,
             });
@@ -499,22 +575,27 @@ describe("McpToolsService", () => {
         it("dismisses an entry, and reports one that is gone", async () => {
             externalGames.dismissUnmappedGame.mockResolvedValueOnce(undefined);
             expect(
-                (await service.dismissUnmappedGame("user", { id: 5 }))
+                (await service.dismissUnmappedGame({ id: 5 }))
                     .structuredContent,
             ).toEqual({ entry_id: 5, dismissed: true });
             externalGames.dismissUnmappedGame.mockRejectedValueOnce(
                 new NotFoundException("no longer active"),
             );
-            const result = await service.dismissUnmappedGame("user", { id: 5 });
+            const result = await service.dismissUnmappedGame({ id: 5 });
             expect(result.isError).toBe(true);
         });
 
-        it("refuses restricted users and allows bulk mappings and dismissals", async () => {
+        it("refuses restricted admins and allows bulk mappings and dismissals", async () => {
             auth.getLockoutStates.mockResolvedValueOnce(
                 new Map([["user", { isBanned: true }]]),
             );
+            const tools = register(service.tools(), {
+                userId: "user",
+                roles: [EUserRoles.ADMIN],
+            });
             expect(
-                (await service.dismissUnmappedGame("user", { id: 5 })).isError,
+                (await tools.get("dismiss_unmapped_game")!.handler({ id: 5 }))
+                    .isError,
             ).toBe(true);
             expect(externalGames.dismissUnmappedGame).not.toHaveBeenCalled();
 
@@ -525,18 +606,15 @@ describe("McpToolsService", () => {
             for (let i = 0; i < 12; i++) {
                 expect(
                     (
-                        await service.mapExternalGame("other", {
+                        await service.mapExternalGame({
                             id: i + 1,
                             game_id: 7,
                         })
                     ).isError,
                 ).toBeFalsy();
                 expect(
-                    (
-                        await service.dismissUnmappedGame("other", {
-                            id: i + 100,
-                        })
-                    ).isError,
+                    (await service.dismissUnmappedGame({ id: i + 100 }))
+                        .isError,
                 ).toBeFalsy();
             }
             expect(externalGames.mapUnmappedGame).toHaveBeenCalledTimes(12);

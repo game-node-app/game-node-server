@@ -74,5 +74,17 @@ import { LinaReceptionService } from "./lina-reception.service";
         GuildContractsService,
         GuildScheduler,
     ],
+    exports: [
+        GuildAccessService,
+        GuildContractsService,
+        GuildBoardService,
+        GuildProfileService,
+        GuildRewardsService,
+        GuildEmporiumService,
+        GuildPassportService,
+        GuildChainsService,
+        GuildBountiesService,
+        GuildAdminService,
+    ],
 })
 export class GuildModule {}

@@ -75,6 +75,14 @@ import { NotificationsModule } from "../notifications/notifications.module";
         AwardsNominationController,
         AwardsBallotController,
     ],
-    exports: [AwardsPlayContextService],
+    exports: [
+        AwardsService,
+        AwardsBallotService,
+        AwardsNominationService,
+        AwardsVoteService,
+        AwardsResultService,
+        AwardsAdminService,
+        AwardsPlayContextService,
+    ],
 })
 export class AwardsModule {}

@@ -1,4 +1,10 @@
-import { HttpException, HttpStatus, Injectable, Logger, Optional } from "@nestjs/common";
+import {
+    HttpException,
+    HttpStatus,
+    Injectable,
+    Logger,
+    Optional,
+} from "@nestjs/common";
 import { ReviewComment } from "./entity/review-comment.entity";
 import { DataSource, IsNull, Repository } from "typeorm";
 import { CreateCommentDto } from "./dto/create-comment.dto";
@@ -120,6 +126,18 @@ export class CommentService {
                     HttpStatus.BAD_REQUEST,
                 );
         }
+    }
+
+    /** Comments authored by a user across the three comment tables. */
+    async countByUserId(userId: string): Promise<number> {
+        const counts = await Promise.all(
+            [ReviewComment, ActivityComment, PostComment].map((entity) =>
+                this.dataSource
+                    .getRepository(entity)
+                    .countBy({ profileUserId: userId }),
+            ),
+        );
+        return counts.reduce((total, count) => total + count, 0);
     }
 
     async findOneById(
@@ -264,7 +282,10 @@ export class CommentService {
                     profileUserId: userId,
                     content,
                     childOfId: childOf || null,
-                    statisticsTargetId: await createStatisticsTarget(manager, CommentSourceToStatisticsSource[sourceType]),
+                    statisticsTargetId: await createStatisticsTarget(
+                        manager,
+                        CommentSourceToStatisticsSource[sourceType],
+                    ),
                     [targetRelationProperty]: sourceId,
                 } as any);
                 const savedComment = (await commentRepo.save(
@@ -343,7 +364,10 @@ export class CommentService {
                 CommentSourceToStatisticsSource[dto.sourceType],
                 commentId,
             );
-            const result = await repository.delete({ profileUserId: userId, id: commentId } as any);
+            const result = await repository.delete({
+                profileUserId: userId,
+                id: commentId,
+            } as any);
             if (result.affected) {
                 await this.notificationsLifecycleService?.invalidateComment(
                     commentId,

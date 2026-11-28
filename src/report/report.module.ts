@@ -18,5 +18,6 @@ import { PostsModule } from "../posts/posts.module";
     ],
     providers: [ReportService],
     controllers: [ReportController],
+    exports: [ReportService],
 })
 export class ReportModule {}
