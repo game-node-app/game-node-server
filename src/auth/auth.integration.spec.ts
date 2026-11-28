@@ -7,7 +7,7 @@ import {
     VersioningType,
 } from "@nestjs/common";
 import { ConfigModule, ConfigService } from "@nestjs/config";
-import { CacheModule } from "@nestjs/cache-manager";
+import { CacheModule, CACHE_MANAGER, Cache } from "@nestjs/cache-manager";
 import { seconds, ThrottlerModule } from "@nestjs/throttler";
 import { Test } from "@nestjs/testing";
 import { TypeOrmModule } from "@nestjs/typeorm";
@@ -24,6 +24,7 @@ import { Public } from "./public.decorator";
 import { Roles } from "./roles.decorator";
 import { Session, SessionContainer } from "./session.decorator";
 import { EUserRoles } from "../utils/constants";
+import { MCP_TOOL_SCOPES } from "../mcp/mcp.constants";
 import { UploadModule } from "../upload/upload.module";
 import { NotificationsModule } from "../notifications/notifications.module";
 import { ProfileVideoProcessor } from "../profile/profile-video/profile-video.processor";
@@ -811,6 +812,135 @@ describe("Better Auth integration (dev MySQL)", () => {
         });
     });
 
+    describe("user administration helpers", () => {
+        const lockoutCache = () => app.get<Cache>(CACHE_MANAGER);
+
+        it("unlocks a banned user, clears the ban fields and the lockout cache", async () => {
+            const identity = randomUUID();
+            const address = email();
+            const { userId } = await signIn("google", {
+                id: identity,
+                email: address,
+                emailVerified: true,
+            });
+            await authService.lockOut(userId, { reason: "test" });
+            await lockoutCache().del("auth:locked-users");
+            expect(await authService.getLockedUserIds()).toContain(userId);
+
+            await authService.unlock(userId);
+
+            expect(
+                (await authService.getLockoutStates([userId])).get(userId),
+            ).toEqual({ isSuspended: false, isBanned: false });
+            const [row] = await dataSource.query(
+                "SELECT banned, banReason, banExpires FROM `user` WHERE id = ?",
+                [userId],
+            );
+            expect(row.banned).toBeFalsy();
+            expect(row.banReason).toBeNull();
+            expect(row.banExpires).toBeNull();
+            // The cached list is dropped, not rebuilt from the pre-unlock data.
+            expect(await authService.getLockedUserIds()).not.toContain(userId);
+            const again = await signIn("google", {
+                id: identity,
+                email: address,
+                emailVerified: true,
+            });
+            expect(again.userId).toBe(userId);
+        });
+
+        it("sets the comma-separated roles getUserRoles reads", async () => {
+            const { userId } = await signIn("google", {
+                id: randomUUID(),
+                email: email(),
+                emailVerified: true,
+            });
+
+            await authService.setRoles(userId, [
+                EUserRoles.USER,
+                EUserRoles.EDITOR,
+            ]);
+
+            expect(await authService.getUserRoles(userId)).toEqual([
+                "user",
+                "editor",
+            ]);
+            const [row] = await dataSource.query(
+                "SELECT role FROM `user` WHERE id = ?",
+                [userId],
+            );
+            expect(row.role).toBe("user,editor");
+        });
+
+        it("rejects an empty or unknown role list without changing roles", async () => {
+            const { userId } = await signIn("google", {
+                id: randomUUID(),
+                email: email(),
+                emailVerified: true,
+            });
+
+            await expect(authService.setRoles(userId, [])).rejects.toThrow(
+                "Roles must be a non-empty subset",
+            );
+            await expect(
+                authService.setRoles(userId, [EUserRoles.USER, "superuser"]),
+            ).rejects.toThrow("Roles must be a non-empty subset");
+
+            expect(await authService.getUserRoles(userId)).toEqual(["user"]);
+        });
+
+        it("finds users by ids and by email", async () => {
+            const address = email();
+            const first = await signIn("google", {
+                id: randomUUID(),
+                email: email(),
+                emailVerified: true,
+            });
+            const second = await signIn("google", {
+                id: randomUUID(),
+                email: address,
+                emailVerified: true,
+            });
+            await authService.setRoles(second.userId, [
+                EUserRoles.USER,
+                EUserRoles.MOD,
+            ]);
+            await authService.lockOut(first.userId, {
+                reason: "test",
+                expiresIn: 3 * DAY,
+            });
+
+            const byIds = await authService.findUsers({
+                ids: [first.userId, second.userId],
+            });
+            expect(byIds.map((user) => user.id).sort()).toEqual(
+                [first.userId, second.userId].sort(),
+            );
+            const mod = byIds.find((user) => user.id === second.userId)!;
+            expect(mod).toMatchObject({
+                email: address,
+                roles: ["user", "mod"],
+                banned: false,
+                banReason: null,
+                banExpires: null,
+            });
+            expect(mod.createdAt).toBeInstanceOf(Date);
+            const suspended = byIds.find((user) => user.id === first.userId)!;
+            expect(suspended).toMatchObject({
+                banned: true,
+                banReason: "test",
+            });
+            expect(suspended.banExpires).toBeInstanceOf(Date);
+
+            const byEmail = await authService.findUsers({ email: address });
+            expect(byEmail).toHaveLength(1);
+            expect(byEmail[0].id).toBe(second.userId);
+
+            expect(await authService.findUsers({})).toEqual([]);
+            expect(await authService.findUsers({ ids: [] })).toEqual([]);
+        });
+    });
+
     describe("MCP discovery", () => {
         let api: string;
         beforeAll(() => {
@@ -828,6 +958,16 @@ describe("Better Auth integration (dev MySQL)", () => {
                     "games:read",
                     "posts:write",
                     "mappings:write",
+                    "profile:read",
+                    "profile:write",
+                    "social:read",
+                    "social:write",
+                    "play:read",
+                    "play:write",
+                    "admin:read",
+                    "admin:write",
+                    "admin:moderation",
+                    "blog:write",
                 ]),
             );
         });
@@ -1008,6 +1148,17 @@ describe("Better Auth integration (dev MySQL)", () => {
             expect(exchanged.body.refresh_token).toBeDefined();
         });
 
+        it("keeps a token issued before this change able to call add_game_to_library", async () => {
+            const oldScopes = ["games:read", "library:write", "offline_access"];
+            const { exchanged } = await connect(oldScopes);
+            const granted = claims(exchanged.body.access_token).scope.split(
+                " ",
+            );
+            expect(granted.sort()).toEqual([...oldScopes].sort());
+            // add_game_to_library already takes library:write, so the call needs no step-up.
+            expect(granted).toContain(MCP_TOOL_SCOPES.add_game_to_library);
+        });
+
         it("rotates refresh tokens and rejects reuse after the grace window", async () => {
             const { exchanged, token } = await connect();
             const first = exchanged.body.refresh_token;
@@ -1075,6 +1226,34 @@ describe("Better Auth integration (dev MySQL)", () => {
                     [user.userId],
                 ),
             ).toHaveLength(0);
+            const refreshed = await token({
+                grant_type: "refresh_token",
+                refresh_token: exchanged.body.refresh_token,
+            });
+            expect(refreshed.status).toBe(400);
+            expect(refreshed.body.error).toBe("invalid_grant");
+        });
+
+        it("revokes sessions and MCP grants without banning on revokeAccess", async () => {
+            const { user, exchanged, token } = await connect();
+
+            await authService.revokeAccess(user.userId);
+
+            await bearer("get", "/v1/auth-test/me", user.token).expect(401);
+            expect(await sessionsOf(user.userId)).toHaveLength(0);
+            for (const table of ["oauthRefreshToken", "oauthConsent"]) {
+                expect(
+                    await dataSource.query(
+                        `SELECT 1 FROM ${table} WHERE userId = ?`,
+                        [user.userId],
+                    ),
+                ).toHaveLength(0);
+            }
+            expect(
+                (await authService.getLockoutStates([user.userId])).get(
+                    user.userId,
+                ),
+            ).toEqual({ isSuspended: false, isBanned: false });
             const refreshed = await token({
                 grant_type: "refresh_token",
                 refresh_token: exchanged.body.refresh_token,

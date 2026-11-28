@@ -11,7 +11,6 @@ import { PsnSyncModule } from "../sync/psn/psn-sync.module";
 import { ExternalGameModule } from "../game/external-game/external-game.module";
 import { XboxSyncModule } from "../sync/xbox/xbox-sync.module";
 import { ImporterSearchService } from "./importer-search/importer-search.service";
-import { PreferredPlatformModule } from "../preferred-platform/preferred-platform.module";
 import { GameRepositoryModule } from "../game/game-repository/game-repository.module";
 import { CollectionEntry } from "../collections/collections-entries/entities/collection-entry.entity";
 import { Game } from "../game/game-repository/entities/game.entity";
@@ -55,6 +54,6 @@ import { LevelModule } from "../level/level.module";
         ImporterBatchEffectsService,
     ],
     controllers: [ImporterController],
-    exports: [ImporterService],
+    exports: [ImporterService, ImporterBatchImportService],
 })
 export class ImporterModule {}

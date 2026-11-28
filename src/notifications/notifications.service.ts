@@ -257,6 +257,24 @@ export class NotificationsService {
         return { success: true, unreadCount: await this.countUnread(userId) };
     }
 
+    /** Marks the recipient's items as read at their current version. */
+    public async acknowledgeReadIds(
+        userId: string,
+        ids: number[],
+    ): Promise<{ success: boolean; unreadCount: number }> {
+        await this.notificationInboxRepository
+            .createQueryBuilder()
+            .update(NotificationInbox)
+            .set({ readVersion: () => "version" })
+            .where("id IN (:...ids) AND recipientUserId = :userId", {
+                ids,
+                userId,
+            })
+            .execute();
+
+        return { success: true, unreadCount: await this.countUnread(userId) };
+    }
+
     private async countUnread(userId: string): Promise<number> {
         return this.notificationInboxRepository
             .createQueryBuilder("inbox")

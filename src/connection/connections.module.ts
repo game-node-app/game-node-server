@@ -66,6 +66,7 @@ import { ImporterIgnoredEntry } from "../importer/entity/importer-ignored-entry.
     controllers: [ConnectionsController],
     exports: [
         ConnectionsService,
+        ConnectionsSummaryService,
         ConnectionCredentialCryptoService,
         ConnectionCredentialService,
         ConnectionAuthStateService,

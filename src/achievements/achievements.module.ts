@@ -67,6 +67,12 @@ import { ActivitiesQueueModule } from "../activities/activities-queue/activities
         AchievementsProgressService,
         AchievementsAdminService,
     ],
-    exports: [AchievementsQueueService, AchievementsProgressService],
+    exports: [
+        AchievementsService,
+        AchievementsQueueService,
+        AchievementsProgressService,
+        AchievementsAdminService,
+        AchievementsCodeService,
+    ],
 })
 export class AchievementsModule {}

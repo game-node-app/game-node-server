@@ -96,6 +96,7 @@ services:
       PUBLIC_URL: ${BLOG_CMS_PUBLIC_URL:?set BLOG_CMS_PUBLIC_URL}
       BLOG_REFERENCE_API_URL: http://server:5000/v1
       BLOG_CMS_PREVIEW_TOKEN: ${BLOG_CMS_PREVIEW_TOKEN:?set BLOG_CMS_PREVIEW_TOKEN}
+      BLOG_CMS_EDITOR_TOKEN: ${BLOG_CMS_EDITOR_TOKEN:-}
       STORAGE_LOCATIONS: private
       # Assets live in R2 under cms/ of the shared uploads bucket; /directus/uploads stays local for blog-media staging.
       STORAGE_PRIVATE_DRIVER: s3

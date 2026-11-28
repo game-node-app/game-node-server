@@ -42,6 +42,7 @@ import { LibrariesModule } from "../libraries/libraries.module";
     ],
     controllers: [NotificationsController],
     exports: [
+        NotificationsService,
         NotificationsOutboxService,
         NotificationsRelayService,
         NotificationsProjectorService,

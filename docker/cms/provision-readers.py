@@ -1,4 +1,4 @@
-"""Provision separate server-only Directus readers using supplied static tokens."""
+"""Provision separate server-only Directus service accounts using supplied static tokens."""
 import json
 import os
 import urllib.error
@@ -23,9 +23,10 @@ def request(method, path, body=None, token=None):
 accounts = [(name, os.environ[email], os.environ[token]) for name, email, token in [
     ('Blog delivery', 'CMS_DELIVERY_EMAIL', 'BLOG_CMS_DELIVERY_TOKEN'),
     ('Blog preview', 'CMS_PREVIEW_EMAIL', 'BLOG_CMS_PREVIEW_TOKEN'),
+    ('MCP Editor', 'CMS_EDITOR_EMAIL', 'BLOG_CMS_EDITOR_TOKEN'),
 ]]
-if accounts[0][1].lower() == accounts[1][1].lower() or accounts[0][2] == accounts[1][2] or any(len(item[2]) < 32 for item in accounts):
-    raise ValueError('Readers require distinct emails and distinct tokens of at least 32 characters')
+if len({email.lower() for _, email, _ in accounts}) != len(accounts) or len({token for *_, token in accounts}) != len(accounts) or any(len(token) < 32 for _, _, token in accounts):
+    raise ValueError('Service accounts require distinct emails and distinct tokens of at least 32 characters')
 login = request('POST', '/auth/login', {'email': os.environ['CMS_ADMIN_EMAIL'], 'password': os.environ['CMS_ADMIN_PASSWORD']})
 admin = login['data']['access_token']
 for name, email, secret in accounts:
@@ -37,7 +38,7 @@ for name, email, secret in accounts:
     users = request('GET', '/users?' + urllib.parse.urlencode({'filter[email][_eq]': email}), token=admin)['data']
     if users:
         if len(users) != 1 or users[0]['role'] != role:
-            raise RuntimeError('Reader email belongs to a different role')
+            raise RuntimeError('Service email belongs to a different role')
         request('PATCH', '/users/' + users[0]['id'], {'token': secret, 'status': 'active'}, admin)
     else:
         request('POST', '/users', {'email': email, 'role': role, 'token': secret, 'status': 'active'}, admin)

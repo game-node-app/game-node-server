@@ -9,5 +9,6 @@ import { GameFilterModule } from "../game/game-filter/game-filter.module";
     imports: [CollectionsEntriesModule, GameRepositoryModule, GameFilterModule],
     providers: [RecommendationService],
     controllers: [RecommendationController],
+    exports: [RecommendationService],
 })
 export class RecommendationModule {}

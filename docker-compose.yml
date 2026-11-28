@@ -100,6 +100,7 @@ services:
       ADMIN_EMAIL: ${CMS_ADMIN_EMAIL:?set CMS_ADMIN_EMAIL in .env}
       ADMIN_PASSWORD: ${CMS_ADMIN_PASSWORD:?set CMS_ADMIN_PASSWORD in .env}
       BLOG_CMS_PREVIEW_TOKEN: ${BLOG_CMS_PREVIEW_TOKEN:-}
+      BLOG_CMS_EDITOR_TOKEN: ${BLOG_CMS_EDITOR_TOKEN:-}
       DB_CLIENT: sqlite3
       DB_FILENAME: /directus/database/cms.sqlite
       PUBLIC_URL: ${BLOG_CMS_PUBLIC_URL:-http://localhost:8055}
@@ -165,6 +166,7 @@ services:
       ADMIN_EMAIL: ${CMS_ADMIN_EMAIL:?set CMS_ADMIN_EMAIL in .env}
       ADMIN_PASSWORD: ${CMS_ADMIN_PASSWORD:?set CMS_ADMIN_PASSWORD in .env}
       BLOG_CMS_PREVIEW_TOKEN: ${BLOG_CMS_PREVIEW_TOKEN:-}
+      BLOG_CMS_EDITOR_TOKEN: ${BLOG_CMS_EDITOR_TOKEN:-}
       BLOG_REFERENCE_API_URL: ${BLOG_REFERENCE_API_URL:-http://host.docker.internal:5000/v1}
       DB_CLIENT: mysql
       DB_HOST: cms-load-mysql

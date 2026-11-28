@@ -9,7 +9,8 @@ import { NestExpressApplication } from "@nestjs/platform-express";
 import duration from "dayjs/plugin/duration";
 import dayjs from "dayjs";
 import { publicImagesDir } from "./utils/constants";
-import { json, urlencoded } from "express";
+import { urlencoded } from "express";
+import { ConfigService } from "@nestjs/config";
 import { AuthService } from "./auth/auth.service";
 import { mountAuth } from "./auth/mount-auth";
 import * as fs from "fs";
@@ -27,6 +28,7 @@ import cluster from "node:cluster";
 import { RUNS_BACKGROUND_WORK } from "./utils/app-role";
 import { limitConcurrencyPerClient } from "./utils/client-concurrency";
 import { dropSpoofedClientIp } from "./utils/client-ip";
+import { createMcpBodyParser, jsonExceptMcp } from "./mcp/mcp-body-parser";
 
 dayjs.extend(duration);
 
@@ -64,8 +66,9 @@ async function bootstrap() {
 
     mountAuth(app.getHttpAdapter().getInstance(), app.get(AuthService));
 
-    // No JSON body needs more; a larger one costs real CPU to parse and validate before any check can reject it.
-    app.use(json({ limit: "1mb" }));
+    // No JSON body needs more than 1 MB; /v1/mcp gets a larger parser after the token check (D9b).
+    app.use(jsonExceptMcp);
+    app.use(createMcpBodyParser(app.get(ConfigService)));
     app.use(urlencoded({ extended: true }));
 
     app.useGlobalPipes(

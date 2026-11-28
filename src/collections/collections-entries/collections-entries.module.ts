@@ -38,6 +38,6 @@ import { GuildQueueModule } from "../../guild/guild-queue/guild-queue.module";
     ],
     controllers: [CollectionsEntriesController, CollectionsOrderingController],
     providers: [CollectionsEntriesService, CollectionsOrderingService],
-    exports: [CollectionsEntriesService],
+    exports: [CollectionsEntriesService, CollectionsOrderingService],
 })
 export class CollectionsEntriesModule {}
