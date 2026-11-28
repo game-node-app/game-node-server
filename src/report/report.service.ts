@@ -155,6 +155,19 @@ export class ReportService {
         }
     }
 
+    /** Reports filed against a user, newest first; used by the staff user lookup. */
+    async findAllByTargetProfileUserId(
+        targetProfileUserId: string,
+        dto?: { offset?: number; limit?: number },
+    ) {
+        return this.reportRepository.findAndCount({
+            where: { targetProfileUserId },
+            order: { createdAt: "DESC" },
+            take: dto?.limit ?? 20,
+            skip: dto?.offset ?? 0,
+        });
+    }
+
     async findAllByLatest(dto: FindLatestReportRequestDto) {
         const baseFindOptions = buildBaseFindOptions<Report>(dto);
         const whereOptions: FindOptionsWhere<Report> = {};
@@ -258,12 +271,17 @@ export class ReportService {
                     if (kind !== "comment")
                         await deactivateStatisticsContent(manager, kind, id);
                     else {
-                        const sourceType = entity === ReviewComment
-                            ? StatisticsSourceType.REVIEW_COMMENT
-                            : entity === PostComment
-                              ? StatisticsSourceType.POST_COMMENT
-                              : StatisticsSourceType.ACTIVITY_COMMENT;
-                        await deactivateStatisticsSource(manager, sourceType, id);
+                        const sourceType =
+                            entity === ReviewComment
+                                ? StatisticsSourceType.REVIEW_COMMENT
+                                : entity === PostComment
+                                  ? StatisticsSourceType.POST_COMMENT
+                                  : StatisticsSourceType.ACTIVITY_COMMENT;
+                        await deactivateStatisticsSource(
+                            manager,
+                            sourceType,
+                            id,
+                        );
                     }
                     const removed = await repository.delete({
                         id,

@@ -131,7 +131,7 @@ for collection, meta in {
     request('PATCH', '/collections/' + collection, {'meta': meta}, token)
 if request('GET', '/items/blog_tags/review', token=token)[0] != 200:
     request('POST', '/items/blog_tags', {'id': 'review', 'name': 'Review'}, token)
-def configure_role(name, app_access, actions):
+def configure_role(name, app_access, permissions_by_collection):
     query_name = name.replace(' ', '%20')
     _, policies = request('GET', '/policies?filter[name][_eq]=' + query_name, token=token)
     if not policies['data']:
@@ -150,7 +150,7 @@ def configure_role(name, app_access, actions):
         request('POST', '/access', {'role': role, 'policy': policy}, token)
     _, existing = request('GET', '/permissions?filter[policy][_eq]=' + policy, token=token)
     grants = {(entry['collection'], entry['action']): entry['id'] for entry in existing['data']}
-    for collection in collections:
+    for collection, actions in permissions_by_collection.items():
         for action in actions:
             live = {'_and': [{'status': {'_eq': 'published'}}, {'published_at': {'_lte': '$NOW'}}]}
             published = {'translations': live}
@@ -162,13 +162,19 @@ def configure_role(name, app_access, actions):
                 request('PATCH', '/permissions/' + str(grant), {'fields': ['*'], 'permissions': permissions}, token)
             else:
                 request('POST', '/permissions', {'policy': policy, 'collection': collection, 'action': action, 'fields': ['*'], 'permissions': permissions}, token)
-    if name in ('Blog editor', 'Blog preview'):
-        for action in (actions if name == 'Blog editor' else ['read']):
-            if ('directus_files', action) not in grants:
-                request('POST', '/permissions', {'policy': policy, 'collection': 'directus_files', 'action': action, 'fields': ['*'], 'permissions': {}}, token)
 
-configure_role('Blog editor', True, ['create', 'read', 'update', 'delete'])
-configure_role('Blog delivery', False, ['read'])
-configure_role('Blog preview', False, ['read'])
-print('Configured blog editor, delivery and preview collection permissions')
+everything = ['create', 'read', 'update', 'delete']
+read_only = ['read']
+configure_role('Blog editor', True, {**{name: everything for name in collections}, 'directus_files': everything})
+configure_role('Blog delivery', False, {name: read_only for name in collections})
+configure_role('Blog preview', False, {**{name: read_only for name in collections}, 'directus_files': read_only})
+# MCP blog writes: full CRUD on content rows, create/read only on tags and files, nothing on system collections.
+configure_role('MCP Editor', False, {
+    'blog_articles': everything,
+    'blog_translations': everything,
+    'blog_article_tags': everything,
+    'blog_tags': ['create', 'read'],
+    'directus_files': ['create', 'read'],
+})
+print('Configured blog editor, delivery, preview and MCP editor collection permissions')
 print('Apply docker/cms/model-constraints.sql to the dedicated MySQL database before use.')

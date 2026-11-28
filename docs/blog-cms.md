@@ -17,7 +17,8 @@ before switching an application deployment to this CMS-backed API.
    Configure the root `.env` from `.env.example`, or supply its variables through
    Coolify. Set unique random secrets and the acquired grant key, and restrict
    any local secret file to mode 600. The
-   delivery and preview tokens must be different and at least 32 characters.
+   delivery, preview and editor tokens must be different from each other and
+   at least 32 characters.
    Configure `BLOG_CMS_PUBLIC_URL` as the HTTPS staff origin, without a trailing
    slash. The key and tokens stay in the secret file, never in the repository.
 2. Start the CMS on the same host as the application:
@@ -41,20 +42,22 @@ before switching an application deployment to this CMS-backed API.
    application at `http://server:5000/v1` for game and profile checks. CMS
    credentials do not grant access to application data or community uploads.
 3. Provision the model and service accounts on the new CMS. Choose distinct
-   emails for the two service accounts. The CMS has no host port, so the
+   emails for the three service accounts. The CMS has no host port, so the
    scripts run in a temporary container on the private `game_node_app` network.
    Run these commands on the VPS from a checkout of the repository, with
-   `CMS_ADMIN_EMAIL`, `CMS_ADMIN_PASSWORD`, `BLOG_CMS_DELIVERY_TOKEN` and
-   `BLOG_CMS_PREVIEW_TOKEN` exported with the values set in Coolify:
+   `CMS_ADMIN_EMAIL`, `CMS_ADMIN_PASSWORD`, `BLOG_CMS_DELIVERY_TOKEN`,
+   `BLOG_CMS_PREVIEW_TOKEN` and `BLOG_CMS_EDITOR_TOKEN` exported with the values
+   set in Coolify:
 
    ```sh
    export CMS_DELIVERY_EMAIL=blog-delivery@example.com
    export CMS_PREVIEW_EMAIL=blog-preview@example.com
+   export CMS_EDITOR_EMAIL=blog-mcp-editor@example.com
    cms_script() {
      docker run --rm --network game_node_app -v "$PWD/docker/cms:/cms:ro" \
        -e CMS_URL=http://blog-cms:8055 -e CMS_ADMIN_EMAIL -e CMS_ADMIN_PASSWORD \
-       -e CMS_DELIVERY_EMAIL -e CMS_PREVIEW_EMAIL \
-       -e BLOG_CMS_DELIVERY_TOKEN -e BLOG_CMS_PREVIEW_TOKEN \
+       -e CMS_DELIVERY_EMAIL -e CMS_PREVIEW_EMAIL -e CMS_EDITOR_EMAIL \
+       -e BLOG_CMS_DELIVERY_TOKEN -e BLOG_CMS_PREVIEW_TOKEN -e BLOG_CMS_EDITOR_TOKEN \
        python:3.13-alpine python "/cms/$1"
    }
    cms_script setup.py
@@ -62,20 +65,26 @@ before switching an application deployment to this CMS-backed API.
    docker exec -i "$MYSQL_CONTAINER" \
      sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -u root blog_cms' < docker/cms/model-constraints.sql
    cms_script provision-readers.py
+   cms_script check-roles.py
    ```
 
    Use individual Directus accounts with the `Blog editor` role for human
    writers. The `Blog delivery` account reads only eligible published data; the
    `Blog preview` account can read drafts and private files but cannot write.
-   Anonymous raw CMS content and asset reads are denied. The grant must be
-   active before the filtered policies are provisioned.
-4. Supply `BLOG_CMS_PUBLIC_URL`, `BLOG_CMS_DELIVERY_TOKEN`, and
-   `BLOG_CMS_PREVIEW_TOKEN` to the application's deployment environment using
-   the same values. The production Compose file connects the server to
-   `http://blog-cms:8055` and mounts `gamenode-blog-public-media` read-only at
-   `/app/blog-public-media`. Compose creates the published-media volume and
-   the server waits for `cms-media-init` to set its ownership. Provision the
-   CMS model and reader accounts before enabling blog traffic. These local
+   The `MCP Editor` account is used only by the API's MCP blog tools: it can
+   create, read, update and delete articles, translations and tag links, and
+   create and read tags and files, but has no access to CMS users, roles,
+   policies or settings. Anonymous raw CMS content and asset reads are denied.
+   The grant must be active before the filtered policies are provisioned.
+4. Supply `BLOG_CMS_PUBLIC_URL`, `BLOG_CMS_DELIVERY_TOKEN`,
+   `BLOG_CMS_PREVIEW_TOKEN` and `BLOG_CMS_EDITOR_TOKEN` to the application's
+   deployment environment using the same values. The production Compose file
+   connects the server to `http://blog-cms:8055` and mounts
+   `gamenode-blog-public-media` read-only at `/app/blog-public-media`. Compose
+   creates the published-media volume and the server waits for `cms-media-init`
+   to set its ownership. Provision the CMS model and service accounts before
+   enabling blog traffic. Until `BLOG_CMS_EDITOR_TOKEN` is set, the MCP blog
+   tools return that the blog CMS is unavailable and write nothing. These local
    volumes are shared on one host; a multi-host
    deployment needs shared storage with the same write/read-only separation.
 5. Run the database migration only after checking the target database. It drops

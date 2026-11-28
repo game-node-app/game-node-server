@@ -198,6 +198,18 @@ export class ProfileService {
         });
     }
 
+    async findOneByUsername(username: string): Promise<Profile | null> {
+        return await this.profileRepository.findOne({
+            where: {
+                username,
+            },
+            relations: {
+                avatar: true,
+                banner: true,
+            },
+        });
+    }
+
     /** Batch counterpart of `findOneById`; missing ids are simply not returned. */
     async findManyByIds(userIds: string[]): Promise<Profile[]> {
         if (userIds.length === 0) return [];

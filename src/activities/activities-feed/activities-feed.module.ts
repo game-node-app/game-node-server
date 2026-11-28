@@ -14,5 +14,6 @@ import { ActivitiesRepositoryModule } from "../activities-repository/activities-
     ],
     controllers: [ActivitiesFeedController],
     providers: [ActivitiesFeedService],
+    exports: [ActivitiesFeedService],
 })
 export class ActivitiesFeedModule {}

@@ -1,18 +1,30 @@
-import { All, Controller, HttpCode, Post, Req, Res } from "@nestjs/common";
+import {
+    All,
+    Controller,
+    HttpCode,
+    Inject,
+    Post,
+    Req,
+    Res,
+} from "@nestjs/common";
 import { ApiExcludeController } from "@nestjs/swagger";
 import { ConfigService } from "@nestjs/config";
+import { InjectRepository } from "@nestjs/typeorm";
+import { ThrottlerStorage } from "@nestjs/throttler";
+import { McpServer } from "@modelcontextprotocol/server";
 import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
-import { createMcpProtectedRequestHandler } from "@better-auth/mcp";
-import { fromNodeHeaders } from "better-auth/node";
+import { Repository } from "typeorm";
 import type {
     Request as ExpressRequest,
     Response as ExpressResponse,
 } from "express";
 import { AuthService } from "../auth/auth.service";
 import { EUserRoles } from "../utils/constants";
-import { MCP_PATH, MCP_TOOL_SCOPES } from "./mcp.constants";
-import { createMcpServer } from "./mcp-tools";
-import { McpToolsService } from "./mcp-tools.service";
+import { MCP_TOOL_SCOPES } from "./mcp.constants";
+import { verifyMcpAccessToken } from "./mcp-body-parser";
+import { McpAuditLog } from "./entities/mcp-audit-log.entity";
+import { MCP_TOOL_PROVIDERS, registerTools } from "./mcp-registry";
+import type { McpToolContext, McpToolsProvider } from "./mcp-registry";
 
 /**
  * Stateless Streamable HTTP MCP endpoint at /v1/mcp, authenticated with the OAuth access tokens issued by
@@ -21,15 +33,16 @@ import { McpToolsService } from "./mcp-tools.service";
 @Controller("mcp")
 @ApiExcludeController()
 export class McpController {
-    private readonly resource: string;
-
     constructor(
         private readonly configService: ConfigService,
-        private readonly tools: McpToolsService,
         private readonly authService: AuthService,
-    ) {
-        this.resource = `${configService.getOrThrow<string>("DOMAIN_API")}${MCP_PATH}`;
-    }
+        @Inject(MCP_TOOL_PROVIDERS)
+        private readonly toolProviders: McpToolsProvider[],
+        @Inject(ThrottlerStorage)
+        private readonly throttlerStorage: ThrottlerStorage,
+        @InjectRepository(McpAuditLog)
+        private readonly auditLog: Repository<McpAuditLog>,
+    ) {}
 
     @Post()
     @HttpCode(200)
@@ -47,39 +60,28 @@ export class McpController {
             )
             .filter((scope) => scope !== undefined);
 
-        let userId: string | undefined;
-        const denied = await createMcpProtectedRequestHandler(
-            {
-                issuer: `${this.configService.getOrThrow<string>("DOMAIN_API")}/v1/auth`,
-                audience: this.resource,
-                requiredScopes,
-                jwtVerifyOptions: { requiredClaims: ["azp", "sub", "exp"] },
-                // Loopback, not DOMAIN_API: verifying a token shouldn't leave the process's own host.
-                jwksUrl: `http://127.0.0.1:${this.configService.get("SERVER_PORT") ?? 5000}/v1/auth/jwks`,
-            },
-            (_request, claims) => {
-                userId = claims.sub;
-                return new Response(null, { status: 204 });
-            },
-        )(
-            new Request(this.resource, {
-                method: "POST",
-                headers: fromNodeHeaders(req.headers),
-            }),
+        const { claims, denied } = await verifyMcpAccessToken(
+            this.configService,
+            req.headers,
+            requiredScopes,
         );
 
-        if (!userId) {
+        if (!claims) {
             res.status(denied.status);
             denied.headers.forEach((value, key) => res.setHeader(key, value));
             res.send(await denied.text());
             return;
         }
 
-        // Read on every request, so revoking the role takes effect before the token expires.
-        const isAdmin = (await this.authService.getUserRoles(userId)).includes(
-            EUserRoles.ADMIN,
-        );
-        const server = createMcpServer(this.tools, userId, isAdmin);
+        // Read on every request, so revoking a role takes effect before the token expires.
+        const roles = (await this.authService.getUserRoles(
+            claims.sub,
+        )) as EUserRoles[];
+        const server = this.createServer({
+            userId: claims.sub,
+            roles,
+            clientId: claims.azp,
+        });
         const transport = new NodeStreamableHTTPServerTransport({
             sessionIdGenerator: undefined,
             enableJsonResponse: true,
@@ -90,6 +92,22 @@ export class McpController {
         });
         await server.connect(transport);
         await transport.handleRequest(req, res, req.body);
+    }
+
+    /** One fresh server per request; role gating happens at registration. */
+    createServer(ctx: McpToolContext) {
+        const server = new McpServer({ name: "gamenode", version: "1.0.0" });
+        registerTools(
+            server,
+            ctx,
+            this.toolProviders.flatMap((provider) => provider.tools()),
+            {
+                authService: this.authService,
+                throttlerStorage: this.throttlerStorage,
+                auditLog: this.auditLog,
+            },
+        );
+        return server;
     }
 
     // Stateless: there is no session to stream to or terminate. Declared after POST, which keeps priority.
