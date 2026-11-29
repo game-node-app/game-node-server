@@ -32,12 +32,31 @@ const periodDays: Record<string, number> = {
 };
 const preparedPeriods = ["day", "week", "month", "quarter", "half_year", "year", "all"];
 const preparedTtlMs = 6 * 60 * 60_000;
-const warmedGameRankings: Array<{ mode: StatisticsRankingMode; period: string }> = [
-    { mode: StatisticsRankingMode.POPULAR, period: "week" },
-    { mode: StatisticsRankingMode.POPULAR, period: "month" },
-    { mode: StatisticsRankingMode.POPULAR, period: "all" },
+/** Top of a prepared game ranking kept per filter; any limit/offset inside it is a slice, never a query. */
+const preparedListSize = 200;
+// Explore's genre shelves; mirrors TRENDING_GENRE_IDS in game-node-clients.
+const exploreGenreIds = [12, 31, 5, 15, 13, 14, 10, 8, 4, 9];
+const warmedGameRankings: Array<{ mode: StatisticsRankingMode; period: string; criteria?: { genres: number[] } }> = [
+    ...preparedPeriods.flatMap((period) =>
+        [undefined, ...exploreGenreIds].map((genre) => ({
+            mode: StatisticsRankingMode.POPULAR,
+            period,
+            ...(genre === undefined ? {} : { criteria: { genres: [genre] } }),
+        })),
+    ),
     { mode: StatisticsRankingMode.RECENT, period: "week" },
 ];
+
+type PreparedGameList = { total: number; items: unknown[]; freshness: unknown };
+
+/** One cache key per filter, however the client spells it ({} vs none, array order). */
+function criteriaDigest(criteria: object | undefined): string {
+    const entries = Object.entries(criteria ?? {})
+        .filter(([, value]) => value !== undefined && value !== null && !(Array.isArray(value) && value.length === 0))
+        .map(([key, value]) => [key, Array.isArray(value) ? [...value].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)) : value] as const)
+        .sort(([a], [b]) => (a < b ? -1 : 1));
+    return createHash("sha256").update(JSON.stringify(entries)).digest("hex");
+}
 
 type SourceQuery = { from: string; where: string; parameters: unknown[]; id: string; alias: string };
 type ScoreQuery = { sql: string; parameters: unknown[] };
@@ -69,18 +88,18 @@ export class StatisticsRankingService {
             await Promise.all(batch.map((k) => this.refreshKey(k.sourceType, k.mode, k.period)));
         }
         await Promise.all(reviewKeys.map((k) => this.refreshKey(k.sourceType, k.mode, k.period)));
-        // Best effort: a warming failure must never fail the refresh that just published new scores.
-        await Promise.allSettled(
-            warmedGameRankings.map(({ mode, period }) =>
-                this.findRankings(undefined, {
-                    sourceType: StatisticsSourceType.GAME,
-                    mode,
-                    period,
-                    offset: 0,
-                    limit: 20,
-                }),
-            ),
-        );
+        // One at a time so warming never competes with reads for connections. Best effort: a warming
+        // failure must never fail the refresh that just published new scores.
+        for (const { mode, period, criteria } of warmedGameRankings) {
+            await this.findRankings(undefined, {
+                sourceType: StatisticsSourceType.GAME,
+                mode,
+                period,
+                criteria,
+                offset: 0,
+                limit: 1,
+            } as StatisticsRankingsRequestDto).catch(() => undefined);
+        }
     }
 
     private async refreshKey(
@@ -92,7 +111,8 @@ export class StatisticsRankingService {
         const from = period === "all" ? null : new Date(asOf.getTime() - (periodDays[period] ?? 7) * dayMs);
         const score = this.scoreQuery(mode, from, asOf, period === "all");
         const key = `${sourceType}:${mode}:${period}`;
-        const source = this.sourceQuery(sourceType);
+        // asOf adds the read's critic-count/upcoming filter, which drops ~85% of positive game scores no read can return.
+        const source = this.sourceQuery(sourceType, undefined, undefined, asOf);
         // Game reads only join prepared scores > 0, so storing zero rows (~90% of games) was pure write load.
         const positiveOnly = sourceType === StatisticsSourceType.GAME;
         const sourceFrom = positiveOnly
@@ -228,6 +248,12 @@ export class StatisticsRankingService {
         const preparedKey = rankingKey && sourceType === StatisticsSourceType.GAME
             ? `${cacheKey}:response:${asOfInstant.iso}`
             : null;
+        if (preparedGameKey) {
+            const list = await this.preparedGameList(manager, source, preparedGameKey, dto.criteria, asOfInstant);
+            // Pages past a truncated list fall through to the paged read below.
+            if (offset + limit <= list.items.length || list.items.length >= list.total)
+                return this.response(list.items.slice(offset, offset + limit), list.total, limit, offset, mode, asOfInstant, fromInstant, toInstant, list.freshness);
+        }
         if (preparedKey) {
             const prepared = await this.cache?.get<any>(preparedKey).catch(() => undefined);
             if (prepared) return prepared;
@@ -292,20 +318,7 @@ export class StatisticsRankingService {
                 ORDER BY ${order} LIMIT ? OFFSET ?`,
                 [...score.parameters, ...source.parameters, ...orderParameters, limit, offset],
             );
-        const items = rows.map((row: any) => {
-            const sourceId = sourceType === StatisticsSourceType.GAME ? safeCount(row.sourceId) : String(row.sourceId);
-            const score = Number(row.score);
-            if (!Number.isFinite(score) || score < 0) throw new Error("Ranking score is outside the supported numeric range");
-            if (sourceType === StatisticsSourceType.GAME && typeof sourceId === "number" && sourceId < 1)
-                throw new Error("Invalid game source identity");
-            return {
-                sourceType,
-                sourceId,
-                score,
-                viewsCount: safeCount(row.viewsCount),
-                likesCount: safeCount(row.likesCount),
-            };
-        });
+        const items = rows.map((row: any) => this.rankingItem(sourceType, row));
         await this.cache?.set(cacheKey, {
             items,
             total,
@@ -317,6 +330,49 @@ export class StatisticsRankingService {
         const response = this.response(items, total, limit, offset, mode, asOfInstant, fromInstant, toInstant, freshness);
         if (preparedKey) await this.cache?.set(preparedKey, response, preparedTtlMs).catch(() => undefined);
         return response;
+    }
+
+    private rankingItem(sourceType: StatisticsSourceType.GAME | StatisticsSourceType.REVIEW, row: any) {
+        const sourceId = sourceType === StatisticsSourceType.GAME ? safeCount(row.sourceId) : String(row.sourceId);
+        const score = Number(row.score);
+        if (!Number.isFinite(score) || score < 0) throw new Error("Ranking score is outside the supported numeric range");
+        if (sourceType === StatisticsSourceType.GAME && typeof sourceId === "number" && sourceId < 1)
+            throw new Error("Invalid game source identity");
+        return {
+            sourceType,
+            sourceId,
+            score,
+            viewsCount: safeCount(row.viewsCount),
+            likesCount: safeCount(row.likesCount),
+        };
+    }
+
+    /**
+     * The top of a prepared game ranking for one filter, shared by every limit/offset until the next refresh
+     * publishes a new computedAt. Like the prepared response cache, it is served as published between refreshes.
+     */
+    private async preparedGameList(
+        manager: EntityManager,
+        source: SourceQuery,
+        rankingKey: string,
+        criteria: object | undefined,
+        asOf: StatisticsInstant,
+    ): Promise<PreparedGameList> {
+        const key = `statistics:rank:v3:${definitionVersion}:list:${rankingKey}:${asOf.iso}:${criteriaDigest(criteria)}`;
+        const cached = await this.cache?.get<PreparedGameList>(key).catch(() => undefined);
+        if (cached) return cached;
+        const rows = await this.gameRankingPage(manager, source, preparedListSize, 0);
+        // A list shorter than its cap is the whole ranking, so its length is the total.
+        const total = rows.length < preparedListSize
+            ? rows.length
+            : safeCount((await manager.query(`SELECT COUNT(*) AS total ${source.from} WHERE ${source.where}`, source.parameters))[0]?.total ?? 0);
+        const list = {
+            total,
+            items: rows.map((row: any) => this.rankingItem(StatisticsSourceType.GAME, row)),
+            freshness: await this.freshness(manager),
+        };
+        await this.cache?.set(key, list, preparedTtlMs).catch(() => undefined);
+        return list;
     }
 
     private async gameRankingPage(manager: EntityManager, source: SourceQuery, limit: number, offset: number) {
