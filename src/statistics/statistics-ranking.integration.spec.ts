@@ -1,7 +1,7 @@
 import "reflect-metadata";
 import { randomInt, randomUUID } from "node:crypto";
 import { BadRequestException } from "@nestjs/common";
-import { DataSource } from "typeorm";
+import { DataSource, EntityManager } from "typeorm";
 import { createCache } from "cache-manager";
 import { createNotificationTestDataSource } from "../../test/notifications/notification-test-harness";
 import { StatisticsRankingService } from "./statistics-ranking.service";
@@ -543,6 +543,34 @@ describe("statistics rankings", () => {
         const refreshed = await rankings.findRankings(undefined, request);
         expect(refreshed.items.map((item: any) => item.sourceId)).toEqual([firstId]);
         await cache.disconnect();
+    });
+
+    it("loads a prepared game list once for requests that miss the cache together", async () => {
+        const firstId = 2_200_000_000 - randomInt(100_000);
+        const firstTarget = await createGame(firstId);
+        const secondTarget = await createGame(firstId + 1);
+        const key = "game:popular:week";
+        await dataSource.query(
+            `INSERT INTO ranking_score (rankingKey, targetId, score, definitionVersion, computedAt)
+             VALUES (?, ?, 1, 'engagement-v1', '2025-06-01 10:00:00'), (?, ?, 2, 'engagement-v1', '2025-06-01 10:00:00')`,
+            [key, firstTarget, key, secondTarget],
+        );
+        await dataSource.query("UPDATE ranking_score SET computedAt = '2025-06-01 10:00:00' WHERE rankingKey = ?", [key]);
+        const cache = createCache();
+        const rankings = new StatisticsRankingService(dataSource, cache);
+        const queries = jest.spyOn(EntityManager.prototype, "query");
+        const request = { sourceType: StatisticsSourceType.GAME, mode: "popular", period: "week",
+            criteria: { ids: [firstId, firstId + 1] }, limit: 2, offset: 0 } as any;
+        try {
+            const pages = await Promise.all(Array.from({ length: 5 }, () => rankings.findRankings(undefined, request)));
+            for (const page of pages)
+                expect(page.items.map((item: any) => item.sourceId)).toEqual([firstId + 1, firstId]);
+            const listQueries = queries.mock.calls.filter(([sql]) => String(sql).includes("SELECT g.id AS sourceId"));
+            expect(listQueries).toHaveLength(1);
+        } finally {
+            queries.mockRestore();
+            await cache.disconnect();
+        }
     });
 
     it("keeps both reviews cached and ranked when collection privacy changes", async () => {
