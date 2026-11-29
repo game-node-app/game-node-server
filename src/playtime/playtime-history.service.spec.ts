@@ -56,7 +56,7 @@ test("period filtering uses observation time instead of provider played dates", 
     });
     const createQueryBuilder = jest.fn(() => queryBuilder);
     const service = new PlaytimeHistoryService(
-        { createQueryBuilder } as any,
+        { createQueryBuilder, manager: { createQueryBuilder } } as any,
         {} as any,
     );
     const startDate = new Date("2026-10-11T12:00:00.000Z");
@@ -71,11 +71,15 @@ test("period filtering uses observation time instead of provider played dates", 
     });
 
     expect(queryBuilder.where).toHaveBeenCalledWith(
-        "ph.createdAt > :startDate AND ph.createdAt <= :endDate",
+        "observation.createdAt > :startDate AND observation.createdAt <= :endDate",
         { startDate, endDate },
     );
     // The second query fetches first observations for the estimate.
     expect(createQueryBuilder).toHaveBeenCalledTimes(2);
+    expect(queryBuilder.andWhere).toHaveBeenCalledWith(
+        "observation.source = :source",
+        { source: "psn" },
+    );
     expect(queryBuilder.andWhere).toHaveBeenCalledWith("ph.source = :source", {
         source: "psn",
     });
@@ -311,12 +315,11 @@ test("the Steam estimate query includes first observations after the window end"
             previousSyncAt: null,
         },
     ]);
-    const createQueryBuilder = jest
-        .fn()
-        .mockReturnValueOnce(totalsQuery)
-        .mockReturnValueOnce(estimateQuery);
     const service = new PlaytimeHistoryService(
-        { createQueryBuilder } as any,
+        {
+            createQueryBuilder: () => estimateQuery,
+            manager: { createQueryBuilder: () => totalsQuery },
+        } as any,
         {} as any,
     );
 
@@ -373,7 +376,7 @@ test("daily period grouping attributes increments to the observed UTC day", asyn
         ]),
     });
     const service = new PlaytimeHistoryService(
-        { createQueryBuilder: jest.fn(() => queryBuilder) } as any,
+        { manager: { createQueryBuilder: jest.fn(() => queryBuilder) } } as any,
         {} as any,
     );
     const start = new Date("2026-11-01T00:00:00.000Z");
@@ -388,11 +391,11 @@ test("daily period grouping attributes increments to the observed UTC day", asyn
         "DATE_FORMAT(ph.createdAt, '%Y-%m-%d'), ph.gameId, ph.platformId",
     );
     expect(queryBuilder.where).toHaveBeenCalledWith(
-        "ph.createdAt > :start AND ph.createdAt <= :end",
-        { start, end },
+        "observation.createdAt > :startDate AND observation.createdAt <= :endDate",
+        { startDate: start, endDate: end },
     );
     expect(queryBuilder.andWhere).toHaveBeenCalledWith(
-        "ph.profileUserId = :userId",
+        "observation.profileUserId = :userId",
         { userId: "user" },
     );
 });
@@ -423,7 +426,7 @@ test("guild mode sums only observations with a prior baseline", async () => {
     const queryBuilder = playtimeQueryBuilder();
     const createQueryBuilder = jest.fn(() => queryBuilder);
     const service = new PlaytimeHistoryService(
-        { createQueryBuilder } as any,
+        { createQueryBuilder, manager: { createQueryBuilder } } as any,
         {} as any,
     );
 
@@ -438,7 +441,7 @@ test("guild mode sums only observations with a prior baseline", async () => {
 
     // No first-observation estimate query: an initial lifetime import contributes zero.
     expect(createQueryBuilder).toHaveBeenCalledTimes(1);
-    expect(queryBuilder.andWhere).toHaveBeenCalledWith(
+    expect(queryBuilder.where).toHaveBeenCalledWith(
         expect.stringContaining("IS NOT NULL"),
     );
 });
@@ -446,7 +449,7 @@ test("guild mode sums only observations with a prior baseline", async () => {
 test("São Paulo day mode groups deltas by the fixed UTC-3 date", async () => {
     const queryBuilder = playtimeQueryBuilder();
     const service = new PlaytimeHistoryService(
-        { createQueryBuilder: jest.fn(() => queryBuilder) } as any,
+        { manager: { createQueryBuilder: jest.fn(() => queryBuilder) } } as any,
         {} as any,
     );
 
@@ -464,7 +467,7 @@ test("São Paulo day mode groups deltas by the fixed UTC-3 date", async () => {
     expect(queryBuilder.groupBy).toHaveBeenCalledWith(
         expect.stringContaining("CONVERT_TZ(ph.createdAt, '+00:00', '-03:00')"),
     );
-    expect(queryBuilder.andWhere).toHaveBeenCalledWith(
+    expect(queryBuilder.where).toHaveBeenCalledWith(
         expect.stringContaining("IS NOT NULL"),
     );
 });
