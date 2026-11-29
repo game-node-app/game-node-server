@@ -92,7 +92,8 @@ export class StatisticsRankingService {
         const from = period === "all" ? null : new Date(asOf.getTime() - (periodDays[period] ?? 7) * dayMs);
         const score = this.scoreQuery(mode, from, asOf, period === "all");
         const key = `${sourceType}:${mode}:${period}`;
-        const source = this.sourceQuery(sourceType);
+        // asOf adds the read's critic-count/upcoming filter, which drops ~85% of positive game scores no read can return.
+        const source = this.sourceQuery(sourceType, undefined, undefined, asOf);
         // Game reads only join prepared scores > 0, so storing zero rows (~90% of games) was pure write load.
         const positiveOnly = sourceType === StatisticsSourceType.GAME;
         const sourceFrom = positiveOnly

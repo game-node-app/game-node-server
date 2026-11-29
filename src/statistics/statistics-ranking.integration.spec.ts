@@ -325,14 +325,30 @@ describe("statistics rankings", () => {
         const firstId = 2_090_000_000 - randomInt(100_000);
         const scored = await createGame(firstId);
         const unscored = await createGame(firstId + 1);
+        // No read can return an unreviewed released game, so it is never prepared; an upcoming one still is.
+        const unreviewed = await createGame(firstId + 2, {
+            aggregatedRatingCount: 0,
+            firstReleaseDate: new Date("2020-01-01T00:00:00Z"),
+        });
+        const upcoming = await createGame(firstId + 3, {
+            aggregatedRatingCount: 0,
+            firstReleaseDate: new Date(Date.now() + 365 * 86_400_000),
+        });
         await setMetric(scored, "views", 4);
+        await setMetric(unreviewed, "views", 9);
+        await setMetric(upcoming, "views", 2);
         const rows = () => dataSource.query(
-            "SELECT targetId, score FROM ranking_score WHERE rankingKey = 'game:popular:all' AND targetId IN (?, ?)",
-            [scored, unscored],
+            "SELECT targetId, score FROM ranking_score WHERE rankingKey = 'game:popular:all' AND targetId IN (?, ?, ?) ORDER BY score DESC",
+            [scored, unscored, unreviewed],
         );
         try {
             await (service as any).refreshKey(StatisticsSourceType.GAME, "popular", "all");
             expect((await rows()).map((row: any) => [Number(row.targetId), Number(row.score)])).toEqual([[scored, 4]]);
+            const [prepared] = await dataSource.query(
+                "SELECT score FROM ranking_score WHERE rankingKey = 'game:popular:all' AND targetId = ?",
+                [upcoming],
+            );
+            expect(Number(prepared?.score)).toBe(2);
             await setMetric(scored, "views", 0);
             await (service as any).refreshKey(StatisticsSourceType.GAME, "popular", "all");
             expect(await rows()).toEqual([]);
