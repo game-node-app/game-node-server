@@ -11,7 +11,7 @@ import { StatisticsTarget } from "./statistics-target.entity";
 
 @Entity("ranking_score")
 @Unique("UQ_ranking_score_key_target", ["rankingKey", "targetId"])
-@Index("IDX_ranking_score_order", ["rankingKey", "score", "targetId"])
+@Index("IDX_ranking_score_position", ["rankingKey", "position"])
 export class RankingScore {
     @Column({ type: "varchar", length: 32, primary: true })
     rankingKey: string;
@@ -25,6 +25,10 @@ export class RankingScore {
 
     @Column({ type: "double", default: 0 })
     score: number;
+
+    /** Final game ranking order, ties included; null for review keys. */
+    @Column({ type: "int", unsigned: true, nullable: true })
+    position: number | null;
 
     @Column({ type: "varchar", length: 32 })
     definitionVersion: string;

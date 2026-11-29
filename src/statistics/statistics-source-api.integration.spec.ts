@@ -122,11 +122,7 @@ describe("statistics source API coverage", () => {
             "INSERT INTO collection_entry_collections_collection (collectionEntryId, collectionId) VALUES (?, ?)",
             [entryId, collectionId],
         );
-        const cacheValues = new Map<string, any>();
-        const rankings = new StatisticsRankingService(dataSource, {
-            get: async (key: string) => cacheValues.get(key),
-            set: async (key: string, value: any) => { cacheValues.set(key, value); },
-        } as any);
+        const rankings = new StatisticsRankingService(dataSource);
         const rankingRequest = {
             sourceType: StatisticsSourceType.REVIEW,
             mode: "popular",
@@ -134,7 +130,7 @@ describe("statistics source API coverage", () => {
             gameId,
             authorId: owner,
         } as any;
-        expect((await rankings.findRankings(owner, rankingRequest)).pagination.total).toBe(1);
+        expect((await rankings.findRankings(owner, rankingRequest)).items).toHaveLength(1);
 
         const runner = dataSource.createQueryRunner();
         await runner.connect();
@@ -156,9 +152,8 @@ describe("statistics source API coverage", () => {
             await runner.release();
         }
         const privatePage = await rankings.findRankings(owner, rankingRequest);
-        expect(privatePage.pagination.total).toBe(1);
         expect(privatePage.items.map((item: any) => item.sourceId)).toEqual([reviewId]);
         await dataSource.query("UPDATE collection SET isPublic = 1 WHERE id = ?", [collectionId]);
-        expect((await rankings.findRankings(owner, rankingRequest)).pagination.total).toBe(1);
+        expect((await rankings.findRankings(owner, rankingRequest)).items).toHaveLength(1);
     });
 });
