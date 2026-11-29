@@ -69,6 +69,9 @@ function safeCount(value: unknown): number {
 
 @Injectable()
 export class StatisticsRankingService {
+    // shortcut: per process, so each API replica still loads a list once per refresh; move to a Redis lock if replicas grow.
+    private readonly preparedListLoads = new Map<string, Promise<PreparedGameList>>();
+
     constructor(
         private readonly dataSource: DataSource,
         @Optional() @Inject(CACHE_MANAGER) private readonly cache?: Cache,
@@ -354,6 +357,16 @@ export class StatisticsRankingService {
         asOf: StatisticsInstant,
     ): Promise<PreparedGameList> {
         const key = `statistics:rank:v3:${definitionVersion}:list:${rankingKey}:${asOf.iso}:${criteriaDigest(criteria)}`;
+        // Requests that miss together after a refresh share one load instead of each running the list and COUNT.
+        let load = this.preparedListLoads.get(key);
+        if (!load) {
+            load = this.loadPreparedGameList(manager, source, key).finally(() => this.preparedListLoads.delete(key));
+            this.preparedListLoads.set(key, load);
+        }
+        return load;
+    }
+
+    private async loadPreparedGameList(manager: EntityManager, source: SourceQuery, key: string): Promise<PreparedGameList> {
         const cached = await this.cache?.get<PreparedGameList>(key).catch(() => undefined);
         if (cached) return cached;
         const rows = await this.gameRankingPage(manager, source, preparedListSize, 0);
