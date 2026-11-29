@@ -206,8 +206,11 @@ export class ReviewsService {
             return;
         }
 
+        // Explicit fields: the DTO keeps unknown body keys (e.g. another review's id) that save() would honor.
         const reviewEntity = this.reviewsRepository.create({
-            ...createReviewDto,
+            content: createReviewDto.content,
+            rating: createReviewDto.rating,
+            gameId: createReviewDto.gameId,
             game: {
                 id: createReviewDto.gameId,
             },
