@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Let users discover eligible games and reviews through explicit period and recency rankings without query-time full-history scans or a catalog-sized result cache.
+Let users discover eligible games and reviews through explicit period and recency rankings without query-time full-history scans, full-population sorts or counts, or a ranking result cache.
 
 ## Requirements
 
@@ -33,7 +33,7 @@ Game rankings SHALL include only games with at least one external critic review,
 
 #### Scenario: Unreviewed released game has the highest score
 - **WHEN** a released game without critic reviews has more engagement than every reviewed game
-- **THEN** it is absent from the game ranking and its total
+- **THEN** it is absent from the game ranking
 
 #### Scenario: Upcoming game has engagement
 - **WHEN** a game with no critic reviews has a first release date after the calculation time and a positive score
@@ -45,18 +45,18 @@ Game rankings SHALL include only games with at least one external critic review,
 
 #### Scenario: Explicit criteria select an unreviewed game
 - **WHEN** a request's ID, category, status, or relation criteria match only a released unreviewed game
-- **THEN** the ranking is empty and its total is zero
+- **THEN** the ranking is empty and hasNextPage is false
 
 ### Requirement: Filters apply to the complete eligible source population
 Game and review rankings SHALL apply current eligibility and their supported domain filters before limiting or paginating results. A fixed unfiltered top-N SHALL NOT remove otherwise matching sources. Game rankings SHALL include only games with a positive score. Review sources with zero interactions SHALL remain eligible with zero score and deterministic tie-breaking.
 
 #### Scenario: Matching game lies outside the first unfiltered page
 - **WHEN** a matching game has a lower score than the games on the first unfiltered page
-- **THEN** it remains eligible in the filtered ranking and its total
+- **THEN** it remains eligible in the filtered ranking
 
 #### Scenario: Review filters are combined
 - **WHEN** game, author, and exclude-own filters are supplied
-- **THEN** the ranking and its total describe their combined permitted result set
+- **THEN** the ranking describes their combined permitted result set
 
 #### Scenario: Dataset contains zero-score sources
 - **WHEN** matching eligible review sources have no interactions
@@ -64,25 +64,29 @@ Game and review rankings SHALL apply current eligibility and their supported dom
 
 #### Scenario: Dataset contains zero-score games
 - **WHEN** otherwise eligible games have no interactions in the interval
-- **THEN** they are absent from the game ranking and its total
+- **THEN** they are absent from the game ranking
 
 ### Requirement: Review priority preserves eligibility
 An optional pinned review SHALL satisfy the same access and domain filters as ordinary ranking candidates. Only a qualifying pin SHALL precede ordinary score ordering; it SHALL NOT add an otherwise excluded review to the result population.
 
 #### Scenario: Pinned review is excluded
 - **WHEN** a pinned review belongs to another filtered game or is inaccessible
-- **THEN** pinning does not bypass that restriction or alter the filtered total
+- **THEN** pinning does not bypass that restriction or add it to the filtered results
 
 #### Scenario: Pinned review is eligible
 - **WHEN** a qualifying pinned review has a lower score than other matching reviews
 - **THEN** it can precede their ordinary score ordering while subsequent items retain deterministic ordering
 
-### Requirement: Pagination is accurate bounded and explicitly live
-Ranking requests SHALL use integer limits from 1 to 100, default 20, and non-negative integer offsets no greater than 10,000. Totals SHALL describe the complete filtered population. Review ordering SHALL use score and a unique native-identity tie-breaker. Game ordering SHALL use score descending, external critic review count descending, first release date descending with unknown dates last, and native ID ascending as the final unique tie-breaker. Pages SHALL have documented live-list semantics rather than promising a frozen traversal across score refreshes.
+### Requirement: Pagination is bounded and explicitly live
+Ranking requests SHALL use integer limits from 1 to 100, default 20, and non-negative integer offsets no greater than 10,000. Responses SHALL report limit, offset, and hasNextPage, and SHALL NOT report a total: hasNextPage SHALL be true exactly when at least one more matching source follows the page, determined by reading one row past it rather than counting the filtered population. Review ordering SHALL use score and a unique native-identity tie-breaker. Game ordering SHALL use score descending, external critic review count descending, first release date descending with unknown dates last, and native ID ascending as the final unique tie-breaker. Pages SHALL have documented live-list semantics rather than promising a frozen traversal across score refreshes.
 
 #### Scenario: Page exceeds available results
 - **WHEN** a valid requested page lies beyond the filtered population
-- **THEN** items are empty while totals remain accurate and hasNextPage is false
+- **THEN** items are empty and hasNextPage is false
+
+#### Scenario: Page ends exactly at the last match
+- **WHEN** a page's final item is the last matching source
+- **THEN** hasNextPage is false without a separate count
 
 #### Scenario: Scores refresh during navigation
 - **WHEN** engagement changes between two page requests
@@ -102,37 +106,30 @@ Ranking requests SHALL use integer limits from 1 to 100, default 20, and non-neg
 - **THEN** the lower native ID ranks first on every request, so consecutive pages neither repeat nor skip either game
 
 ### Requirement: Served rankings honor current access
-Ranking results and cached pages SHALL enforce current content existence, deletion, mature-content, and applicable privacy policies before serving identities, scores, or totals. Personalized filters SHALL NOT share cache results with another actor's effective filter context.
+Ranking results SHALL enforce current content existence, deletion, mature-content, and applicable privacy policies before serving identities or scores. Personalized filters SHALL be evaluated for the authenticated actor on every request.
 
-#### Scenario: Cached source becomes inaccessible
+#### Scenario: Source becomes inaccessible after calculation
 - **WHEN** a source is removed or becomes private after ranking calculation
-- **THEN** a subsequent response does not expose its identity, score, or protected context through cache
+- **THEN** a subsequent response does not expose its identity, score, or protected context
 
 #### Scenario: Two actors exclude their own reviews
 - **WHEN** two users request exclude-own rankings with otherwise identical inputs
 - **THEN** each result is evaluated for its authenticated actor
 
-### Requirement: Public ranking pages share a bounded cache
-Public pages with identical selectors SHALL share cache entries across authenticated and anonymous callers. Actor identity SHALL partition review exclude-own requests. Pages MAY remain cached for at most 15 minutes. Current eligibility and filtered totals SHALL be revalidated on every read. Publishing new prepared scores SHALL invalidate earlier cached pages.
-
-#### Scenario: Several actors request the same public page
-- **WHEN** different authenticated users and an anonymous caller request a public ranking with identical selectors
-- **THEN** they reuse the same eligible cached page for up to 15 minutes
-
-#### Scenario: Prepared scores refresh before the cached page expires
-- **WHEN** the scheduler publishes a new calculation for the requested prepared key
-- **THEN** the next read uses the new calculation instead of the earlier cached page
-
 ### Requirement: Ranking reads use prepared bounded data
-Common ranking requests SHALL read prepared scores and limited result pages. Explicit intervals SHALL use temporal aggregates with exact boundary handling. Requests SHALL NOT hydrate the complete catalog or complete raw history into application or cache memory. Cache loss SHALL affect speed without losing statistics.
+Common ranking requests SHALL read prepared scores and limited result pages. Each refresh SHALL store every prepared game's final position under the game ordering, so a game read with any filter walks the prepared positions in order and stops once the page and one following row are found, instead of joining and sorting every prepared game. Explicit intervals and unprepared presets SHALL use temporal aggregates with exact boundary handling. Requests SHALL NOT hydrate the complete catalog or complete raw history into application memory. Rankings SHALL be produced from persisted statistics on every request, without a ranking result cache.
 
 #### Scenario: Catalog size grows
 - **WHEN** a page of 20 games is requested from a larger catalog
 - **THEN** the application reads a limited page without loading the complete matching catalog or a catalog-sized statistics array
 
-#### Scenario: Result cache is empty
-- **WHEN** a ranking is requested after cache eviction
-- **THEN** it can be produced from persisted statistics with the same eligibility and score semantics
+#### Scenario: Filtered prepared page is requested
+- **WHEN** a prepared game ranking is requested with genre or other criteria
+- **THEN** it reads prepared positions in order and applies the criteria as it goes, returning the same order the full game ordering would
+
+#### Scenario: Prepared scores refresh
+- **WHEN** the scheduler publishes a new calculation for the requested prepared key
+- **THEN** the next read uses the new calculation and its stored positions
 
 ### Requirement: Replacement statistics contracts use source identities
 The replacement API SHALL expose source summaries, source-based status, bounded metric series, durable view acceptance, and the common game/review ranking operation. Legacy per-table statistics IDs and queued mutation/trending routes SHALL be retired. The committed reaction operations introduced by content-reactions SHALL retain their paths, strict inputs, and response.
