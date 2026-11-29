@@ -472,9 +472,10 @@ describe("playtime observation transaction on disposable MySQL", () => {
             expect(plan.find((row: any) => row.table === "previous").key).toBe(
                 "IDX_playtime_observation_previous",
             );
-            expect(plan.find((row: any) => row.table === "ph").key).toBe(
-                "IDX_playtime_observation_window",
-            );
+            // The period window reads only this profile's in-period rows, never its 2020 history.
+            expect(
+                plan.find((row: any) => row.table === "observation").key,
+            ).toBe("IDX_playtime_observation_window");
             console.log("playtime fixture measurements", {
                 size: rows.length,
                 cold: counts(coldQueries),
