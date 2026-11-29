@@ -1,11 +1,7 @@
-import { BadRequestException, Inject, Injectable, Optional } from "@nestjs/common";
-import { CACHE_MANAGER } from "@nestjs/cache-manager";
-import { Cache } from "cache-manager";
-import { createHash } from "node:crypto";
+import { BadRequestException, Injectable } from "@nestjs/common";
 import { DataSource, EntityManager } from "typeorm";
 import {
     GameRankingCriteriaDto,
-    StatisticsRankingMode,
     StatisticsRankingsRequestDto,
 } from "./dto/statistics-api.dto";
 import { MATURE_THEME_ID } from "../game/game-filter/game-filter.constants";
@@ -31,34 +27,10 @@ const periodDays: Record<string, number> = {
     year: 365,
 };
 const preparedPeriods = ["day", "week", "month", "quarter", "half_year", "year", "all"];
-const preparedTtlMs = 6 * 60 * 60_000;
-/** Top of a prepared game ranking kept per filter; any limit/offset inside it is a slice, never a query. */
-const preparedListSize = 200;
-// Explore's genre shelves; mirrors TRENDING_GENRE_IDS in game-node-clients.
-const exploreGenreIds = [12, 31, 5, 15, 13, 14, 10, 8, 4, 9];
-const warmedGameRankings: Array<{ mode: StatisticsRankingMode; period: string; criteria?: { genres: number[] } }> = [
-    ...preparedPeriods.flatMap((period) =>
-        [undefined, ...exploreGenreIds].map((genre) => ({
-            mode: StatisticsRankingMode.POPULAR,
-            period,
-            ...(genre === undefined ? {} : { criteria: { genres: [genre] } }),
-        })),
-    ),
-    { mode: StatisticsRankingMode.RECENT, period: "week" },
-];
+// Game order after score: critic count, newest release (unknown last), then native ID as the unique tie-breaker.
+const gameTieBreak = "COALESCE(g.aggregatedRatingCount, 0) DESC, g.firstReleaseDate DESC, g.id ASC";
 
-type PreparedGameList = { total: number; items: unknown[]; freshness: unknown };
-
-/** One cache key per filter, however the client spells it ({} vs none, array order). */
-function criteriaDigest(criteria: object | undefined): string {
-    const entries = Object.entries(criteria ?? {})
-        .filter(([, value]) => value !== undefined && value !== null && !(Array.isArray(value) && value.length === 0))
-        .map(([key, value]) => [key, Array.isArray(value) ? [...value].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)) : value] as const)
-        .sort(([a], [b]) => (a < b ? -1 : 1));
-    return createHash("sha256").update(JSON.stringify(entries)).digest("hex");
-}
-
-type SourceQuery = { from: string; where: string; parameters: unknown[]; id: string; alias: string };
+type SourceQuery = { from: string; where: string; parameters: unknown[]; alias: string };
 type ScoreQuery = { sql: string; parameters: unknown[] };
 
 function safeCount(value: unknown): number {
@@ -69,13 +41,7 @@ function safeCount(value: unknown): number {
 
 @Injectable()
 export class StatisticsRankingService {
-    // shortcut: per process, so each API replica still loads a list once per refresh; move to a Redis lock if replicas grow.
-    private readonly preparedListLoads = new Map<string, Promise<PreparedGameList>>();
-
-    constructor(
-        private readonly dataSource: DataSource,
-        @Optional() @Inject(CACHE_MANAGER) private readonly cache?: Cache,
-    ) {}
+    constructor(private readonly dataSource: DataSource) {}
 
     async refreshCommonScores(): Promise<void> {
         const gameKeys: Array<{ sourceType: StatisticsSourceType.GAME; mode: string; period: string }> = [
@@ -91,18 +57,6 @@ export class StatisticsRankingService {
             await Promise.all(batch.map((k) => this.refreshKey(k.sourceType, k.mode, k.period)));
         }
         await Promise.all(reviewKeys.map((k) => this.refreshKey(k.sourceType, k.mode, k.period)));
-        // One at a time so warming never competes with reads for connections. Best effort: a warming
-        // failure must never fail the refresh that just published new scores.
-        for (const { mode, period, criteria } of warmedGameRankings) {
-            await this.findRankings(undefined, {
-                sourceType: StatisticsSourceType.GAME,
-                mode,
-                period,
-                criteria,
-                offset: 0,
-                limit: 1,
-            } as StatisticsRankingsRequestDto).catch(() => undefined);
-        }
     }
 
     private async refreshKey(
@@ -122,6 +76,8 @@ export class StatisticsRankingService {
             ? `FROM (${score.sql}) score STRAIGHT_JOIN game g ON g.statisticsTargetId = score.targetId STRAIGHT_JOIN statistics_target t ON t.id = g.statisticsTargetId`
             : `${source.from} LEFT JOIN (${score.sql}) score ON score.targetId = t.id`;
         const sourceWhere = positiveOnly ? `score.score > 0 AND ${source.where}` : source.where;
+        // A filter only removes games, so one stored position orders every filtered game read through an index.
+        const position = positiveOnly ? `ROW_NUMBER() OVER (ORDER BY score.score DESC, ${gameTieBreak})` : "NULL";
         let attempts = 0;
         while (attempts < 3) {
             try {
@@ -129,11 +85,11 @@ export class StatisticsRankingService {
                 // (game, statistics_target, metric_*, statistics_event), stalling view/like writes and the IGDB sync.
                 await this.dataSource.transaction("READ COMMITTED", async (tx) => {
                     await tx.query(
-                        `INSERT INTO ranking_score (rankingKey, targetId, score, definitionVersion, computedAt)
-                        SELECT ?, t.id, COALESCE(score.score, 0), ?, ?
+                        `INSERT INTO ranking_score (rankingKey, targetId, score, position, definitionVersion, computedAt)
+                        SELECT ?, t.id, COALESCE(score.score, 0), ${position}, ?, ?
                         ${sourceFrom}
                         WHERE ${sourceWhere}
-                        ON DUPLICATE KEY UPDATE score = VALUES(score), definitionVersion = VALUES(definitionVersion), computedAt = VALUES(computedAt)`,
+                        ON DUPLICATE KEY UPDATE score = VALUES(score), position = VALUES(position), definitionVersion = VALUES(definitionVersion), computedAt = VALUES(computedAt)`,
                         [key, definitionVersion, asOf, ...score.parameters, ...source.parameters],
                     );
                     await tx.query("DELETE FROM ranking_score WHERE rankingKey = ? AND computedAt < ?", [key, asOf]);
@@ -235,8 +191,8 @@ export class StatisticsRankingService {
             : this.scoreQuery(mode, fromInstant, toInstant, fromInstant === null);
         const source = this.sourceQuery(sourceType, dto, actorId, asOf);
         if (preparedGameKey) {
-            // Drive from the bounded positive prepared scores instead of scanning game row by row.
-            source.from = `FROM ranking_score prepared
+            // Walk the prepared positions in order and stop once the page is full instead of sorting every prepared game.
+            source.from = `FROM ranking_score prepared FORCE INDEX (IDX_ranking_score_position)
                 STRAIGHT_JOIN game g ON g.statisticsTargetId = prepared.targetId
                 STRAIGHT_JOIN statistics_target t ON t.id = prepared.targetId`;
             source.where = `prepared.rankingKey = ? AND prepared.score > 0 AND ${source.where}`;
@@ -244,57 +200,6 @@ export class StatisticsRankingService {
         } else if (sourceType === StatisticsSourceType.GAME) {
             source.from += ` JOIN (${score.sql}) prepared ON prepared.targetId = t.id AND prepared.score > 0`;
             source.parameters.unshift(...score.parameters);
-        }
-        const cacheKey = this.cacheKey(actorId, dto, fromInstant, toInstant);
-        // Prepared game rankings only change when the 6-hourly refresh rewrites computedAt, so the whole
-        // response is reusable until then. Reviews are excluded: new reviews join their rankings with score 0.
-        const preparedKey = rankingKey && sourceType === StatisticsSourceType.GAME
-            ? `${cacheKey}:response:${asOfInstant.iso}`
-            : null;
-        let total = NaN;
-        if (preparedGameKey) {
-            const list = await this.preparedGameList(manager, source, preparedGameKey, dto.criteria, asOfInstant);
-            // Pages past a truncated list fall through to the paged read below.
-            if (offset + limit <= list.items.length || list.items.length >= list.total)
-                return this.response(list.items.slice(offset, offset + limit), list.total, limit, offset, mode, asOfInstant, fromInstant, toInstant, list.freshness);
-            // The list already counted this filter at this computedAt; deep pages must not each COUNT it again.
-            total = list.total;
-        }
-        if (preparedKey) {
-            const prepared = await this.cache?.get<any>(preparedKey).catch(() => undefined);
-            if (prepared) return prepared;
-        }
-        if (Number.isNaN(total)) {
-            const countRows = await manager.query(
-                `SELECT COUNT(*) AS total ${source.from} WHERE ${source.where}`,
-                source.parameters,
-            );
-            total = safeCount(countRows[0]?.total ?? 0);
-        }
-        const cached = await this.cache?.get<any>(cacheKey).catch(() => undefined);
-        if (cached && cached.total === total && (!rankingKey || cached.asOf === asOfInstant.iso)) {
-            const ids = cached.items.map((item: any) => item.sourceId);
-            const memberCount = ids.length
-                ? await this.countCachedMembers(manager, source, ids)
-                : offset >= total
-                  ? 0
-                  : -1;
-            if (memberCount === ids.length) {
-                const freshness = await this.freshness(manager);
-                const response = this.response(
-                    cached.items,
-                    total,
-                    limit,
-                    offset,
-                    mode,
-                    parseStatisticsInstant(cached.asOf),
-                    cached.effectiveFrom ? parseStatisticsInstant(cached.effectiveFrom) : null,
-                    parseStatisticsInstant(cached.effectiveTo),
-                    freshness,
-                );
-                if (preparedKey) await this.cache?.set(preparedKey, response, preparedTtlMs).catch(() => undefined);
-                return response;
-            }
         }
 
         const order = sourceType === StatisticsSourceType.REVIEW && dto.reviewId
@@ -306,28 +211,20 @@ export class StatisticsRankingService {
             : `LEFT JOIN (${score.sql}) prepared ON prepared.targetId = t.id`;
         const metricJoins = `LEFT JOIN metric_total views ON views.targetId = t.id AND views.metricCode = 'views'
             LEFT JOIN metric_total likes ON likes.targetId = t.id AND likes.metricCode = 'likes_current'`;
+        // One row past the page tells whether another page exists without counting the whole filter.
         const rows = sourceType === StatisticsSourceType.GAME
-            ? await this.gameRankingPage(manager, source, limit, offset)
+            ? await this.gameRankingPage(manager, source, preparedGameKey ? "prepared.position" : `prepared.score DESC, ${gameTieBreak}`, limit + 1, offset)
             : await manager.query(
                 `SELECT ${source.alias}.id AS sourceId, COALESCE(prepared.score, 0) AS score,
                     COALESCE(views.metricValue, 0) AS viewsCount, COALESCE(likes.metricValue, 0) AS likesCount
                 ${source.from} ${scoreJoin} ${metricJoins}
                 WHERE ${source.where}
                 ORDER BY ${order} LIMIT ? OFFSET ?`,
-                [...score.parameters, ...source.parameters, ...orderParameters, limit, offset],
+                [...score.parameters, ...source.parameters, ...orderParameters, limit + 1, offset],
             );
-        const items = rows.map((row: any) => this.rankingItem(sourceType, row));
-        await this.cache?.set(cacheKey, {
-            items,
-            total,
-            asOf: asOfInstant.iso,
-            effectiveFrom: fromInstant?.iso ?? null,
-            effectiveTo: toInstant.iso,
-        }, 15 * 60_000).catch(() => undefined);
+        const items = rows.slice(0, limit).map((row: any) => this.rankingItem(sourceType, row));
         const freshness = await this.freshness(manager);
-        const response = this.response(items, total, limit, offset, mode, asOfInstant, fromInstant, toInstant, freshness);
-        if (preparedKey) await this.cache?.set(preparedKey, response, preparedTtlMs).catch(() => undefined);
-        return response;
+        return this.response(items, rows.length > limit, limit, offset, mode, asOfInstant, fromInstant, toInstant, freshness);
     }
 
     private rankingItem(sourceType: StatisticsSourceType.GAME | StatisticsSourceType.REVIEW, row: any) {
@@ -345,49 +242,11 @@ export class StatisticsRankingService {
         };
     }
 
-    /**
-     * The top of a prepared game ranking for one filter, shared by every limit/offset until the next refresh
-     * publishes a new computedAt. Like the prepared response cache, it is served as published between refreshes.
-     */
-    private async preparedGameList(
-        manager: EntityManager,
-        source: SourceQuery,
-        rankingKey: string,
-        criteria: object | undefined,
-        asOf: StatisticsInstant,
-    ): Promise<PreparedGameList> {
-        const key = `statistics:rank:v3:${definitionVersion}:list:${rankingKey}:${asOf.iso}:${criteriaDigest(criteria)}`;
-        // Requests that miss together after a refresh share one load instead of each running the list and COUNT.
-        let load = this.preparedListLoads.get(key);
-        if (!load) {
-            load = this.loadPreparedGameList(manager, source, key).finally(() => this.preparedListLoads.delete(key));
-            this.preparedListLoads.set(key, load);
-        }
-        return load;
-    }
-
-    private async loadPreparedGameList(manager: EntityManager, source: SourceQuery, key: string): Promise<PreparedGameList> {
-        const cached = await this.cache?.get<PreparedGameList>(key).catch(() => undefined);
-        if (cached) return cached;
-        const rows = await this.gameRankingPage(manager, source, preparedListSize, 0);
-        // A list shorter than its cap is the whole ranking, so its length is the total.
-        const total = rows.length < preparedListSize
-            ? rows.length
-            : safeCount((await manager.query(`SELECT COUNT(*) AS total ${source.from} WHERE ${source.where}`, source.parameters))[0]?.total ?? 0);
-        const list = {
-            total,
-            items: rows.map((row: any) => this.rankingItem(StatisticsSourceType.GAME, row)),
-            freshness: await this.freshness(manager),
-        };
-        await this.cache?.set(key, list, preparedTtlMs).catch(() => undefined);
-        return list;
-    }
-
-    private async gameRankingPage(manager: EntityManager, source: SourceQuery, limit: number, offset: number) {
+    private async gameRankingPage(manager: EntityManager, source: SourceQuery, order: string, limit: number, offset: number) {
         const rows = await manager.query(
             `SELECT g.id AS sourceId, t.id AS targetId, prepared.score
              ${source.from} WHERE ${source.where}
-             ORDER BY prepared.score DESC, COALESCE(g.aggregatedRatingCount, 0) DESC, g.firstReleaseDate DESC, g.id ASC LIMIT ? OFFSET ?`,
+             ORDER BY ${order} LIMIT ? OFFSET ?`,
             [...source.parameters, limit, offset],
         );
         if (!rows.length) return rows;
@@ -451,7 +310,6 @@ export class StatisticsRankingService {
                 from: "FROM game g USE INDEX (UQ_game_statistics_target, IDX_game_statistics_ranking) STRAIGHT_JOIN statistics_target t ON t.id = g.statisticsTargetId",
                 where: where.join(" AND "),
                 parameters,
-                id: "g.id",
                 alias: "g",
             };
         }
@@ -476,7 +334,6 @@ export class StatisticsRankingService {
             from: "FROM review r JOIN statistics_target t ON t.id = r.statisticsTargetId",
             where: where.join(" AND "),
             parameters,
-            id: "r.id",
             alias: "r",
         };
     }
@@ -531,53 +388,6 @@ export class StatisticsRankingService {
         };
     }
 
-    private async countCachedMembers(manager: EntityManager, source: SourceQuery, ids: Array<string | number>) {
-        const rows = await manager.query(
-            `SELECT COUNT(*) AS count ${source.from} WHERE ${source.where} AND ${source.id} IN (?)`,
-            [...source.parameters, ids],
-        );
-        return Number(rows[0]?.count ?? 0);
-    }
-
-    private filterDigest(
-        actorId: string | undefined,
-        dto: StatisticsRankingsRequestDto,
-        fromInstant: StatisticsInstant | null,
-        toInstant: StatisticsInstant,
-        pagination?: { limit?: number; offset?: number },
-    ) {
-        const filter = {
-            definitionVersion,
-            sourceType: dto.sourceType,
-            mode: dto.mode,
-            period: dto.period,
-            range: dto.from && dto.to
-                ? [fromInstant?.iso ?? null, toInstant.iso]
-                : `preset:${dto.period ?? "week"}`,
-            criteria: dto.criteria,
-            gameId: dto.gameId,
-            authorId: dto.authorId,
-            excludeOwn: dto.excludeOwn,
-            reviewId: dto.reviewId,
-            ...pagination,
-            actorId: dto.sourceType === StatisticsSourceType.REVIEW && dto.excludeOwn ? actorId ?? null : null,
-        };
-        return createHash("sha256").update(JSON.stringify(filter)).digest("hex");
-    }
-
-    private cacheKey(
-        actorId: string | undefined,
-        dto: StatisticsRankingsRequestDto,
-        fromInstant: StatisticsInstant | null,
-        toInstant: StatisticsInstant,
-    ) {
-        const digest = this.filterDigest(actorId, dto, fromInstant, toInstant, {
-            limit: dto.limit,
-            offset: dto.offset,
-        });
-        return `statistics:rank:v3:${definitionVersion}:${digest}`;
-    }
-
     private async freshness(manager: EntityManager) {
         const [row] = await manager.query(
             `SELECT SUM(projectionState = 'failed') AS failedCount,
@@ -593,10 +403,10 @@ export class StatisticsRankingService {
         };
     }
 
-    private response(items: unknown[], total: number, limit: number, offset: number, mode: string, asOf: StatisticsInstant, from: StatisticsInstant | null, to: StatisticsInstant, freshness: any) {
+    private response(items: unknown[], hasNextPage: boolean, limit: number, offset: number, mode: string, asOf: StatisticsInstant, from: StatisticsInstant | null, to: StatisticsInstant, freshness: any) {
         return {
             items,
-            pagination: { total, limit, offset, hasNextPage: offset + items.length < total },
+            pagination: { limit, offset, hasNextPage },
             mode,
             definitionVersion,
             asOf: asOf.iso,
