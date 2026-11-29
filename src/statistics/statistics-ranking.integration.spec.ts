@@ -325,14 +325,30 @@ describe("statistics rankings", () => {
         const firstId = 2_090_000_000 - randomInt(100_000);
         const scored = await createGame(firstId);
         const unscored = await createGame(firstId + 1);
+        // No read can return an unreviewed released game, so it is never prepared; an upcoming one still is.
+        const unreviewed = await createGame(firstId + 2, {
+            aggregatedRatingCount: 0,
+            firstReleaseDate: new Date("2020-01-01T00:00:00Z"),
+        });
+        const upcoming = await createGame(firstId + 3, {
+            aggregatedRatingCount: 0,
+            firstReleaseDate: new Date(Date.now() + 365 * 86_400_000),
+        });
         await setMetric(scored, "views", 4);
+        await setMetric(unreviewed, "views", 9);
+        await setMetric(upcoming, "views", 2);
         const rows = () => dataSource.query(
-            "SELECT targetId, score FROM ranking_score WHERE rankingKey = 'game:popular:all' AND targetId IN (?, ?)",
-            [scored, unscored],
+            "SELECT targetId, score FROM ranking_score WHERE rankingKey = 'game:popular:all' AND targetId IN (?, ?, ?) ORDER BY score DESC",
+            [scored, unscored, unreviewed],
         );
         try {
             await (service as any).refreshKey(StatisticsSourceType.GAME, "popular", "all");
             expect((await rows()).map((row: any) => [Number(row.targetId), Number(row.score)])).toEqual([[scored, 4]]);
+            const [prepared] = await dataSource.query(
+                "SELECT score FROM ranking_score WHERE rankingKey = 'game:popular:all' AND targetId = ?",
+                [upcoming],
+            );
+            expect(Number(prepared?.score)).toBe(2);
             await setMetric(scored, "views", 0);
             await (service as any).refreshKey(StatisticsSourceType.GAME, "popular", "all");
             expect(await rows()).toEqual([]);
@@ -734,10 +750,12 @@ describe("statistics rankings", () => {
             const deep = await rankings.findRankings(undefined, { ...request, offset: 60 });
             expect(deep.pagination.total).toBe(3);
             expect(deep.items).toEqual([]);
-            const counts = queries.filter((sql) => sql.includes("COUNT(*) AS total"));
-            expect(counts).toHaveLength(1);
-            expect(counts[0]).toContain("FROM ranking_score prepared STRAIGHT_JOIN game g");
-            expect(counts[0]).toContain("prepared.rankingKey = ? AND prepared.score > 0");
+            const pages = queries.filter((sql) => sql.includes("ORDER BY prepared.score DESC"));
+            expect(pages).toHaveLength(1);
+            expect(pages[0]).toContain("FROM ranking_score prepared STRAIGHT_JOIN game g");
+            expect(pages[0]).toContain("prepared.rankingKey = ? AND prepared.score > 0");
+            // The whole ranking fits in the prepared list, so its length is the total: no COUNT.
+            expect(queries.filter((sql) => sql.includes("COUNT(*) AS total"))).toHaveLength(0);
 
             await dataSource.query(
                 "UPDATE ranking_score SET computedAt = '2025-06-01 11:00:00', score = IF(targetId = ?, 0, score) WHERE rankingKey = ?",
@@ -745,7 +763,56 @@ describe("statistics rankings", () => {
             );
             const refreshed = await rankings.findRankings(undefined, { ...request, offset: 60 });
             expect(refreshed.pagination.total).toBe(2);
-            expect(queries.filter((sql) => sql.includes("COUNT(*) AS total"))).toHaveLength(2);
+            expect(queries.filter((sql) => sql.includes("ORDER BY prepared.score DESC"))).toHaveLength(2);
+        } finally {
+            transaction.mockRestore();
+            await dataSource.query("DELETE FROM ranking_score WHERE rankingKey = ?", [key]);
+            await cache.disconnect();
+        }
+    });
+
+    it("serves every page shape of a prepared filter from one list and reads pages past it from the database", async () => {
+        const firstId = 2_220_000_000 - randomInt(100_000);
+        const ids = Array.from({ length: 202 }, (_, index) => firstId + index);
+        const targets: number[] = [];
+        for (const id of ids) targets.push(await createGame(id));
+        const key = "game:popular:half_year";
+        await dataSource.query("DELETE FROM ranking_score WHERE rankingKey = ?", [key]);
+        await dataSource.query(
+            `INSERT INTO ranking_score (rankingKey, targetId, score, definitionVersion, computedAt) VALUES ${targets.map(() => "(?, ?, ?, 'engagement-v1', '2025-07-01 10:00:00')").join(", ")}`,
+            targets.flatMap((targetId, index) => [key, targetId, 1000 - index]),
+        );
+        const queries: string[] = [];
+        const originalTransaction = dataSource.transaction.bind(dataSource);
+        const transaction = jest.spyOn(dataSource, "transaction").mockImplementation((async (...args: any[]) => {
+            const callback = args[args.length - 1];
+            return (originalTransaction as any)(async (manager: any) => {
+                const query = manager.query.bind(manager);
+                manager.query = (sql: string, parameters?: any[]) => {
+                    queries.push(sql.replace(/\s+/g, " "));
+                    return query(sql, parameters);
+                };
+                return callback(manager);
+            });
+        }) as any);
+        const cache = createCache();
+        const pageReads = () => queries.filter((sql) => sql.includes("ORDER BY prepared.score DESC")).length;
+        try {
+            const rankings = new StatisticsRankingService(dataSource, cache);
+            const request = { sourceType: StatisticsSourceType.GAME, mode: "popular", period: "half_year" } as any;
+
+            const shelf = await rankings.findRankings(undefined, { ...request, criteria: { ids }, limit: 10, offset: 0 });
+            // Same filter spelled differently (array order) and another page size share the list.
+            const later = await rankings.findRankings(undefined, { ...request, criteria: { ids: [...ids].reverse() }, limit: 20, offset: 180 });
+            expect(shelf.items.map((item: any) => item.sourceId)).toEqual(ids.slice(0, 10));
+            expect(later.items.map((item: any) => item.sourceId)).toEqual(ids.slice(180, 200));
+            expect(later.pagination).toEqual({ total: 202, limit: 20, offset: 180, hasNextPage: true });
+            expect(pageReads()).toBe(1);
+
+            const past = await rankings.findRankings(undefined, { ...request, criteria: { ids }, limit: 20, offset: 195 });
+            expect(past.items.map((item: any) => item.sourceId)).toEqual(ids.slice(195));
+            expect(past.pagination.hasNextPage).toBe(false);
+            expect(pageReads()).toBe(2);
         } finally {
             transaction.mockRestore();
             await dataSource.query("DELETE FROM ranking_score WHERE rankingKey = ?", [key]);
