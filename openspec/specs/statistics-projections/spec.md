@@ -76,7 +76,7 @@ Facts required by supported period queries, recap, or view deduplication SHALL N
 Removed or inaccessible content SHALL be excluded from public statistics and rankings using current eligibility. Account cleanup SHALL remove active reactions, reconcile affected active counters, and remove actor identity from retained facts under the existing deletion policy. Such cleanup SHALL NOT fabricate user-initiated unlike history.
 
 #### Scenario: Post is soft-deleted during projection
-- **WHEN** a post is removed before a pending event is projected or a cached ranking is served
+- **WHEN** a post is removed before a pending event is projected or a ranking is served
 - **THEN** the public result does not expose that post or protected context
 
 #### Scenario: Actor account is deleted

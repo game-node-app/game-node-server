@@ -331,8 +331,6 @@ export class StatisticsRankingItemDto {
 
 export class StatisticsRankingPaginationDto {
     @ApiProperty()
-    total: number;
-    @ApiProperty()
     limit: number;
     @ApiProperty()
     offset: number;
