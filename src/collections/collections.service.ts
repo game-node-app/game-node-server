@@ -231,8 +231,22 @@ export class CollectionsService {
                         HttpStatus.BAD_REQUEST,
                     );
                 }
+                // Only editable columns: the DTO keeps unknown body keys (id, libraryUserId) that save() would honor.
+                const {
+                    name,
+                    description,
+                    isPublic,
+                    isFeatured,
+                    defaultEntryStatus,
+                } = updateCollectionDto;
                 const saved = await repository.save(
-                    repository.merge(collection, updateCollectionDto),
+                    repository.merge(collection, {
+                        name,
+                        description,
+                        isPublic,
+                        isFeatured,
+                        defaultEntryStatus,
+                    }),
                 );
                 if (wasPublic && !saved.isPublic)
                     await this.notificationsLifecycleService?.invalidateCollection(
