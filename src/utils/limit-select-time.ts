@@ -3,10 +3,11 @@ import { DataSource } from "typeorm";
 import type { MysqlDriver } from "typeorm/driver/mysql/MysqlDriver";
 
 /**
- * Production request-path SELECTs peak around 9s. Backups (mysqldump) and the Manticore
- * indexer run SELECTs past 2 minutes, so this is set per API session, never globally.
+ * API-role SELECTs peaked at 2.3s on 2026-11-29 (slow log), and only under a ranking cache stampede.
+ * Backups (mysqldump) and the Manticore indexer run SELECTs past 2 minutes, so this is set per API
+ * session, never globally.
  */
-export const API_MAX_SELECT_MS = 15_000;
+export const API_MAX_SELECT_MS = 5_000;
 
 const logger = new Logger("LimitSelectTime");
 
