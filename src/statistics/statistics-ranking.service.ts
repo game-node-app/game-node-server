@@ -248,30 +248,25 @@ export class StatisticsRankingService {
         const preparedKey = rankingKey && sourceType === StatisticsSourceType.GAME
             ? `${cacheKey}:response:${asOfInstant.iso}`
             : null;
+        let total = NaN;
         if (preparedGameKey) {
             const list = await this.preparedGameList(manager, source, preparedGameKey, dto.criteria, asOfInstant);
             // Pages past a truncated list fall through to the paged read below.
             if (offset + limit <= list.items.length || list.items.length >= list.total)
                 return this.response(list.items.slice(offset, offset + limit), list.total, limit, offset, mode, asOfInstant, fromInstant, toInstant, list.freshness);
+            // The list already counted this filter at this computedAt; deep pages must not each COUNT it again.
+            total = list.total;
         }
         if (preparedKey) {
             const prepared = await this.cache?.get<any>(preparedKey).catch(() => undefined);
             if (prepared) return prepared;
         }
-        const totalKey = preparedGameKey
-            ? this.totalCacheKey(actorId, dto, fromInstant, toInstant, asOfInstant)
-            : null;
-        const cachedTotal = totalKey
-            ? await this.cache?.get<number | null>(totalKey).catch(() => undefined)
-            : undefined;
-        let total = cachedTotal === null || cachedTotal === undefined ? NaN : Number(cachedTotal);
-        if (!Number.isSafeInteger(total) || total < 0) {
+        if (Number.isNaN(total)) {
             const countRows = await manager.query(
                 `SELECT COUNT(*) AS total ${source.from} WHERE ${source.where}`,
                 source.parameters,
             );
             total = safeCount(countRows[0]?.total ?? 0);
-            if (totalKey) await this.cache?.set(totalKey, total, preparedTtlMs).catch(() => undefined);
         }
         const cached = await this.cache?.get<any>(cacheKey).catch(() => undefined);
         if (cached && cached.total === total && (!rankingKey || cached.asOf === asOfInstant.iso)) {
@@ -568,17 +563,6 @@ export class StatisticsRankingService {
             offset: dto.offset,
         });
         return `statistics:rank:v3:${definitionVersion}:${digest}`;
-    }
-
-    private totalCacheKey(
-        actorId: string | undefined,
-        dto: StatisticsRankingsRequestDto,
-        fromInstant: StatisticsInstant | null,
-        toInstant: StatisticsInstant,
-        asOf: StatisticsInstant,
-    ) {
-        const digest = this.filterDigest(actorId, dto, fromInstant, toInstant);
-        return `statistics:rank:v3:${definitionVersion}:total:${digest}:${asOf.iso}`;
     }
 
     private async freshness(manager: EntityManager) {
