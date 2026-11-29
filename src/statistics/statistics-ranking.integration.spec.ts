@@ -797,6 +797,7 @@ describe("statistics rankings", () => {
         }) as any);
         const cache = createCache();
         const pageReads = () => queries.filter((sql) => sql.includes("ORDER BY prepared.score DESC")).length;
+        const counts = () => queries.filter((sql) => sql.includes("COUNT(*) AS total")).length;
         try {
             const rankings = new StatisticsRankingService(dataSource, cache);
             const request = { sourceType: StatisticsSourceType.GAME, mode: "popular", period: "half_year" } as any;
@@ -813,6 +814,14 @@ describe("statistics rankings", () => {
             expect(past.items.map((item: any) => item.sourceId)).toEqual(ids.slice(195));
             expect(past.pagination.hasNextPage).toBe(false);
             expect(pageReads()).toBe(2);
+
+            // Deep pages fired together reuse the list's total instead of each running the same COUNT.
+            const deep = await Promise.all([200, 201].map((offset) =>
+                rankings.findRankings(undefined, { ...request, criteria: { ids }, limit: 1, offset })));
+            expect(deep.map((page: any) => page.items.map((item: any) => item.sourceId))).toEqual([[ids[200]], [ids[201]]]);
+            expect(deep.map((page: any) => page.pagination.total)).toEqual([202, 202]);
+            expect(pageReads()).toBe(4);
+            expect(counts()).toBe(1);
         } finally {
             transaction.mockRestore();
             await dataSource.query("DELETE FROM ranking_score WHERE rankingKey = ?", [key]);
