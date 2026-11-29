@@ -8,7 +8,12 @@ import {
 import { Expose, Transform } from "class-transformer";
 import { FindOptionsOrder } from "typeorm";
 import qs from "qs";
-import { ClampLimit, MAX_OFFSET, MAX_PAGE_LIMIT } from "./request-bounds";
+import {
+    ClampLimit,
+    FlatOrder,
+    MAX_OFFSET,
+    MAX_PAGE_LIMIT,
+} from "./request-bounds";
 
 /**
  * Base find options for all models.
@@ -44,5 +49,6 @@ export class BaseFindDto<T> {
 
         return parsed.orderBy;
     })
+    @FlatOrder()
     orderBy?: FindOptionsOrder<T>;
 }
