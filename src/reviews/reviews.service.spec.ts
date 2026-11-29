@@ -1,4 +1,6 @@
+import { ValidationPipe } from "@nestjs/common";
 import { ReviewsService } from "./reviews.service";
+import { CreateReviewDto } from "./dto/create-review.dto";
 
 function fixture(existing: any = null) {
     const events: string[] = [];
@@ -136,5 +138,33 @@ describe("review read relations", () => {
         expect(repository.find).toHaveBeenCalledWith(
             expect.objectContaining({ relations }),
         );
+    });
+});
+
+describe("review creation mass assignment", () => {
+    test("ignores body keys that are not review fields", async () => {
+        const { service, repository } = fixture();
+        // Same options as the global pipe in main.ts, which keeps unknown keys.
+        const dto = await new ValidationPipe({
+            transform: true,
+            transformOptions: { enableImplicitConversion: true },
+        }).transform(
+            {
+                gameId: 1,
+                rating: 5,
+                id: "victim-review",
+                profileUserId: "victim",
+                createdAt: "2000-01-01",
+            },
+            { type: "body", metatype: CreateReviewDto },
+        );
+
+        await service.createOrUpdate("user", dto);
+
+        const created = repository.create.mock.calls[0][0];
+        expect(created).not.toHaveProperty("id");
+        expect(created).not.toHaveProperty("profileUserId");
+        expect(created).not.toHaveProperty("createdAt");
+        expect(created.profile).toEqual({ userId: "user" });
     });
 });
