@@ -8,6 +8,8 @@ import { GetAchievementsV2RequestDto } from "../achievements/dto/get-achievement
 import { FindGamesByCollectionTypeRequestDto } from "../game/game-repository/dto/game-repository-collection.dto";
 import { GameRepositoryFindAllDto } from "../game/game-repository/dto/game-repository-find-all.dto";
 import { GameRepositoryFilterDto } from "../game/game-repository/dto/game-repository-filter.dto";
+import { FindReviewDto } from "../reviews/dto/find-review.dto";
+import { FindAllCommentsDto } from "../comment/dto/find-all-comments.dto";
 
 // Mirrors main.ts: ValidationPipe({ transform, enableImplicitConversion }).
 const pipe = new ValidationPipe({
@@ -141,5 +143,38 @@ describe("request bounds", () => {
             "query",
         ).catch((e: BadRequestException) => e.getResponse());
         expect(JSON.stringify(error)).not.toContain("at most");
+    });
+
+    it("accepts only flat column orderings, so an order cannot join relations", async () => {
+        await expect(
+            transform(
+                FindReviewDto,
+                { orderBy: { createdAt: "DESC", rating: "asc" } },
+                "query",
+            ),
+        ).resolves.toMatchObject({
+            orderBy: { createdAt: "DESC", rating: "asc" },
+        });
+        await expect(
+            transform(FindReviewDto, {}, "query"),
+        ).resolves.toBeInstanceOf(FindReviewDto);
+
+        for (const orderBy of [
+            { game: { platforms: { games: { id: "ASC" } } } },
+            { createdAt: { direction: "DESC" } },
+            { createdAt: "DESC, (SELECT SLEEP(5))" },
+            "createdAt",
+        ]) {
+            await expect(
+                transform(FindReviewDto, { orderBy }, "query"),
+            ).rejects.toBeInstanceOf(BadRequestException);
+        }
+        await expect(
+            transform(FindAllCommentsDto, {
+                sourceId: "00000000-0000-0000-0000-000000000000",
+                sourceType: "review",
+                orderBy: { review: { game: { genres: { games: "ASC" } } } },
+            }),
+        ).rejects.toBeInstanceOf(BadRequestException);
     });
 });

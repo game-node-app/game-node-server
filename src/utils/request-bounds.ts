@@ -43,6 +43,29 @@ export function MaxListSize(max: number = MAX_REQUEST_LIST_SIZE) {
     });
 }
 
+/**
+ * Accepts only `{ column: "ASC" | "DESC" }`. TypeORM joins every relation a nested order names,
+ * so `{ game: { platforms: { games: { id: "ASC" } } } }` would join and sort a huge row set.
+ */
+export function FlatOrder() {
+    return ValidateBy({
+        name: "flatOrder",
+        validator: {
+            validate: (value) =>
+                typeof value === "object" &&
+                value !== null &&
+                !Array.isArray(value) &&
+                Object.values(value).every(
+                    (direction) =>
+                        typeof direction === "string" &&
+                        /^(asc|desc)$/i.test(direction),
+                ),
+            defaultMessage: (args) =>
+                `${args?.property} must map column names to ASC or DESC`,
+        },
+    });
+}
+
 /** Number of relation paths in a TypeORM relations object, or Infinity when it nests too deep. */
 export function countRelationPaths(relations: object, depth = 1): number {
     if (depth > MAX_RELATION_DEPTH) return Infinity;
