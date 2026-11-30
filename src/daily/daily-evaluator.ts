@@ -82,8 +82,9 @@ const common = (guess: DailyNamed[], answer: DailyNamed[]) => {
         .map((item) => item.name);
 };
 
-// Ids are unique per list, so equal sizes plus full overlap means equal sets (two empty sets included).
+// Two empty sets mean neither game has the attribute (e.g. no franchise), not a match.
 const setMatch = (guess: DailyNamed[], answer: DailyNamed[]): DailyMatch => {
+    if (guess.length === 0 && answer.length === 0) return DailyMatch.NONE;
     const shared = common(guess, answer).length;
     if (shared === guess.length && shared === answer.length)
         return DailyMatch.MATCH;
@@ -253,8 +254,9 @@ export function evaluateDaily(input: DailyEvaluationInput): DailyEvaluation {
     if (mode === DailyMode.SPECS && answer.year !== null)
         hints.yearRange = yearRange(guesses, answer.year);
     if (mode === DailyMode.SPECS && hintAt !== null) {
-        // Only the guesses made before the hint, so later matches can't move the reveal.
-        const column = DAILY_REVEAL_ORDER.find(
+        // Only the guesses made before the hint, so later matches can't move the reveal;
+        // prefer a non-empty column so the hint doesn't waste a life revealing "—".
+        const unmatched = DAILY_REVEAL_ORDER.filter(
             (column) =>
                 !feedback
                     .slice(0, hintAt)
@@ -263,6 +265,9 @@ export function evaluateDaily(input: DailyEvaluationInput): DailyEvaluation {
                             item.columns?.[column].match === DailyMatch.MATCH,
                     ),
         );
+        const column =
+            unmatched.find((col) => revealValues(col, answer).length > 0) ??
+            unmatched[0];
         if (column)
             hints.reveal = { column, values: revealValues(column, answer) };
     }

@@ -342,6 +342,7 @@ describe("DailyPoolService on MySQL", () => {
         ["2098-01-01", DailyMode.COVER, true],
         ["2098-01-02", DailyMode.COVER, false],
         ["2099-01-02", DailyMode.COVER, false],
+        ["2099-01-01", DailyMode.ARTWORK, false],
         ["2099-01-02", DailyMode.ARTWORK, true],
     ])("handles reservation %s in %s", async (reserved, mode, eligible) => {
         await query(
@@ -351,6 +352,23 @@ describe("DailyPoolService on MySQL", () => {
         expect(await pick()).toEqual(
             eligible ? { gameId: id, meta: {} } : null,
         );
+    });
+
+    it("prefers landscape opaque artworks over portrait or transparent ones", async () => {
+        await query(
+            "INSERT INTO game_artwork (id, gameId, url, width, height, alphaChannel) VALUES (?, ?, 'portrait', 600, 900, 0), (?, ?, 'transparent', 1920, 1080, 1), (?, ?, 'landscape', 1920, 1080, 0)",
+            [id + 1, id, id + 2, id, id + 3, id],
+        );
+        for (let draw = 0; draw < 5; draw++) {
+            expect(await pick(DailyMode.ARTWORK)).toEqual({
+                gameId: id,
+                meta: { artworkId: id + 3 },
+            });
+        }
+        // Still falls back when only portrait/alpha artworks exist.
+        await query("DELETE FROM game_artwork WHERE id = ?", [id + 3]);
+        const fallback = await pick(DailyMode.ARTWORK);
+        expect([id + 1, id + 2]).toContain(fallback?.meta.artworkId);
     });
 
     it("filters unsuitable high-count games before the cap", async () => {

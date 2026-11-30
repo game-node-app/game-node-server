@@ -118,7 +118,7 @@ export class DailyRevealDto {
 }
 
 export class DailyHintsDto {
-    /** Signed tokens for GET /daily/images/:token, from the most pixelated level up. */
+    /** Signed tokens for GET /daily/images/:token, from the initial reveal level up. */
     imageTokens: string[];
     keywords: string[];
     yearRange?: DailyYearRangeDto;

@@ -11,15 +11,13 @@ import { InjectRepository } from "@nestjs/typeorm";
 import { ConfigService } from "@nestjs/config";
 import { CACHE_MANAGER } from "@nestjs/cache-manager";
 import { Cache } from "cache-manager";
-import { days } from "@nestjs/throttler";
+import { days, minutes } from "@nestjs/throttler";
 import { DataSource, In, LessThan, Repository } from "typeorm";
-import sharp from "sharp";
 import { DailyPuzzle } from "./entity/daily-puzzle.entity";
 import { DailyResult } from "./entity/daily-result.entity";
 import { DailyPracticeRound } from "./entity/daily-practice-round.entity";
 import {
     addDays,
-    DAILY_IMAGE_WIDTHS,
     DAILY_MAX_ATTEMPTS,
     dailyNextResetAt,
     dailyPoints,
@@ -29,6 +27,7 @@ import {
     DailyStatus,
     practiceRoundsCutoff,
 } from "./daily.constants";
+import { renderDailyImage } from "./daily-image";
 import {
     DailyEvaluation,
     DailyGameData,
@@ -124,6 +123,7 @@ type PlayOutcome = { saved: DailyResult } | { result: PlayResult };
 @Injectable()
 export class DailyService {
     private readonly imageSecret: string;
+    private readonly inflightImages = new Map<string, Promise<Buffer>>();
 
     constructor(
         @InjectRepository(DailyPuzzle)
@@ -382,10 +382,25 @@ export class DailyService {
     async getImage(token: string): Promise<Buffer> {
         const payload = verifyDailyImageToken(token, this.imageSecret);
         if (!payload) throw new ForbiddenException("Invalid image token");
-        const key = `daily:image:${payload.s ?? "p"}:${payload.p}:${payload.k}:${payload.l}`;
+        const key = `daily:image:v2:${payload.s ?? "p"}:${payload.p}:${payload.k}:${payload.l}`;
         const cached = await this.cache.get<string>(key).catch(() => undefined);
         if (cached) return Buffer.from(cached, "base64");
 
+        // Coalesce concurrent cold misses (e.g. midnight reset) so IGDB + sharp run once.
+        const inflight = this.inflightImages.get(key);
+        if (inflight) return inflight;
+
+        const work = this.loadAndRenderImage(payload, key).finally(() => {
+            this.inflightImages.delete(key);
+        });
+        this.inflightImages.set(key, work);
+        return work;
+    }
+
+    private async loadAndRenderImage(
+        payload: DailyImageTokenPayload,
+        key: string,
+    ): Promise<Buffer> {
         const answer =
             payload.s === "r"
                 ? await this.practiceAnswer(String(payload.p))
@@ -398,8 +413,54 @@ export class DailyService {
                     ? "Practice round not found"
                     : "Puzzle not found",
             );
+
+        // Reuse rendered assets across practice rounds (and daily) for the same game/artwork.
+        const assetId =
+            payload.k === "cover" ? answer.gameId : answer.meta.artworkId;
+        const assetKey = assetId
+            ? `daily:image:v2:asset:${payload.k}:${assetId}:${payload.l}`
+            : null;
+        if (assetKey) {
+            const assetHit = await this.cache
+                .get<string>(assetKey)
+                .catch(() => undefined);
+            if (assetHit) {
+                void this.cache
+                    .set(key, assetHit, days(2))
+                    .catch(() => undefined);
+                return Buffer.from(assetHit, "base64");
+            }
+        }
+
         const url = await this.imageUrl(answer, payload.k);
         if (!url) throw new NotFoundException("Image not found");
+
+        const source = await this.fetchSourceImage(url);
+        const image = await renderDailyImage(
+            source,
+            payload.k,
+            payload.l,
+            answer.gameId,
+        );
+        const encoded = image.toString("base64");
+        await Promise.all([
+            this.cache.set(key, encoded, days(2)).catch(() => undefined),
+            assetKey
+                ? this.cache
+                      .set(assetKey, encoded, days(2))
+                      .catch(() => undefined)
+                : Promise.resolve(),
+        ]);
+        return image;
+    }
+
+    /** Caches the raw IGDB image briefly so L0..L5 + full only fetch over the network once. */
+    private async fetchSourceImage(url: string): Promise<Buffer> {
+        const srcKey = `daily:image:v2:src:${url}`;
+        const cached = await this.cache
+            .get<string>(srcKey)
+            .catch(() => undefined);
+        if (cached) return Buffer.from(cached, "base64");
 
         let source: Buffer;
         try {
@@ -410,26 +471,10 @@ export class DailyService {
         } catch {
             throw new ServiceUnavailableException("Image is unavailable");
         }
-        let image: Buffer;
-        if (payload.l === "full") image = await sharp(source).webp().toBuffer();
-        else {
-            const { width, height } = await sharp(source).metadata();
-            // Two pipelines: sharp only applies the last resize of a single one.
-            const small = await sharp(source)
-                .resize({
-                    width: DAILY_IMAGE_WIDTHS[payload.l],
-                    kernel: "nearest",
-                })
-                .toBuffer();
-            image = await sharp(small)
-                .resize({ width, height, fit: "fill", kernel: "nearest" })
-                .webp()
-                .toBuffer();
-        }
-        await this.cache
-            .set(key, image.toString("base64"), days(2))
+        void this.cache
+            .set(srcKey, source.toString("base64"), minutes(10))
             .catch(() => undefined);
-        return image;
+        return source;
     }
 
     private async imageUrl(
@@ -440,7 +485,7 @@ export class DailyService {
             const cover = await this.dataSource
                 .getRepository(GameCover)
                 .findOneBy({ game: { id: puzzle.gameId } });
-            return igdbImageUrl(cover?.url, "t_cover_big");
+            return igdbImageUrl(cover?.url, "t_cover_big_2x");
         }
         // An undefined id would match any row.
         if (!puzzle.meta.artworkId) return null;
