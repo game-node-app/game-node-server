@@ -4,7 +4,13 @@ import { GameAchievementSyncQueueService } from "./sync/game-achievement-sync-qu
 import { playerSyncWrite } from "../../sync/player-sync-attempt";
 import { InjectRepository } from "@nestjs/typeorm";
 import { ObtainedGameAchievement } from "./entity/obtained-game-achievement.entity";
-import { EntityManager, FindOptionsRelations, Repository } from "typeorm";
+import {
+    EntityManager,
+    FindOptionsRelations,
+    In,
+    Not,
+    Repository,
+} from "typeorm";
 import { ExternalGameService } from "../external-game/external-game.service";
 import { SteamSyncService } from "../../sync/steam/steam-sync.service";
 import { PsnSyncService } from "../../sync/psn/psn-sync.service";
@@ -406,6 +412,7 @@ export class GameObtainedAchievementService {
     public async findAllObtainedByUserId(
         userId: string,
         dto: FindObtainedGameAchievementsRequestDto,
+        hiddenGameIds: number[] = [],
     ): Promise<TPaginationData<GameObtainedAchievementDto>> {
         if (userId == null) {
             return [[], 0];
@@ -418,6 +425,9 @@ export class GameObtainedAchievementService {
                 ...baseOptions,
                 where: {
                     profileUserId: userId,
+                    ...(hiddenGameIds.length > 0 && {
+                        externalGame: { gameId: Not(In(hiddenGameIds)) },
+                    }),
                 },
                 order: {
                     obtainedAt: "DESC",

@@ -1,4 +1,11 @@
-import { Controller, Get, Param, Query, UseGuards } from "@nestjs/common";
+import {
+    Controller,
+    Get,
+    NotFoundException,
+    Param,
+    Query,
+    UseGuards,
+} from "@nestjs/common";
 import { ApiTags } from "@nestjs/swagger";
 import { GameAchievementService } from "./game-achievement.service";
 import { AuthGuard } from "../../auth/auth.guard";
@@ -7,6 +14,7 @@ import { Session, SessionContainer } from "../../auth/session.decorator";
 import { GameObtainedAchievementService } from "./game-obtained-achievement.service";
 import { GameAchievementStatusService } from "./game-achievement-status.service";
 import { FindGameCompletionStatusDto } from "./dto/game-completion-status.dto";
+import { LibraryAccessService } from "../../libraries/library-access.service";
 
 @Controller("game/achievement")
 @ApiTags("game-achievement")
@@ -16,29 +24,51 @@ export class GameAchievementController {
         private readonly gameAchievementService: GameAchievementService,
         private readonly gameAchievementObtainedService: GameObtainedAchievementService,
         private readonly gameAchievementStatusService: GameAchievementStatusService,
+        private readonly libraryAccessService: LibraryAccessService,
     ) {}
 
     @Get("status/:userId/:externalGameId")
     @Public()
     public async findStatusByExternalGameId(
+        @Session() session: SessionContainer | undefined,
         @Param("userId") userId: string,
         @Param("externalGameId") externalGameId: number,
     ) {
-        return this.gameAchievementStatusService.findStatusByUserIdOrFail(
+        const hidden = await this.libraryAccessService.hiddenGameIdsForViewer(
+            session?.getUserId(),
             userId,
-            externalGameId,
         );
+        if (hidden == null) throw new NotFoundException();
+        const status =
+            await this.gameAchievementStatusService.findStatusByUserIdOrFail(
+                userId,
+                externalGameId,
+            );
+        if (hidden.includes(status.externalGame.gameId)) {
+            throw new NotFoundException();
+        }
+        return status;
     }
 
     @Get("status/:userId")
     @Public()
     public async findAllStatusByUserId(
+        @Session() session: SessionContainer | undefined,
         @Param("userId") userId: string,
         @Query() dto: FindGameCompletionStatusDto,
     ) {
-        return this.gameAchievementStatusService.findAllStatusByUserId(
+        const hidden = await this.libraryAccessService.hiddenGameIdsForViewer(
+            session?.getUserId(),
             userId,
-            dto,
+        );
+        if (hidden == null) return [];
+        const statuses =
+            await this.gameAchievementStatusService.findAllStatusByUserId(
+                userId,
+                dto,
+            );
+        return statuses.filter(
+            (status) => !hidden.includes(status.externalGame.gameId),
         );
     }
 
