@@ -13,13 +13,11 @@ import { CACHE_MANAGER } from "@nestjs/cache-manager";
 import { Cache } from "cache-manager";
 import { days } from "@nestjs/throttler";
 import { DataSource, In, LessThan, Repository } from "typeorm";
-import sharp from "sharp";
 import { DailyPuzzle } from "./entity/daily-puzzle.entity";
 import { DailyResult } from "./entity/daily-result.entity";
 import { DailyPracticeRound } from "./entity/daily-practice-round.entity";
 import {
     addDays,
-    DAILY_IMAGE_WIDTHS,
     DAILY_MAX_ATTEMPTS,
     dailyNextResetAt,
     dailyPoints,
@@ -29,6 +27,7 @@ import {
     DailyStatus,
     practiceRoundsCutoff,
 } from "./daily.constants";
+import { renderDailyImage } from "./daily-image";
 import {
     DailyEvaluation,
     DailyGameData,
@@ -382,7 +381,7 @@ export class DailyService {
     async getImage(token: string): Promise<Buffer> {
         const payload = verifyDailyImageToken(token, this.imageSecret);
         if (!payload) throw new ForbiddenException("Invalid image token");
-        const key = `daily:image:${payload.s ?? "p"}:${payload.p}:${payload.k}:${payload.l}`;
+        const key = `daily:image:v2:${payload.s ?? "p"}:${payload.p}:${payload.k}:${payload.l}`;
         const cached = await this.cache.get<string>(key).catch(() => undefined);
         if (cached) return Buffer.from(cached, "base64");
 
@@ -410,22 +409,12 @@ export class DailyService {
         } catch {
             throw new ServiceUnavailableException("Image is unavailable");
         }
-        let image: Buffer;
-        if (payload.l === "full") image = await sharp(source).webp().toBuffer();
-        else {
-            const { width, height } = await sharp(source).metadata();
-            // Two pipelines: sharp only applies the last resize of a single one.
-            const small = await sharp(source)
-                .resize({
-                    width: DAILY_IMAGE_WIDTHS[payload.l],
-                    kernel: "nearest",
-                })
-                .toBuffer();
-            image = await sharp(small)
-                .resize({ width, height, fit: "fill", kernel: "nearest" })
-                .webp()
-                .toBuffer();
-        }
+        const image = await renderDailyImage(
+            source,
+            payload.k,
+            payload.l,
+            `${payload.s ?? "p"}:${payload.p}`,
+        );
         await this.cache
             .set(key, image.toString("base64"), days(2))
             .catch(() => undefined);
@@ -440,7 +429,7 @@ export class DailyService {
             const cover = await this.dataSource
                 .getRepository(GameCover)
                 .findOneBy({ game: { id: puzzle.gameId } });
-            return igdbImageUrl(cover?.url, "t_cover_big");
+            return igdbImageUrl(cover?.url, "t_cover_big_2x");
         }
         // An undefined id would match any row.
         if (!puzzle.meta.artworkId) return null;

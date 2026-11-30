@@ -131,7 +131,7 @@ describe("evaluateDaily", () => {
         const columnsFor = (guess: DailyGameData) =>
             play(DailyMode.SPECS, [guess]).feedback[0].columns!;
 
-        it("matches equal sets, including two empty ones", () => {
+        it("matches equal non-empty sets and treats two empty sets as none", () => {
             const columns = columnsFor(
                 game(2, {
                     genres: [n(11, "Adventure"), n(10, "RPG")],
@@ -143,10 +143,19 @@ describe("evaluateDaily", () => {
                 values: ["Adventure", "RPG"],
             });
             expect(columns.themes).toEqual({
-                match: DailyMatch.MATCH,
+                match: DailyMatch.NONE,
                 values: [],
             });
             expect(columns.franchise).toEqual({ match: DailyMatch.MATCH });
+
+            const standalone = evaluateDaily({
+                mode: DailyMode.SPECS,
+                answer: game(1, { franchises: [] }),
+                guesses: [game(2, { franchises: [] })],
+                hintAt: null,
+                keywords,
+            }).feedback[0].columns!;
+            expect(standalone.franchise).toEqual({ match: DailyMatch.NONE });
         });
 
         it("is partial on overlap and none otherwise, with the guess's own values", () => {
@@ -246,6 +255,34 @@ describe("evaluateDaily", () => {
             expect(
                 play(DailyMode.SPECS, wrong(5)).hints.reveal,
             ).toBeUndefined();
+        });
+
+        it("skips empty answer columns when picking a reveal", () => {
+            const answerNoFranchise = game(1, {
+                year: 2010,
+                genres: [n(10, "RPG")],
+                platforms: [n(20, "Switch")],
+                companies: [n(30, "Nintendo")],
+                franchises: [],
+                themes: [n(40, "Fantasy")],
+            });
+            const matchedEarlier = game(9, {
+                year: 2010,
+                genres: [n(10, "RPG")],
+                platforms: [n(20, "Switch")],
+                companies: [n(30, "Nintendo")],
+            });
+            const result = evaluateDaily({
+                mode: DailyMode.SPECS,
+                answer: answerNoFranchise,
+                guesses: [...wrong(4), matchedEarlier],
+                hintAt: 5,
+                keywords,
+            });
+            expect(result.hints.reveal).toEqual({
+                column: "themes",
+                values: ["Fantasy"],
+            });
         });
 
         it("keeps the reveal when a later guess matches that column", () => {
