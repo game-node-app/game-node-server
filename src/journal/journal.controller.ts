@@ -9,6 +9,7 @@ import { JournalHeatmapService } from "./journal-heatmap.service";
 import { JournalAchievementsService } from "./journal-achievements.service";
 import { GetJournalOverviewQueryDto } from "./dto/get-journal-overview.dto";
 import { seconds, Throttle } from "@nestjs/throttler";
+import { LibraryAccessService } from "../libraries/library-access.service";
 
 @Controller("journal")
 @ApiTags("journal")
@@ -19,6 +20,7 @@ export class JournalController {
         private readonly journalPlaylogService: JournalPlayLogService,
         private readonly journalHeatmapService: JournalHeatmapService,
         private readonly journalAchievementsService: JournalAchievementsService,
+        private readonly libraryAccessService: LibraryAccessService,
     ) {}
 
     @Get("overview/:userId")
@@ -66,10 +68,17 @@ export class JournalController {
     // A cold build is expensive, so one client can't walk through many profiles.
     @Throttle({ default: { limit: 10, ttl: seconds(60) } })
     public async getObtainedAchievementsJournal(
+        @Session() session: SessionContainer | undefined,
         @Param("userId") userId: string,
     ) {
+        const hidden = await this.libraryAccessService.hiddenGameIdsForViewer(
+            session?.getUserId(),
+            userId,
+        );
+        if (hidden == null) return { years: [] };
         return this.journalAchievementsService.buildObtainedAchievementsJournal(
             userId,
+            hidden,
         );
     }
 }
