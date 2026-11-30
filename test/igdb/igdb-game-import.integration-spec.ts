@@ -756,4 +756,47 @@ describe("transactional game import on isolated MySQL", () => {
             }),
         ).toBe(1);
     });
+
+    it("stores totalRating and totalRatingCount and clears them to null when omitted on refresh", async () => {
+        const refresh = (data: Record<string, unknown>) =>
+            source.transaction((manager) =>
+                service.createOrUpdate(normalizeIgdbGame(data), {
+                    ...context(manager),
+                    reconcileRelations: true,
+                }),
+            );
+        await refresh({
+            id: 18501,
+            name: "Rated game",
+            slug: "rated-game",
+            checksum: "rated",
+            total_rating: 87.25,
+            total_rating_count: 42,
+        });
+        expect(
+            await source.getRepository(Game).findOneByOrFail({ id: 18501 }),
+        ).toMatchObject({ totalRating: 87.25, totalRatingCount: 42 });
+
+        await refresh({
+            id: 18501,
+            name: "Rated game",
+            slug: "rated-game",
+            checksum: "rated",
+            total_rating: 0,
+            total_rating_count: 0,
+        });
+        expect(
+            await source.getRepository(Game).findOneByOrFail({ id: 18501 }),
+        ).toMatchObject({ totalRating: 0, totalRatingCount: 0 });
+
+        await refresh({
+            id: 18501,
+            name: "Rated game",
+            slug: "rated-game",
+            checksum: "rated",
+        });
+        expect(
+            await source.getRepository(Game).findOneByOrFail({ id: 18501 }),
+        ).toMatchObject({ totalRating: null, totalRatingCount: null });
+    });
 });
