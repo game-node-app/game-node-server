@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { DAILY_IMAGE_WIDTHS } from "./daily.constants";
+import { DAILY_IMAGE_LEVEL_COUNT } from "./daily.constants";
 
 export type DailyImageKind = "cover" | "artwork";
 
@@ -41,7 +41,7 @@ export function verifyDailyImageToken(
             payload.l === "full" ||
             (Number.isInteger(payload.l) &&
                 payload.l >= 0 &&
-                payload.l < DAILY_IMAGE_WIDTHS.length);
+                payload.l < DAILY_IMAGE_LEVEL_COUNT);
         const validSource = payload.s === undefined || payload.s === "r";
         const validId =
             payload.s === "r"

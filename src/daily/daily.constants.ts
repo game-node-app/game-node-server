@@ -51,8 +51,33 @@ export const dailyPoints = (
           (DAILY_MAX_ATTEMPTS[mode] + 1 - attempts)
         : 0;
 
-/** Pixelation width per image level; the last level is the sharpest before "full". */
-export const DAILY_IMAGE_WIDTHS = [8, 12, 20, 32, 56, 96];
+export interface DailyCoverLevel {
+    /** Fraction of the source dimensions kept in the zoomed crop (0..1]. */
+    crop: number;
+    /** Desaturate early clues so iconic color palettes don't give the cover away immediately. */
+    grayscale?: boolean;
+    /** Target distance from visual center (0.5, 0.43), progressing from outer edge inward. */
+    targetDist: number;
+    /** Minimum distance from previously picked crop centers so each clue shows a different area. */
+    minDist: number;
+}
+
+/** Cover reveal levels: 6 distinct fixed-zoom crops moving edge -> center, L1-L2 in grayscale. */
+export const DAILY_COVER_LEVELS: readonly DailyCoverLevel[] = [
+    { crop: 0.18, grayscale: true, targetDist: 0.39, minDist: 0.26 },
+    { crop: 0.18, grayscale: true, targetDist: 0.35, minDist: 0.25 },
+    { crop: 0.18, targetDist: 0.27, minDist: 0.24 },
+    { crop: 0.18, targetDist: 0.23, minDist: 0.22 },
+    { crop: 0.18, targetDist: 0.14, minDist: 0.2 },
+    { crop: 0.18, targetDist: 0.07, minDist: 0.18 },
+];
+
+/** Artwork reveal levels: clean macro zoom-out with no blur. */
+export const DAILY_ARTWORK_CROPS: readonly number[] = [
+    0.12, 0.19, 0.28, 0.42, 0.6, 0.8,
+];
+
+export const DAILY_IMAGE_LEVEL_COUNT = DAILY_COVER_LEVELS.length;
 
 export const DAILY_TIME_ZONE = "America/Sao_Paulo";
 
