@@ -139,6 +139,20 @@ export class LibraryAccessService {
         return entries.map((entry) => entry.gameId);
     }
 
+    /**
+     * Game ids the viewer may not see in the owner's library, or null when the whole library is
+     * hidden from them. The owner gets an empty list without a query.
+     */
+    async hiddenGameIdsForViewer(
+        viewerId: string | undefined,
+        ownerId: string,
+    ): Promise<number[] | null> {
+        const access = await this.resolve(viewerId, ownerId);
+        if (!access.canViewLibrary) return null;
+        if (access.audience === LibraryAudience.Owner) return [];
+        return this.hiddenGameIds(ownerId, access.visibleEntryLevels);
+    }
+
     private async resolveAudience(
         viewerId: string | undefined,
         ownerId: string,

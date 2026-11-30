@@ -1,6 +1,7 @@
 import {
     Controller,
     Get,
+    NotFoundException,
     Param,
     Query,
     UseGuards,
@@ -18,6 +19,7 @@ import {
     FindObtainedGameAchievementsRequestDto,
 } from "./dto/game-obtained-achievement.dto";
 import { GameAchievementActivityService } from "./game-achievement-activity.service";
+import { LibraryAccessService } from "../../libraries/library-access.service";
 
 @Controller({
     path: "game/achievement",
@@ -30,12 +32,25 @@ export class GameAchievementV2Controller {
         private readonly gameAchievementService: GameAchievementService,
         private readonly gameAchievementObtainedService: GameObtainedAchievementService,
         private readonly gameAchievementActivityService: GameAchievementActivityService,
+        private readonly libraryAccessService: LibraryAccessService,
     ) {}
 
     @Get("activity/:id")
     @Public()
-    public async findActivityById(@Param("id") id: number) {
-        return this.gameAchievementActivityService.findOneByIdOrFail(id);
+    public async findActivityById(
+        @Session() session: SessionContainer | undefined,
+        @Param("id") id: number,
+    ) {
+        const activity =
+            await this.gameAchievementActivityService.findOneByIdOrFail(id);
+        const hidden = await this.libraryAccessService.hiddenGameIdsForViewer(
+            session?.getUserId(),
+            activity.profileUserId,
+        );
+        if (hidden == null || hidden.includes(activity.externalGame.gameId)) {
+            throw new NotFoundException();
+        }
+        return activity;
     }
 
     @Get(":gameId")
@@ -64,12 +79,19 @@ export class GameAchievementV2Controller {
         type: FindObtainedAchievementsResponseDto,
     })
     public async findAllObtainedByUserId(
+        @Session() session: SessionContainer | undefined,
         @Param("userId") userId: string,
         @Query() dto: FindObtainedGameAchievementsRequestDto,
     ) {
+        const hidden = await this.libraryAccessService.hiddenGameIdsForViewer(
+            session?.getUserId(),
+            userId,
+        );
+        if (hidden == null) return [[], 0];
         return this.gameAchievementObtainedService.findAllObtainedByUserId(
             userId,
             dto,
+            hidden,
         );
     }
 
@@ -80,6 +102,11 @@ export class GameAchievementV2Controller {
         @Param("userId") userId: string,
         @Param("gameId") gameId: number,
     ) {
+        const hidden = await this.libraryAccessService.hiddenGameIdsForViewer(
+            session?.getUserId(),
+            userId,
+        );
+        if (hidden == null || hidden.includes(Number(gameId))) return [];
         return this.gameAchievementObtainedService.findAllObtainedByGameId(
             userId,
             gameId,

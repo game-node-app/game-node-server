@@ -21,6 +21,7 @@ import { GameCompletionStatus } from "./entity/game-completion-status.entity";
 import { GameAchievementStatusService } from "./game-achievement-status.service";
 import { GuildQueueModule } from "../../guild/guild-queue/guild-queue.module";
 import { GameAchievementCatalog } from "./entity/game-achievement-catalog.entity";
+import { LibrariesModule } from "../../libraries/libraries.module";
 
 @Module({
     imports: [
@@ -41,6 +42,7 @@ import { GameAchievementCatalog } from "./entity/game-achievement-catalog.entity
         GameRepositoryModule,
         forwardRef(() => ActivitiesQueueModule),
         GuildQueueModule,
+        LibrariesModule,
     ],
     providers: [
         GameAchievementService,

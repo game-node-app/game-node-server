@@ -51,6 +51,8 @@ export class JournalAchievementsService {
     @Cacheable(JournalAchievementsService.name, minutes(10))
     public async buildObtainedAchievementsJournal(
         userId: string,
+        // Part of the cache key, so each audience gets its own cached journal.
+        hiddenGameIds: number[] = [],
     ): Promise<GetObtainedAchievementsJournalResponseDto> {
         const redis = limiterRedis();
         const slot = await waitForSlot(
@@ -65,7 +67,7 @@ export class JournalAchievementsService {
                 "Too many journals are being built right now, try again shortly.",
             );
         try {
-            return await this.build(userId);
+            return await this.build(userId, hiddenGameIds);
         } finally {
             await releaseSlot(redis, JOURNAL_BUILDS_KEY, slot);
         }
@@ -73,6 +75,7 @@ export class JournalAchievementsService {
 
     private async build(
         userId: string,
+        hiddenGameIds: number[],
     ): Promise<GetObtainedAchievementsJournalResponseDto> {
         const [userObtainedAchievements] =
             await this.gameObtainedAchievementService.findAllObtainedByUserId(
@@ -80,6 +83,7 @@ export class JournalAchievementsService {
                 {
                     limit: 999999,
                 },
+                hiddenGameIds,
             );
 
         const obtainedByExternalGameId = Map.groupBy(

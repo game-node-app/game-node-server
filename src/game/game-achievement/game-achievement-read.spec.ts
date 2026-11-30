@@ -17,6 +17,9 @@ import { GameObtainedAchievementService } from "./game-obtained-achievement.serv
 import { GameAchievementSyncQueueService } from "./sync/game-achievement-sync-queue.service";
 import { EGameExternalGameCategory } from "../game-repository/game-repository.constants";
 import { JournalPlayLogService } from "../../journal/journal-play-log.service";
+import { JournalController } from "../../journal/journal.controller";
+import { LibraryAccessService } from "../../libraries/library-access.service";
+import { LibraryVisibility } from "../../libraries/library-visibility.constants";
 
 const date = new Date("2026-10-25T00:00:00Z");
 const externalGame = {
@@ -52,7 +55,53 @@ describe("persisted obtained reads", () => {
     };
     const repository = {
         findBy: jest.fn().mockResolvedValue([row]),
+        findAndCount: jest.fn(async () => [
+            [{ ...row, externalGameId: 10, externalGame }],
+            1,
+        ]),
         save: jest.fn(),
+    };
+    // The owner's library: its ceiling and the game ids of entries above "public".
+    const library = {
+        visibility: LibraryVisibility.Public,
+        privateGameIds: [] as number[],
+    };
+    const libraryAccess = new LibraryAccessService(
+        {
+            findOne: jest.fn(async () => ({
+                libraryVisibility: library.visibility,
+            })),
+        } as any,
+        {
+            createQueryBuilder: () => ({
+                where() {
+                    return this;
+                },
+                andWhere() {
+                    return this;
+                },
+                getExists: async () => false,
+            }),
+        } as any,
+        {
+            find: jest.fn(async () =>
+                library.privateGameIds.map((gameId) => ({ gameId })),
+            ),
+        } as any,
+    );
+    const status = { externalGameId: 10, profileUserId: "owner", externalGame };
+    const statusService = {
+        findStatusByUserIdOrFail: jest.fn(async () => status),
+        findAllStatusByUserId: jest.fn(async () => [status]),
+    };
+    const activityService = {
+        findOneByIdOrFail: jest.fn(async () => ({
+            id: 1,
+            profileUserId: "owner",
+            externalGameId: 10,
+            externalGame,
+            obtainedGameAchievements: [],
+        })),
     };
     const external = {
         findOneByIdOrFail: jest.fn().mockResolvedValue(externalGame),
@@ -77,11 +126,16 @@ describe("persisted obtained reads", () => {
             ],
             providers: [
                 { provide: GameObtainedAchievementService, useValue: obtained },
-                ...[
-                    GameAchievementService,
-                    GameAchievementStatusService,
-                    GameAchievementActivityService,
-                ].map((provide) => ({ provide, useValue: {} })),
+                { provide: GameAchievementService, useValue: {} },
+                {
+                    provide: GameAchievementStatusService,
+                    useValue: statusService,
+                },
+                {
+                    provide: GameAchievementActivityService,
+                    useValue: activityService,
+                },
+                { provide: LibraryAccessService, useValue: libraryAccess },
             ],
         })
             .overrideGuard(AuthGuard)
@@ -101,6 +155,9 @@ describe("persisted obtained reads", () => {
     });
     beforeEach(() => {
         viewer = "owner";
+        library.visibility = LibraryVisibility.Public;
+        library.privateGameIds = [];
+        repository.findAndCount.mockClear();
         admitted = false;
         queue.add.mockClear();
         state.claim.mockClear();
@@ -213,5 +270,107 @@ describe("persisted obtained reads", () => {
         ]);
         expect(queue.add).toHaveBeenCalledTimes(1);
         expect(provider.getObtainedAchievements).not.toHaveBeenCalled();
+    });
+    describe("library visibility", () => {
+        const userReads = [
+            "/v2/game/achievement/owner/7/obtained",
+            "/v2/game/achievement/owner/obtained/all",
+            "/v1/game/achievement/status/owner",
+            "/v1/game/achievement/status/owner/10",
+            "/v2/game/achievement/activity/1",
+        ];
+        const read = (path: string) => request(app.getHttpServer()).get(path);
+        const isEmpty = (response: request.Response) =>
+            response.status === 404 ||
+            (Array.isArray(response.body)
+                ? response.body.length === 0
+                : response.body.data?.length === 0);
+
+        it("hides a private library's achievements from everyone but the owner", async () => {
+            library.visibility = LibraryVisibility.Private;
+            for (const who of [undefined, "other"]) {
+                viewer = who;
+                for (const path of userReads) {
+                    const response = await read(path);
+                    expect({ path, empty: isEmpty(response) }).toEqual({
+                        path,
+                        empty: true,
+                    });
+                }
+            }
+            expect(repository.findAndCount).not.toHaveBeenCalled();
+
+            viewer = "owner";
+            for (const path of userReads) {
+                const response = await read(path);
+                expect({ path, empty: isEmpty(response) }).toEqual({
+                    path,
+                    empty: false,
+                });
+            }
+        });
+
+        it("hides achievements of a game whose entry the viewer may not see", async () => {
+            library.privateGameIds = [7];
+            viewer = "other";
+            for (const path of userReads) {
+                const response = await read(path);
+                if (path.endsWith("/obtained/all")) {
+                    // The page query itself excludes the hidden game.
+                    expect(
+                        (repository.findAndCount.mock.calls as any[][])[0][0]
+                            .where,
+                    ).toEqual({
+                        profileUserId: "owner",
+                        externalGame: { gameId: expect.anything() },
+                    });
+                    continue;
+                }
+                expect({ path, empty: isEmpty(response) }).toEqual({
+                    path,
+                    empty: true,
+                });
+            }
+        });
+
+        it("journal achievements build per audience and skip hidden libraries", async () => {
+            const journal = {
+                buildObtainedAchievementsJournal: jest.fn(async () => ({
+                    years: [{ year: 2026 }],
+                })),
+            };
+            const controller = new JournalController(
+                {} as any,
+                {} as any,
+                {} as any,
+                journal as any,
+                libraryAccess,
+            );
+            const session = (id: string) => ({ getUserId: () => id }) as any;
+
+            library.privateGameIds = [7];
+            await controller.getObtainedAchievementsJournal(
+                session("other"),
+                "owner",
+            );
+            await controller.getObtainedAchievementsJournal(
+                session("owner"),
+                "owner",
+            );
+            expect(journal.buildObtainedAchievementsJournal.mock.calls).toEqual(
+                [
+                    ["owner", [7]],
+                    ["owner", []],
+                ],
+            );
+
+            library.visibility = LibraryVisibility.Private;
+            await expect(
+                controller.getObtainedAchievementsJournal(undefined, "owner"),
+            ).resolves.toEqual({ years: [] });
+            expect(
+                journal.buildObtainedAchievementsJournal,
+            ).toHaveBeenCalledTimes(2);
+        });
     });
 });
