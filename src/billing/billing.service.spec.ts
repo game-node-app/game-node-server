@@ -365,6 +365,25 @@ describe("BillingService", () => {
             });
         });
 
+        it("prefers an ended subscription over an abandoned checkout", async () => {
+            const periodEnd = new Date(Date.now() - DAY_MS);
+            authService.getSubscriptions.mockResolvedValue([
+                row({
+                    id: "abandoned",
+                    status: "incomplete",
+                    stripeSubscriptionId: undefined,
+                    periodEnd: undefined,
+                }),
+                row({ id: "ended", status: "canceled", periodEnd }),
+            ]);
+
+            await expect(service.getMe("user-1")).resolves.toMatchObject({
+                isSupporter: false,
+                status: "canceled",
+                periodEnd,
+            });
+        });
+
         it("returns the stored start for an active subscription", async () => {
             const startedAt = new Date("2025-03-01T00:00:00Z");
             supporterStartRows.set("sub_1", {
