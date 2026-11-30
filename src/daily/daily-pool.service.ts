@@ -7,7 +7,28 @@ import {
     MATURE_THEME_ID,
     MINIMUM_CRITIC_REVIEWS,
 } from "../game/game-filter/game-filter.constants";
-import { getRandomItems } from "../utils/getRandomItems";
+import {
+    DAILY_KEYWORDS_COUNT,
+    selectDailyKeywords,
+    usableKeywordSqlPredicate,
+} from "./daily-keywords";
+
+const USABLE_KEYWORD_SQL = usableKeywordSqlPredicate("k");
+
+/** Minimum IGDB rating (0-100) for a game to enter the Daily pool. */
+export const DAILY_MIN_RATING = 70;
+/** Earliest release date eligible for automatic Daily puzzles. */
+export const DAILY_MIN_RELEASE_DATE = "1995-01-01";
+/** Minimum IGDB combined rating count when a game has no external critic reviews (post-backfill). */
+export const DAILY_MIN_TOTAL_RATING_COUNT = 50;
+/** Guard against partial ascending-ID sweeps: switch to totalRating once 2020+ games are populated. */
+export const TOTAL_RATING_BACKFILL_MIN_RECENT_GAMES = 300;
+const TOTAL_RATING_BACKFILL_MIN_DATE = "2020-01-01";
+const TOTAL_RATING_BACKFILL_MIN_COUNT = 20;
+/** IGDB "Sport" genre id, paired with year-in-title to exclude annual sports editions. */
+export const SPORT_GENRE_ID = 14;
+const ANNUAL_SPORTS_TITLE_REGEXP =
+    "(2[kK][0-9]{2}|\\\\b(19[89][0-9]|20[0-2][0-9]|9[0-9]|[0-2][0-9])\\\\b)";
 
 const MODE_FILTERS: Record<DailyMode, string> = {
     [DailyMode.COVER]:
@@ -15,24 +36,26 @@ const MODE_FILTERS: Record<DailyMode, string> = {
     [DailyMode.ARTWORK]:
         "EXISTS (SELECT 1 FROM game_artwork a WHERE a.gameId = g.id AND a.url IS NOT NULL)",
     [DailyMode.KEYWORDS]: `(SELECT COUNT(*) FROM game_keywords_game_keyword gk JOIN game_keyword k ON k.id = gk.gameKeywordId
-        WHERE gk.gameId = g.id AND k.name IS NOT NULL) >= 8`,
-    // A release year is needed for the year column and range hint.
+        WHERE gk.gameId = g.id AND ${USABLE_KEYWORD_SQL}) >= ${DAILY_KEYWORDS_COUNT}`,
     [DailyMode.SPECS]: `EXISTS (SELECT 1 FROM game_genres_game_genre x WHERE x.gameId = g.id)
         AND EXISTS (SELECT 1 FROM game_platform_games_game x WHERE x.gameId = g.id)
         AND EXISTS (SELECT 1 FROM game_involved_companies_game_involved_company x
             JOIN game_involved_company ic ON ic.id = x.gameInvolvedCompanyId
-            WHERE x.gameId = g.id AND (ic.developer = 1 OR ic.publisher = 1))
-        AND g.firstReleaseDate <= NOW()`,
+            WHERE x.gameId = g.id AND (ic.developer = 1 OR ic.publisher = 1))`,
 };
 
-/** Positions within the candidate list ordered by descending critic reviews, then ascending game id. */
+const SHARED_SCORE_SQL = `LEAST((SELECT COUNT(*) FROM collection_entry ce WHERE ce.gameId = g.id), 15) * 4
+    + LEAST(COALESCE(ttb.submitCount, 0), 30) * 1.5
+    + LEAST((SELECT COUNT(*) FROM game_external_game eg WHERE eg.gameId = g.id), 40) * 0.5`;
+
+/** Positions within the candidate list ordered by composite recognition score descending. */
 export interface DailyPoolWindow {
     offset: number;
     size: number;
 }
 
-export const DAILY_POOL_WINDOW: DailyPoolWindow = { offset: 0, size: 1000 };
-/** Weekly challenges draw from positions 501-2,500, leaving the most reviewed games to the daily. */
+export const DAILY_POOL_WINDOW: DailyPoolWindow = { offset: 0, size: 500 };
+/** Weekly challenges draw from positions 501-2,500, leaving the most recognizable games to the daily. */
 export const WEEKLY_POOL_WINDOW: DailyPoolWindow = { offset: 500, size: 2000 };
 
 @Injectable()
@@ -71,20 +94,82 @@ export class DailyPoolService {
         );
     }
 
+    /** True once the ascending-ID IGDB sweep has populated `totalRatingCount` on 2020+ games. */
+    private async hasTotalRatingBackfill(): Promise<boolean> {
+        const [row] = await this.dataSource.query(
+            `SELECT COUNT(*) >= ? AS ready FROM (
+                SELECT 1 FROM game
+                WHERE firstReleaseDate >= ?
+                    AND category = ${EGameCategory.Main}
+                    AND totalRatingCount >= ?
+                LIMIT ?
+            ) recent`,
+            [
+                TOTAL_RATING_BACKFILL_MIN_RECENT_GAMES,
+                TOTAL_RATING_BACKFILL_MIN_DATE,
+                TOTAL_RATING_BACKFILL_MIN_COUNT,
+                TOTAL_RATING_BACKFILL_MIN_RECENT_GAMES,
+            ],
+        );
+        return Boolean(Number(row?.ready));
+    }
+
     private async draw(
         mode: DailyMode,
         window: DailyPoolWindow,
         reservation: string,
         params: unknown[],
     ): Promise<{ gameId: number; meta: DailyPuzzleMeta } | null> {
+        const useTotalRating = await this.hasTotalRatingBackfill();
+        const effectiveRating = useTotalRating
+            ? "COALESCE(g.totalRating, g.aggregatedRating)"
+            : "g.aggregatedRating";
+        const ratingBonus = `IF(${effectiveRating} >= 85, 18, IF(${effectiveRating} >= 80, 12, IF(${effectiveRating} >= 75, 6, 0)))`;
+
+        const scoreSql = useTotalRating
+            ? `LN(1 + COALESCE(g.totalRatingCount, g.aggregatedRatingCount, 0)) * 18 + ${SHARED_SCORE_SQL} + ${ratingBonus}`
+            : `PERCENT_RANK() OVER (PARTITION BY YEAR(g.firstReleaseDate) ORDER BY g.aggregatedRatingCount)
+                    * 35 * LEAST(g.aggregatedRatingCount, 5) / 5
+                + LN(1 + g.aggregatedRatingCount) * 6
+                + ${SHARED_SCORE_SQL}
+                + ${ratingBonus}`;
+        const recognitionGateSql = useTotalRating
+            ? `(g.aggregatedRatingCount >= ? OR g.totalRatingCount >= ?) AND ${effectiveRating} >= ?`
+            : `g.aggregatedRatingCount >= ? AND g.aggregatedRating >= ?`;
+        const recognitionParams = useTotalRating
+            ? [
+                  MINIMUM_CRITIC_REVIEWS,
+                  DAILY_MIN_TOTAL_RATING_COUNT,
+                  DAILY_MIN_RATING,
+              ]
+            : [MINIMUM_CRITIC_REVIEWS, DAILY_MIN_RATING];
+        const tieBreakSql = useTotalRating
+            ? "COALESCE(g.totalRatingCount, g.aggregatedRatingCount, 0)"
+            : "g.aggregatedRatingCount";
+
         const [row] = await this.dataSource.query(
-            `SELECT candidate.id FROM (SELECT g.id FROM game g
-                WHERE g.category = ${EGameCategory.Main} AND g.aggregatedRatingCount >= ? AND ${MODE_FILTERS[mode]}
+            `SELECT candidate.id FROM (
+                SELECT g.id,
+                    (${scoreSql}) AS recognitionScore,
+                    ${tieBreakSql} AS recognitionCount
+                FROM game g
+                LEFT JOIN game_time_to_beat ttb ON ttb.gameId = g.id
+                WHERE g.category = ${EGameCategory.Main}
+                    AND ${recognitionGateSql}
+                    AND g.firstReleaseDate >= ?
+                    AND g.firstReleaseDate <= NOW()
+                    AND ${MODE_FILTERS[mode]}
                     AND NOT EXISTS (SELECT 1 FROM game_themes_game_theme m WHERE m.gameId = g.id AND m.gameThemeId = ${MATURE_THEME_ID})
+                    AND NOT (
+                        EXISTS (SELECT 1 FROM game_genres_game_genre sg WHERE sg.gameId = g.id AND sg.gameGenreId = ${SPORT_GENRE_ID})
+                        AND g.name REGEXP '${ANNUAL_SPORTS_TITLE_REGEXP}'
+                    )
                     ${reservation}
-                ORDER BY g.aggregatedRatingCount DESC, g.id ASC LIMIT ${window.offset}, ${window.size}) candidate
-                ORDER BY RAND() LIMIT 1`,
-            [MINIMUM_CRITIC_REVIEWS, ...params],
+                ORDER BY recognitionScore DESC, recognitionCount DESC, g.id DESC
+                LIMIT ${window.offset}, ${window.size}
+            ) candidate
+            ORDER BY RAND() LIMIT 1`,
+            [...recognitionParams, DAILY_MIN_RELEASE_DATE, ...params],
         );
         if (!row) return null;
         const gameId = Number(row.id);
@@ -103,12 +188,24 @@ export class DailyPoolService {
             return { artworkId: Number(artwork.id) };
         }
         if (mode === DailyMode.KEYWORDS) {
-            const rows: { id: number }[] = await this.dataSource.query(
-                "SELECT k.id FROM game_keywords_game_keyword gk JOIN game_keyword k ON k.id = gk.gameKeywordId WHERE gk.gameId = ? AND k.name IS NOT NULL",
-                [gameId],
-            );
-            const ids = rows.map((row) => Number(row.id));
-            return { keywordIds: getRandomItems(ids, ids.length) };
+            const rows: { id: number; name: string; freq: number }[] =
+                await this.dataSource.query(
+                    `SELECT k.id, k.name,
+                        (SELECT COUNT(*) FROM game_keywords_game_keyword gk2 WHERE gk2.gameKeywordId = k.id) AS freq
+                    FROM game_keywords_game_keyword gk
+                    JOIN game_keyword k ON k.id = gk.gameKeywordId
+                    WHERE gk.gameId = ? AND ${USABLE_KEYWORD_SQL}`,
+                    [gameId],
+                );
+            return {
+                keywordIds: selectDailyKeywords(
+                    rows.map((row) => ({
+                        id: Number(row.id),
+                        name: row.name,
+                        freq: Number(row.freq),
+                    })),
+                ),
+            };
         }
         return {};
     }
