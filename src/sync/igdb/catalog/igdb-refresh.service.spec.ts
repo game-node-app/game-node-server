@@ -275,3 +275,71 @@ it("compares checksum, ownership and the declared edition link only when the par
         await f.service.mismatches(games, [{ id: 1, checksum: "same" }]),
     ).toEqual([]);
 });
+
+describe("total rating sweep comparison", () => {
+    const games = entry("games");
+
+    it.each([
+        [
+            "null stored vs zero source",
+            { totalRating: null, totalRatingCount: null },
+            { total_rating: 0, total_rating_count: 0 },
+            true,
+        ],
+        [
+            "zero stored vs zero source",
+            { totalRating: 0, totalRatingCount: 0 },
+            { total_rating: 0, total_rating_count: 0 },
+            false,
+        ],
+        [
+            "double serialization noise within 1e-6",
+            { totalRating: 84.12345678901233, totalRatingCount: 12 },
+            { total_rating: 84.12345678901234, total_rating_count: 12 },
+            false,
+        ],
+        [
+            "rating change beyond 1e-6",
+            { totalRating: 84.123, totalRatingCount: 12 },
+            { total_rating: 84.124, total_rating_count: 12 },
+            true,
+        ],
+        [
+            "count change",
+            { totalRating: 84.5, totalRatingCount: 12 },
+            { total_rating: 84.5, total_rating_count: 13 },
+            true,
+        ],
+        [
+            "source omits previously stored values",
+            { totalRating: 84.5, totalRatingCount: 12 },
+            {},
+            true,
+        ],
+        [
+            "both absent/null",
+            { totalRating: null, totalRatingCount: null },
+            {},
+            false,
+        ],
+    ])(
+        "%s -> mismatch=%s",
+        async (_label, storedFields, sourceFields, expected) => {
+            const f = fixture();
+            f.repo.find
+                .mockResolvedValueOnce([
+                    {
+                        id: 1,
+                        checksum: "same",
+                        versionParentId: null,
+                        ...storedFields,
+                    },
+                ])
+                .mockResolvedValueOnce([]);
+            const result = await f.service.mismatches(games, [
+                { id: 1, checksum: "same", ...sourceFields },
+            ]);
+            expect(result).toHaveLength(expected ? 1 : 0);
+        },
+    );
+});

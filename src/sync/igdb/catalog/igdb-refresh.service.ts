@@ -158,14 +158,13 @@ export class IgdbRefreshService {
                         .sort((a: number, b: number) => a - b);
                     return JSON.stringify(wanted) !== JSON.stringify(values);
                 }
-                return (
-                    (!targets ||
-                        source == null ||
-                        targets.has(Number(source))) &&
-                    (source == null
-                        ? stored[field.column] != null
-                        : Number(source) !== Number(stored[field.column]))
-                );
+                const current = stored[field.column];
+                if (source == null) return current != null;
+                if (targets && !targets.has(Number(source))) return false;
+                if (current == null) return true;
+                // Tolerance prevents repeated re-imports from MySQL DOUBLE serialization noise.
+                const diff = Math.abs(Number(source) - Number(current));
+                return Number.isNaN(diff) ? source !== current : diff > 1e-6;
             });
         });
     }

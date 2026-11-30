@@ -37,6 +37,8 @@ describe("catalog field projection", () => {
             expect.arrayContaining([
                 "category",
                 "status",
+                "total_rating",
+                "total_rating_count",
                 "external_games.category",
                 "external_games.media",
             ]),
@@ -64,5 +66,7 @@ describe("catalog field projection", () => {
         expect(game.gameLocalizations?.[0]?.name).toBe("Localized");
         expect(game.versionParent).toBe(11);
         expect(game.versionTitle).toBe("Edition title");
+        expect(game.totalRating).toBe(85.5);
+        expect(game.totalRatingCount).toBe(14);
     });
 });

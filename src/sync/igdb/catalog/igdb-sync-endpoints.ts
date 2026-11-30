@@ -61,12 +61,20 @@ const entry = (
 export const IGDB_SYNC_ENDPOINTS: SyncEndpoint[] = [
     {
         ...entry("games", "", true, null, "game", Game),
-        // Backfills edition links without a separate job; a parent absent locally is not a difference.
+        // Backfills edition links and total ratings without a separate job; a parent absent locally is not a difference.
         compare: [
             {
                 source: "version_parent",
                 column: "versionParentId",
                 target: Game,
+            },
+            {
+                source: "total_rating",
+                column: "totalRating",
+            },
+            {
+                source: "total_rating_count",
+                column: "totalRatingCount",
             },
         ],
     },
