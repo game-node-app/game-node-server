@@ -132,6 +132,8 @@ export class GameRepositoryCreateService {
             await gameRepository.upsert(
                 {
                     ...game,
+                    totalRating: game.totalRating ?? null,
+                    totalRatingCount: game.totalRatingCount ?? null,
                     igdbUpdatedAt:
                         incomingUpdatedAt ?? existing?.igdbUpdatedAt ?? null,
                     statisticsTargetId,

@@ -90,6 +90,14 @@ export class Game {
         nullable: true,
     })
     aggregatedRatingCount?: number;
+    @Column("double", {
+        nullable: true,
+    })
+    totalRating?: number | null;
+    @Column("int", {
+        nullable: true,
+    })
+    totalRatingCount?: number | null;
     @Column({
         type: Number,
         default: EGameCategory.Main,
