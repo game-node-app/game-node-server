@@ -126,7 +126,7 @@ describe("Daily practice over HTTP (integration)", () => {
     /** A game that qualifies for Cover and Specs practice in both pools. */
     const createGameFixture = async () => {
         await dataSource.query(
-            "INSERT INTO game (id, name, slug, category, aggregatedRatingCount, firstReleaseDate) VALUES (?, ?, ?, 0, 1000000, '2000-01-01')",
+            "INSERT INTO game (id, name, slug, category, aggregatedRating, aggregatedRatingCount, firstReleaseDate) VALUES (?, ?, ?, 0, 85, 1000000, '2000-01-01')",
             [GAME_ID, "Practice fixture", `practice-fixture-${GAME_ID}`],
         );
         await dataSource.query(
