@@ -238,6 +238,21 @@ A scheduled catalog run SHALL sweep each tracked IGDB endpoint in ascending ID o
 - **WHEN** local external game rows originate from a source other than IGDB
 - **THEN** the sweep neither compares nor modifies them
 
+### Requirement: Total rating storage and backfill
+Game imports SHALL store IGDB's `total_rating` and `total_rating_count` as nullable `totalRating` and `totalRatingCount` columns, clearing either column to `null` when IGDB omits it on refresh. Both fields SHALL be compared fields on the `games` sweep endpoint so existing rows with unchanged checksums are backfilled on the next ordinary sweep. Scalar comparison SHALL treat a `null` stored value as differing from a numeric source value (including `0`) and SHALL compare numeric values within a small floating-point tolerance (`1e-6`) to avoid repeated re-imports from double serialization noise.
+
+#### Scenario: Existing game backfilled on sweep
+- **WHEN** a stored game has `totalRating` or `totalRatingCount` equal to `null` and IGDB returns a numeric value (including `0`) with an unchanged checksum
+- **THEN** the sweep refreshes the game and persists the returned values
+
+#### Scenario: Floating-point serialization noise
+- **WHEN** a stored `totalRating` differs from IGDB's `total_rating` by at most `1e-6` and the checksum is unchanged
+- **THEN** the sweep does not treat the row as mismatched and triggers no refresh
+
+#### Scenario: IGDB omits a previously stored total rating
+- **WHEN** a game refresh omits `total_rating` or `total_rating_count` after a non-null value was stored
+- **THEN** the refresh clears the omitted column to `null` so later sweeps match without re-importing
+
 ### Requirement: Refresh relationship reconciliation
 Every game import started by a delta pass or sweep SHALL reconcile all supported relationships, comparing each relationship by checksum, even when the game's own checksum already matches.
 

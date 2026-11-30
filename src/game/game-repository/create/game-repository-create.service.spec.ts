@@ -318,3 +318,58 @@ it("does not write unchanged engine platforms or links during reconciliation", a
     expect(repo.upsert).not.toHaveBeenCalled();
     expect(repo.createQueryBuilder).not.toHaveBeenCalled();
 });
+
+describe("totalRating and totalRatingCount persistence", () => {
+    it("persists numeric values including 0 and clears omitted values to null on refresh", async () => {
+        const repository = {
+            findOne: jest.fn().mockResolvedValue({
+                id: 1,
+                checksum: "same",
+                statisticsTargetId: 10,
+                igdbUpdatedAt: null,
+            }),
+            upsert: jest.fn().mockResolvedValue({}),
+            findOneOrFail: jest.fn().mockResolvedValue({ id: 1 }),
+        };
+        const service = new GameRepositoryCreateService({
+            get: (_: string, fallback: unknown) => fallback,
+        } as ConfigService);
+        const context = {
+            manager: {
+                getRepository: () => repository,
+            } as unknown as EntityManager,
+            ownershipGuard: async () => undefined,
+            ensureStatistics: async () => undefined,
+            limiter: new AsyncLeafLimiter(2),
+            forceReconciliation: false,
+            reconcileRelations: true,
+        } as GameImportContext;
+
+        await service.createOrUpdate(
+            {
+                id: 1,
+                name: "Zeroed",
+                checksum: "same",
+                totalRating: 0,
+                totalRatingCount: 0,
+            } as IGDBPartialGame,
+            context,
+        );
+        expect(repository.upsert).toHaveBeenLastCalledWith(
+            expect.objectContaining({ totalRating: 0, totalRatingCount: 0 }),
+            ["id"],
+        );
+
+        await service.createOrUpdate(
+            { id: 1, name: "Cleared", checksum: "same" } as IGDBPartialGame,
+            context,
+        );
+        expect(repository.upsert).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                totalRating: null,
+                totalRatingCount: null,
+            }),
+            ["id"],
+        );
+    });
+});
