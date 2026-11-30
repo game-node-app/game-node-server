@@ -11,7 +11,7 @@ import { InjectRepository } from "@nestjs/typeorm";
 import { ConfigService } from "@nestjs/config";
 import { CACHE_MANAGER } from "@nestjs/cache-manager";
 import { Cache } from "cache-manager";
-import { days } from "@nestjs/throttler";
+import { days, minutes } from "@nestjs/throttler";
 import { DataSource, In, LessThan, Repository } from "typeorm";
 import { DailyPuzzle } from "./entity/daily-puzzle.entity";
 import { DailyResult } from "./entity/daily-result.entity";
@@ -123,6 +123,7 @@ type PlayOutcome = { saved: DailyResult } | { result: PlayResult };
 @Injectable()
 export class DailyService {
     private readonly imageSecret: string;
+    private readonly inflightImages = new Map<string, Promise<Buffer>>();
 
     constructor(
         @InjectRepository(DailyPuzzle)
@@ -385,6 +386,21 @@ export class DailyService {
         const cached = await this.cache.get<string>(key).catch(() => undefined);
         if (cached) return Buffer.from(cached, "base64");
 
+        // Coalesce concurrent cold misses (e.g. midnight reset) so IGDB + sharp run once.
+        const inflight = this.inflightImages.get(key);
+        if (inflight) return inflight;
+
+        const work = this.loadAndRenderImage(payload, key).finally(() => {
+            this.inflightImages.delete(key);
+        });
+        this.inflightImages.set(key, work);
+        return work;
+    }
+
+    private async loadAndRenderImage(
+        payload: DailyImageTokenPayload,
+        key: string,
+    ): Promise<Buffer> {
         const answer =
             payload.s === "r"
                 ? await this.practiceAnswer(String(payload.p))
@@ -397,8 +413,54 @@ export class DailyService {
                     ? "Practice round not found"
                     : "Puzzle not found",
             );
+
+        // Reuse rendered assets across practice rounds (and daily) for the same game/artwork.
+        const assetId =
+            payload.k === "cover" ? answer.gameId : answer.meta.artworkId;
+        const assetKey = assetId
+            ? `daily:image:v2:asset:${payload.k}:${assetId}:${payload.l}`
+            : null;
+        if (assetKey) {
+            const assetHit = await this.cache
+                .get<string>(assetKey)
+                .catch(() => undefined);
+            if (assetHit) {
+                void this.cache
+                    .set(key, assetHit, days(2))
+                    .catch(() => undefined);
+                return Buffer.from(assetHit, "base64");
+            }
+        }
+
         const url = await this.imageUrl(answer, payload.k);
         if (!url) throw new NotFoundException("Image not found");
+
+        const source = await this.fetchSourceImage(url);
+        const image = await renderDailyImage(
+            source,
+            payload.k,
+            payload.l,
+            answer.gameId,
+        );
+        const encoded = image.toString("base64");
+        await Promise.all([
+            this.cache.set(key, encoded, days(2)).catch(() => undefined),
+            assetKey
+                ? this.cache
+                      .set(assetKey, encoded, days(2))
+                      .catch(() => undefined)
+                : Promise.resolve(),
+        ]);
+        return image;
+    }
+
+    /** Caches the raw IGDB image briefly so L0..L5 + full only fetch over the network once. */
+    private async fetchSourceImage(url: string): Promise<Buffer> {
+        const srcKey = `daily:image:v2:src:${url}`;
+        const cached = await this.cache
+            .get<string>(srcKey)
+            .catch(() => undefined);
+        if (cached) return Buffer.from(cached, "base64");
 
         let source: Buffer;
         try {
@@ -409,16 +471,10 @@ export class DailyService {
         } catch {
             throw new ServiceUnavailableException("Image is unavailable");
         }
-        const image = await renderDailyImage(
-            source,
-            payload.k,
-            payload.l,
-            `${payload.s ?? "p"}:${payload.p}`,
-        );
-        await this.cache
-            .set(key, image.toString("base64"), days(2))
+        void this.cache
+            .set(srcKey, source.toString("base64"), minutes(10))
             .catch(() => undefined);
-        return image;
+        return source;
     }
 
     private async imageUrl(

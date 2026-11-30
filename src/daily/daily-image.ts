@@ -165,16 +165,19 @@ export async function pickCoverCrops(
 
     const rng = mulberry32(typeof seed === "number" ? seed : hashSeed(seed));
     const picked: DailyImageCrop[] = [];
-
-    for (let lvl = 0; lvl < DAILY_COVER_LEVELS.length; lvl++) {
-        const { crop: scale, targetDist, minDist } = DAILY_COVER_LEVELS[lvl];
-        const textWeight = lvl < 4 ? 42 : lvl === 4 ? 30 : 22;
-        const bandWeight = lvl < 4 ? 42 : lvl === 4 ? 28 : 18;
-        const candidates: (DailyImageCrop & {
-            alive: boolean;
-            score: number;
-        })[] = [];
-
+    // All cover levels share the same fixed zoom scale; compute the 120 grid cells once per scale.
+    type CellBase = DailyImageCrop & {
+        alive: boolean;
+        baseScore: number;
+        dist: number;
+        textRisk: number;
+        titleBandOverlap: number;
+    };
+    const cellsByScale = new Map<number, CellBase[]>();
+    const getCells = (scale: number): CellBase[] => {
+        const cached = cellsByScale.get(scale);
+        if (cached) return cached;
+        const cells: CellBase[] = [];
         for (let gx = 0; gx < 10; gx++) {
             for (let gy = 0; gy < 12; gy++) {
                 const fx = (gx / 9) * (1 - scale);
@@ -187,37 +190,56 @@ export async function pickCoverCrops(
                     st.blankRatio < 0.72 &&
                     st.detailRatio >= 0.14;
                 const dist = Math.hypot(cx - 0.5, cy - 0.43);
-
                 const artBonus =
                     Math.min(st.std, 28) * 0.35 +
                     Math.min(st.edge, 14) * 0.45 +
                     Math.min(st.detailRatio, 0.65) * 28 +
                     st.meanSat * 10;
                 const blankPenalty = Math.max(0, st.blankRatio - 0.5) * 140;
-                const ringPenalty = Math.abs(dist - targetDist) * 75;
-                const spreadBonus =
-                    picked.length > 0
-                        ? Math.min(
-                              Math.min(
-                                  ...picked.map((p) =>
-                                      Math.hypot(p.cx - cx, p.cy - cy),
-                                  ),
-                              ),
-                              0.45,
-                          ) * 28
-                        : 0;
-                const score =
-                    (alive ? 60 + artBonus : -100) -
-                    blankPenalty -
-                    ringPenalty -
-                    st.textRisk * textWeight -
-                    st.titleBandOverlap * bandWeight +
-                    spreadBonus +
-                    rng() * 6;
-
-                candidates.push({ fx, fy, cx, cy, scale, alive, score });
+                cells.push({
+                    fx,
+                    fy,
+                    cx,
+                    cy,
+                    scale,
+                    alive,
+                    baseScore: (alive ? 60 + artBonus : -100) - blankPenalty,
+                    dist,
+                    textRisk: st.textRisk,
+                    titleBandOverlap: st.titleBandOverlap,
+                });
             }
         }
+        cellsByScale.set(scale, cells);
+        return cells;
+    };
+
+    for (let lvl = 0; lvl < DAILY_COVER_LEVELS.length; lvl++) {
+        const { crop: scale, targetDist, minDist } = DAILY_COVER_LEVELS[lvl];
+        const textWeight = lvl < 4 ? 42 : lvl === 4 ? 30 : 22;
+        const bandWeight = lvl < 4 ? 42 : lvl === 4 ? 28 : 18;
+        const candidates = getCells(scale).map((cell) => {
+            const ringPenalty = Math.abs(cell.dist - targetDist) * 75;
+            const spreadBonus =
+                picked.length > 0
+                    ? Math.min(
+                          Math.min(
+                              ...picked.map((p) =>
+                                  Math.hypot(p.cx - cell.cx, p.cy - cell.cy),
+                              ),
+                          ),
+                          0.45,
+                      ) * 28
+                    : 0;
+            const score =
+                cell.baseScore -
+                ringPenalty -
+                cell.textRisk * textWeight -
+                cell.titleBandOverlap * bandWeight +
+                spreadBonus +
+                rng() * 6;
+            return { ...cell, score };
+        });
 
         // Prefer alive crops that satisfy full spacing, then tighter spacing, before ever falling back to margins.
         const pickBest = (
@@ -327,10 +349,10 @@ export async function renderDailyImage(
     level: number | "full",
     seed: number | string = 0,
 ): Promise<Buffer> {
-    if (level === "full") return sharp(source).webp().toBuffer();
+    if (level === "full") return sharp(source).webp({ effort: 2 }).toBuffer();
 
     const { width, height } = await sharp(source).metadata();
-    if (!width || !height) return sharp(source).webp().toBuffer();
+    if (!width || !height) return sharp(source).webp({ effort: 2 }).toBuffer();
 
     if (kind === "cover") {
         const config = DAILY_COVER_LEVELS[level];
@@ -358,7 +380,7 @@ export async function renderDailyImage(
                 fit: "fill",
             });
         if (config.grayscale) pipeline = pipeline.grayscale();
-        return pipeline.webp().toBuffer();
+        return pipeline.webp({ effort: 2 }).toBuffer();
     }
 
     const scale = DAILY_ARTWORK_CROPS[level];
@@ -381,6 +403,6 @@ export async function renderDailyImage(
     return sharp(source)
         .extract({ left, top, width: cropW, height: cropH })
         .resize({ width: ARTWORK_OUTPUT_WIDTH, height: outHeight, fit: "fill" })
-        .webp()
+        .webp({ effort: 2 })
         .toBuffer();
 }

@@ -1,5 +1,7 @@
+import sharp from "sharp";
 import { DailyService } from "./daily.service";
 import { DailyMode, DailyStatus, dailyToday } from "./daily.constants";
+import { signDailyImageToken } from "./daily-image-token";
 
 function fixture(status: DailyStatus) {
     const puzzle = {
@@ -90,5 +92,87 @@ describe("DailyService guild contract evaluation hook", () => {
 
         await expect(play(service)).resolves.toEqual({ ok: true });
         expect(guildQueue.enqueueEvaluation).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("DailyService.getImage caching and stampede protection", () => {
+    const originalFetch = global.fetch;
+
+    afterEach(() => {
+        global.fetch = originalFetch;
+    });
+
+    it("coalesces concurrent misses and reuses the IGDB source buffer across levels", async () => {
+        const png = await sharp({
+            create: {
+                width: 264,
+                height: 352,
+                channels: 3,
+                background: { r: 60, g: 120, b: 190 },
+            },
+        })
+            .png()
+            .toBuffer();
+
+        const fetchMock = jest.fn(async () => ({
+            ok: true,
+            status: 200,
+            arrayBuffer: async () =>
+                png.buffer.slice(
+                    png.byteOffset,
+                    png.byteOffset + png.byteLength,
+                ),
+        }));
+        global.fetch = fetchMock as any;
+
+        const store = new Map<string, string>();
+        const cache = {
+            get: jest.fn(async (k: string) => store.get(k)),
+            set: jest.fn(async (k: string, v: string) => {
+                store.set(k, v);
+            }),
+        };
+        const puzzle = {
+            id: 42,
+            mode: DailyMode.COVER,
+            gameId: 99,
+            meta: {},
+        };
+        const dataSource = {
+            getRepository: jest.fn(() => ({
+                findOneBy: jest.fn().mockResolvedValue({
+                    url: "//images.igdb.com/igdb/image/upload/t_thumb/co1234.jpg",
+                }),
+            })),
+        };
+        const service = new DailyService(
+            { findOneBy: jest.fn().mockResolvedValue(puzzle) } as any,
+            {} as any,
+            dataSource as any,
+            cache as any,
+            { getOrThrow: () => "secret" } as any,
+            {} as any,
+        );
+
+        const token0 = signDailyImageToken(
+            { p: 42, k: "cover", l: 0 },
+            "secret",
+        );
+        const token1 = signDailyImageToken(
+            { p: 42, k: "cover", l: 1 },
+            "secret",
+        );
+
+        // 10 simultaneous requests for L0 should coalesce to 1 IGDB fetch
+        const results = await Promise.all(
+            Array.from({ length: 10 }, () => service.getImage(token0)),
+        );
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(results.every((buf) => buf.equals(results[0]))).toBe(true);
+
+        // Next level L1 should reuse the cached IGDB source buffer (0 extra fetches)
+        const level1 = await service.getImage(token1);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(level1.length).toBeGreaterThan(0);
     });
 });
