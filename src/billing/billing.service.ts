@@ -379,11 +379,12 @@ export class BillingService {
                   ? 1
                   : 2;
 
+        // The plugin's adapter never returns updatedAt; periodEnd also sinks abandoned checkouts, which have none.
         return [...rows].sort(
             (a, b) =>
                 priority(a) - priority(b) ||
-                new Date(b.updatedAt ?? 0).getTime() -
-                    new Date(a.updatedAt ?? 0).getTime(),
+                new Date(b.periodEnd ?? 0).getTime() -
+                    new Date(a.periodEnd ?? 0).getTime(),
         )[0];
     }
 
