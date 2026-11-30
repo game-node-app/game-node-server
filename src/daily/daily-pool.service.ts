@@ -68,12 +68,15 @@ export class DailyPoolService {
         date: string,
         window: DailyPoolWindow = DAILY_POOL_WINDOW,
     ): Promise<{ gameId: number; meta: DailyPuzzleMeta } | null> {
-        // The repeat filter has no kind: daily and weekly Specs answers share one history.
+        // The repeat filter has no kind: daily and weekly Specs answers share one history,
+        // and no game appears in two daily modes on the same day.
         return this.draw(
             mode,
             window,
-            "AND g.id NOT IN (SELECT p.gameId FROM daily_puzzle p WHERE p.mode = ? AND p.date > DATE_SUB(?, INTERVAL 365 DAY))",
-            [mode, date],
+            `AND g.id NOT IN (SELECT p.gameId FROM daily_puzzle p
+                WHERE (p.mode = ? AND p.date > DATE_SUB(?, INTERVAL 365 DAY))
+                    OR (p.kind = 'daily' AND p.date = ?))`,
+            [mode, date, date],
         );
     }
 
@@ -181,8 +184,12 @@ export class DailyPoolService {
         gameId: number,
     ): Promise<DailyPuzzleMeta> {
         if (mode === DailyMode.ARTWORK) {
+            // Prefer landscape opaque artworks so 16:9 framing doesn't crop vertical art or stickers.
             const [artwork] = await this.dataSource.query(
-                "SELECT id FROM game_artwork WHERE gameId = ? AND url IS NOT NULL ORDER BY RAND() LIMIT 1",
+                `SELECT id FROM game_artwork
+                WHERE gameId = ? AND url IS NOT NULL
+                ORDER BY (width > height AND COALESCE(alphaChannel, 0) = 0) DESC, RAND()
+                LIMIT 1`,
                 [gameId],
             );
             return { artworkId: Number(artwork.id) };
