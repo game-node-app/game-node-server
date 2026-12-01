@@ -1219,6 +1219,12 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
             5010, 5014, 5016, 5017,
         ]);
 
+        const aliasMarkerRes = await request(app.getHttpServer())
+            .post("/search/games")
+            .send({ query: "gnalias" })
+            .expect(200);
+        expect(aliasMarkerRes.body.data.items).toEqual([]);
+
         // C. Wildcard input is treated as a separator; search and autocomplete
         // both add a final-word prefix.
         const wildcardGameRes = await request(app.getHttpServer())

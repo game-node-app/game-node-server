@@ -540,6 +540,40 @@ describe("SearchService", () => {
             });
         });
 
+        it("does not prefix-expand a token that could match the internal alias boundary", async () => {
+            httpService.post.mockReturnValueOnce(
+                of(
+                    makeAxiosResponse({
+                        took: 1,
+                        hits: { total: 0, total_relation: "eq", hits: [] },
+                    }),
+                ),
+            );
+
+            await service.searchGames({ query: "gnalias" });
+
+            const [, requestBody] = httpService.post.mock.calls[0];
+            expect(requestBody.query).toEqual({
+                bool: {
+                    must: [
+                        {
+                            match_phrase: {
+                                name_search: "gnalias",
+                            },
+                        },
+                    ],
+                    should: [
+                        {
+                            match_phrase: {
+                                exact_names:
+                                    "gnnamebegin gnalias gnnameend",
+                            },
+                        },
+                    ],
+                },
+            });
+        });
+
         it("supports filter-only discovery when query is empty or omitted and match_all when no filters are supplied", async () => {
             httpService.post
                 .mockReturnValueOnce(
