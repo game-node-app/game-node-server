@@ -427,7 +427,7 @@ describe("SearchService", () => {
     });
 
     describe("2.2 Game queries, category/status IN filters, filter-only match-all, and deterministic sort", () => {
-        it("builds normalized phrase and exact-name clauses with category/status filters and engine-side exact priority", async () => {
+        it("builds a prefixed phrase and an un-prefixed exact-name clause with category/status filters and engine-side exact priority", async () => {
             httpService.post.mockReturnValueOnce(
                 of(
                     makeAxiosResponse({
@@ -458,7 +458,7 @@ describe("SearchService", () => {
                         must: [
                             {
                                 match_phrase: {
-                                    name_search: "Chrono Trigger",
+                                    name_search: "Chrono Trigger*",
                                 },
                             },
                             {
@@ -502,6 +502,74 @@ describe("SearchService", () => {
                     max_matches: 10100,
                     ranker:
                         "expr(IF(field_mask & 1, 1000000000, 0) + sum(lcs*user_weight)*1000 + bm25)",
+                },
+            });
+        });
+
+        it("prefixes only the final word for game search and keeps exact-name matching on the typed query", async () => {
+            httpService.post.mockReturnValueOnce(
+                of(
+                    makeAxiosResponse({
+                        took: 1,
+                        hits: { total: 0, total_relation: "eq", hits: [] },
+                    }),
+                ),
+            );
+
+            await service.searchGames({ query: "final fantasy vi" });
+
+            const [, requestBody] = httpService.post.mock.calls[0];
+            expect(requestBody.query).toEqual({
+                bool: {
+                    must: [
+                        {
+                            match_phrase: {
+                                name_search: "final fantasy vi*",
+                            },
+                        },
+                    ],
+                    should: [
+                        {
+                            match_phrase: {
+                                exact_names:
+                                    "gnnamebegin final fantasy vi gnnameend",
+                            },
+                        },
+                    ],
+                },
+            });
+        });
+
+        it("does not prefix-expand a token that could match the internal alias boundary", async () => {
+            httpService.post.mockReturnValueOnce(
+                of(
+                    makeAxiosResponse({
+                        took: 1,
+                        hits: { total: 0, total_relation: "eq", hits: [] },
+                    }),
+                ),
+            );
+
+            await service.searchGames({ query: "gnalias" });
+
+            const [, requestBody] = httpService.post.mock.calls[0];
+            expect(requestBody.query).toEqual({
+                bool: {
+                    must: [
+                        {
+                            match_phrase: {
+                                name_search: "gnalias",
+                            },
+                        },
+                    ],
+                    should: [
+                        {
+                            match_phrase: {
+                                exact_names:
+                                    "gnnamebegin gnalias gnnameend",
+                            },
+                        },
+                    ],
                 },
             });
         });
@@ -579,7 +647,7 @@ describe("SearchService", () => {
                     must: [
                         {
                             match_phrase: {
-                                name_search: "Pokemons My Game",
+                                name_search: "Pokemons My Game*",
                             },
                         },
                     ],
@@ -968,7 +1036,7 @@ describe("SearchService", () => {
                         {
                             match_phrase: {
                                 exact_names:
-                                    "gnnamebegin elden ring sh* gnnameend",
+                                    "gnnamebegin elden ring sh gnnameend",
                             },
                         },
                     ],
@@ -1114,7 +1182,7 @@ describe("SearchService", () => {
                     must: [
                         {
                             match_phrase: {
-                                name_search: "Chrono",
+                                name_search: "Chrono*",
                             },
                         },
                         {
