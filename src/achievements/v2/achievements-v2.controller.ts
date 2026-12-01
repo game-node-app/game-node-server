@@ -42,8 +42,14 @@ export class AchievementsV2Controller {
     @Get("progress/:userId")
     @Public()
     @ApiOkResponse({ type: [AchievementProgressDto] })
-    getProgress(@Param("userId") userId: string) {
-        return this.achievementsService.getProgress(userId);
+    getProgress(
+        @Session() session: SessionContainer | undefined,
+        @Param("userId") userId: string,
+    ) {
+        return this.achievementsService.getProgress(
+            userId,
+            session?.getUserId(),
+        );
     }
 
     @Get("events")
