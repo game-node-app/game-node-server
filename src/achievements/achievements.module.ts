@@ -24,6 +24,7 @@ import { AchievementsAdminService } from "./achievements-admin.service";
 import { AchievementsAdminController } from "./achievements-admin.controller";
 import { AchievementsBackfillProcessor } from "./achievements-queue/achievements-backfill.processor";
 import { ActivitiesQueueModule } from "../activities/activities-queue/activities-queue.module";
+import { LibrariesModule } from "../libraries/libraries.module";
 
 /**
  * This module is responsible for providing our internal achievements system, which allows users to earn achievements for completing certain actions on the platform.
@@ -48,6 +49,7 @@ import { ActivitiesQueueModule } from "../activities/activities-queue/activities
             },
         ),
         LevelModule,
+        LibrariesModule,
         // Activities depend on reviews, which produce achievement jobs
         forwardRef(() => ActivitiesQueueModule),
     ],

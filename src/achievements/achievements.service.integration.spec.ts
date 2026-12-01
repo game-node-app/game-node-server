@@ -13,6 +13,10 @@ import { AchievementCode } from "./entities/achievement-code.entity";
 import { LevelService } from "../level/level.service";
 import { UserLevel } from "../level/entities/user-level.entity";
 import { AchievementStatus } from "./achievements.constants";
+import { LibraryAccessService } from "../libraries/library-access.service";
+import { Profile } from "../profile/entities/profile.entity";
+import { UserFollow } from "../follow/entity/user-follow.entity";
+import { CollectionEntry } from "../collections/collections-entries/entities/collection-entry.entity";
 
 const session = (userId: string) => ({ getUserId: () => userId }) as any;
 
@@ -46,6 +50,11 @@ describe("achievement reads (integration)", () => {
             ds.getRepository(AchievementEvent),
             ds.getRepository(AchievementProgress),
             progress,
+            new LibraryAccessService(
+                ds.getRepository(Profile),
+                ds.getRepository(UserFollow),
+                ds.getRepository(CollectionEntry),
+            ),
             cacheManager as any,
         );
         v1 = new AchievementsController(service);
@@ -356,7 +365,7 @@ describe("achievement reads (integration)", () => {
         });
         await progress.evaluate(user, "library_games");
 
-        const rows = await v2.getProgress(user);
+        const rows = await v2.getProgress(session(user), user);
 
         expect(rows.find((row) => row.achievementId === library.id)).toEqual({
             achievementId: library.id,
@@ -387,7 +396,7 @@ describe("achievement reads (integration)", () => {
         await progress.grantTiers(user, tiered, [2], "backfill");
         await progress.grantTiers(user, tiered, [1], "backfill");
 
-        const rows = await v2.getProgress(user);
+        const rows = await v2.getProgress(session(user), user);
         const obtained = rows.find((row) => row.achievementId === tiered.id)!;
 
         expect(obtained.tier).toBe(2);

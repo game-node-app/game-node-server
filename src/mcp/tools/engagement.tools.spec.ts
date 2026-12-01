@@ -781,12 +781,18 @@ describe("EngagementTools", () => {
             expect(
                 achievements.getObtainedAchievementsByUserId,
             ).toHaveBeenCalledWith({ targetUserId: "user" });
-            expect(achievements.getProgress).toHaveBeenCalledWith("user");
+            expect(achievements.getProgress).toHaveBeenCalledWith(
+                "user",
+                "user",
+            );
             expect(result.structuredContent).toMatchObject({
                 user_id: "user",
             });
             await tool("list_achievements").handler({ user_id: "other" });
-            expect(achievements.getProgress).toHaveBeenCalledWith("other");
+            expect(achievements.getProgress).toHaveBeenCalledWith(
+                "other",
+                "user",
+            );
         });
 
         it("rejects an unknown achievement code", async () => {

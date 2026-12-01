@@ -41,6 +41,10 @@ import {
     AchievementsProgressService,
     effectiveWindow,
 } from "./achievements-progress.service";
+import { LibraryAccessService } from "../libraries/library-access.service";
+
+/** Metrics counted from library entries: their exact values describe the library itself. */
+const LIBRARY_METRICS = new Set(["library_games", "games_finished"]);
 
 const TOTAL_PROFILES_CACHE_KEY = "achievements:total-profiles";
 const TOTAL_PROFILES_CACHE_TTL_MS = 60 * 60 * 1000;
@@ -69,6 +73,7 @@ export class AchievementsService {
         @InjectRepository(AchievementProgress)
         private progressRepository: Repository<AchievementProgress>,
         private achievementsProgressService: AchievementsProgressService,
+        private readonly libraryAccessService: LibraryAccessService,
         @Optional() @Inject(CACHE_MANAGER) private readonly cache?: Cache,
     ) {}
 
@@ -345,15 +350,22 @@ export class AchievementsService {
     /**
      * Progress of every visible definition for the user, in one request.
      */
-    async getProgress(userId: string): Promise<AchievementProgressDto[]> {
-        const [definitions, progress, obtained] = await Promise.all([
+    async getProgress(
+        userId: string,
+        viewerId: string | undefined,
+    ): Promise<AchievementProgressDto[]> {
+        const [definitions, progress, obtained, access] = await Promise.all([
             this.achievementsProgressService.findEvaluable(),
             this.progressRepository.find({ where: { profileUserId: userId } }),
             this.obtainedAchievementsRepository.find({
                 select: { achievementId: true, tier: true, createdAt: true },
                 where: { profileUserId: userId },
             }),
+            viewerId === userId
+                ? null
+                : this.libraryAccessService.resolve(viewerId, userId),
         ]);
+        const hideLibrary = access != null && !access.canViewLibrary;
         const obtainedTiers = new Map<string, AchievementObtainedTierDto[]>();
         for (const row of obtained.sort((a, b) => a.tier - b.tier)) {
             obtainedTiers.set(row.achievementId, [
@@ -374,12 +386,17 @@ export class AchievementsService {
                         .filter((row) => row.achievementId === definition.id)
                         .map((row) => row.tier),
                 );
+                // A hidden library shows only what the public badges already imply.
+                const value =
+                    hideLibrary && LIBRARY_METRICS.has(definition.metric)
+                        ? (definition.tiers.find((t) => t.level === tier)
+                              ?.threshold ?? 0)
+                        : (progress.find(
+                              (row) => row.definitionId === definition.id,
+                          )?.value ?? 0);
                 return {
                     achievementId: definition.id,
-                    value:
-                        progress.find(
-                            (row) => row.definitionId === definition.id,
-                        )?.value ?? 0,
+                    value,
                     tier,
                     nextThreshold:
                         definition.tiers.find((next) => next.level > tier)
