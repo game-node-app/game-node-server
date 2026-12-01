@@ -726,7 +726,10 @@ export class EngagementTools {
                             this.achievementsService.getObtainedAchievementsByUserId(
                                 { targetUserId: userId },
                             ),
-                            this.achievementsService.getProgress(userId),
+                            this.achievementsService.getProgress(
+                                userId,
+                                ctx.userId,
+                            ),
                         ]);
                         return ok({ user_id: userId, achievements, progress });
                     }),
