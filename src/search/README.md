@@ -10,6 +10,8 @@ All routes accept unauthenticated `POST` requests with JSON bodies, return `HTTP
 - `POST /search/games/autocomplete` and `POST /v1/search/games/autocomplete`
 - `POST /search/users` and `POST /v1/search/users`
 
+Game search and autocomplete normalize the query and treat its final word as a prefix (`*`). Exact-name priority still uses the un-prefixed query, so longer titles sharing that prefix are not promoted as exact matches.
+
 ## Request Validation & Limits
 
 Despite the global `ValidationPipe` using `enableImplicitConversion: true`, the search boundary preserves raw JSON types via `@PreserveRawValue()` and enforces strict validation before any Manticore request is made:

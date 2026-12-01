@@ -1208,9 +1208,19 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
             .post("/search/games")
             .send({ query: "Alph*" })
             .expect(200);
-        expect(literalStarRes.body.data.items).toEqual([]);
+        const literalWordRes = await request(app.getHttpServer())
+            .post("/search/games")
+            .send({ query: "Alph" })
+            .expect(200);
+        expect(literalStarRes.body.data.items).toEqual(
+            literalWordRes.body.data.items,
+        );
+        expect(literalStarRes.body.data.items.map((g: any) => g.id)).toEqual([
+            5010, 5014, 5016, 5017,
+        ]);
 
-        // C. Wildcard input is treated as a separator; autocomplete alone adds a final-word prefix.
+        // C. Wildcard input is treated as a separator; search and autocomplete
+        // both add a final-word prefix.
         const wildcardGameRes = await request(app.getHttpServer())
             .post("/search/games")
             .send({ query: "Resident*" })

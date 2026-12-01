@@ -181,7 +181,7 @@ export class SearchService {
     async searchGames(
         dto: GameSearchRequestDto,
     ): Promise<GameSearchResponseDto> {
-        return this.executeGameSearch(dto, { prefixMode: false });
+        return this.executeGameSearch(dto, { prefixMode: true });
     }
 
     async autocompleteGames(
@@ -456,9 +456,12 @@ export class SearchService {
                     [GAME_MATCH_FIELD]: phrase,
                 },
             });
+            // Exact-name matching keeps the typed query: a final-word wildcard
+            // would boost every longer title that shares the prefix.
             should.push({
                 match_phrase: {
-                    [GAME_EXACT_MATCH_FIELD]: `gnnamebegin ${phrase} gnnameend`,
+                    [GAME_EXACT_MATCH_FIELD]:
+                        `gnnamebegin ${normalizedQuery} gnnameend`,
                 },
             });
         }
