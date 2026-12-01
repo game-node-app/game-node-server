@@ -139,6 +139,7 @@ export interface ManticoreValidatedResponse<TSource> {
 
 const GAME_MATCH_FIELD = "name_search" as const;
 const GAME_EXACT_MATCH_FIELD = "exact_names" as const;
+const GAME_ALIAS_BOUNDARY_TOKEN = "gnaliasboundary" as const;
 const USER_MATCH_FIELD = "username" as const;
 const MAX_MATCHES_WINDOW = SEARCH_MAX_OFFSET + SEARCH_MAX_LIMIT;
 const DECIMAL_ID_REGEX = /^\d+$/;
@@ -181,7 +182,7 @@ export class SearchService {
     async searchGames(
         dto: GameSearchRequestDto,
     ): Promise<GameSearchResponseDto> {
-        return this.executeGameSearch(dto, { prefixMode: false });
+        return this.executeGameSearch(dto, { prefixMode: true });
     }
 
     async autocompleteGames(
@@ -448,17 +449,26 @@ export class SearchService {
 
         if (normalizedQuery.length > 0) {
             const words = normalizedQuery.split(" ");
-            const phrase = prefixMode
-                ? `${words.slice(0, -1).join(" ")}${words.length > 1 ? " " : ""}${words[words.length - 1]}*`
+            const lastWord = words[words.length - 1];
+            // The index appends this marker to every title; prefix-expanding
+            // a token that could match it would return the whole catalog.
+            const shouldPrefix =
+                prefixMode &&
+                !GAME_ALIAS_BOUNDARY_TOKEN.startsWith(lastWord.toLowerCase());
+            const phrase = shouldPrefix
+                ? [...words.slice(0, -1), `${lastWord}*`].join(" ")
                 : normalizedQuery;
             must.push({
                 match_phrase: {
                     [GAME_MATCH_FIELD]: phrase,
                 },
             });
+            // Exact-name matching keeps the typed query: a final-word wildcard
+            // would boost every longer title that shares the prefix.
             should.push({
                 match_phrase: {
-                    [GAME_EXACT_MATCH_FIELD]: `gnnamebegin ${phrase} gnnameend`,
+                    [GAME_EXACT_MATCH_FIELD]:
+                        `gnnamebegin ${normalizedQuery} gnnameend`,
                 },
             });
         }
