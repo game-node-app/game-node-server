@@ -57,9 +57,19 @@ export interface DailyPoolWindow {
 export const DAILY_POOL_WINDOW: DailyPoolWindow = { offset: 0, size: 500 };
 /** Weekly challenges draw from positions 501-2,500, leaving the most recognizable games to the daily. */
 export const WEEKLY_POOL_WINDOW: DailyPoolWindow = { offset: 500, size: 2000 };
+/** How long one practice ranking is shared before it is rebuilt. */
+export const PRACTICE_POOL_TTL_MS = 10 * 60 * 1000;
+/** Ranked games fetched past the pool so dropping reserved answers still leaves a full pool. */
+const PRACTICE_POOL_MARGIN = 100;
 
 @Injectable()
 export class DailyPoolService {
+    /** Practice starts are public, so they share one ranking per mode instead of scanning `game` each time. */
+    private readonly practicePools = new Map<
+        DailyMode,
+        { ids: Promise<number[]>; expiresAt: number }
+    >();
+
     constructor(private readonly dataSource: DataSource) {}
 
     /** Picks a random eligible game for `mode` on `date`, or `null` when none is left. */
@@ -70,7 +80,7 @@ export class DailyPoolService {
     ): Promise<{ gameId: number; meta: DailyPuzzleMeta } | null> {
         // The repeat filter has no kind: daily and weekly Specs answers share one history,
         // and no game appears in two daily modes on the same day.
-        return this.draw(
+        const ids = await this.rankedIds(
             mode,
             window,
             `AND g.id NOT IN (SELECT p.gameId FROM daily_puzzle p
@@ -78,6 +88,7 @@ export class DailyPoolService {
                     OR (p.kind = 'daily' AND p.date = ?))`,
             [mode, date, date],
         );
+        return this.drawFrom(mode, ids);
     }
 
     /**
@@ -88,13 +99,46 @@ export class DailyPoolService {
         mode: DailyMode,
     ): Promise<{ gameId: number; meta: DailyPuzzleMeta } | null> {
         const today = dailyToday();
-        return this.draw(
+        // Reservations are read on every start so a newly queued answer never leaks from the shared ranking.
+        const [ranked, reservedRows] = await Promise.all([
+            this.practicePool(mode),
+            this.dataSource.query(
+                `SELECT p.gameId FROM daily_puzzle p
+                WHERE (p.kind = 'daily' AND p.date >= ?) OR (p.kind = 'weekly' AND p.date >= ?)`,
+                [today, mondayOf(today)],
+            ) as Promise<{ gameId: number | string }[]>,
+        ]);
+        const reserved = new Set(reservedRows.map((row) => Number(row.gameId)));
+        return this.drawFrom(
             mode,
-            DAILY_POOL_WINDOW,
-            `AND g.id NOT IN (SELECT p.gameId FROM daily_puzzle p
-                WHERE (p.kind = 'daily' AND p.date >= ?) OR (p.kind = 'weekly' AND p.date >= ?))`,
-            [today, mondayOf(today)],
+            ranked
+                .filter((gameId) => !reserved.has(gameId))
+                .slice(0, DAILY_POOL_WINDOW.size),
         );
+    }
+
+    private practicePool(mode: DailyMode): Promise<number[]> {
+        const cached = this.practicePools.get(mode);
+        if (cached && cached.expiresAt > Date.now()) return cached.ids;
+        const ids = this.rankedIds(
+            mode,
+            {
+                offset: 0,
+                size: DAILY_POOL_WINDOW.size + PRACTICE_POOL_MARGIN,
+            },
+            "",
+            [],
+        );
+        this.practicePools.set(mode, {
+            ids,
+            expiresAt: Date.now() + PRACTICE_POOL_TTL_MS,
+        });
+        // A failed load is retried by the next start instead of being served from the cache.
+        ids.catch(() => {
+            if (this.practicePools.get(mode)?.ids === ids)
+                this.practicePools.delete(mode);
+        });
+        return ids;
     }
 
     /** True once the ascending-ID IGDB sweep has populated `totalRatingCount` on 2020+ games. */
@@ -117,12 +161,22 @@ export class DailyPoolService {
         return Boolean(Number(row?.ready));
     }
 
-    private async draw(
+    private async drawFrom(
+        mode: DailyMode,
+        ids: number[],
+    ): Promise<{ gameId: number; meta: DailyPuzzleMeta } | null> {
+        if (!ids.length) return null;
+        const gameId = ids[Math.floor(Math.random() * ids.length)];
+        return { gameId, meta: await this.meta(mode, gameId) };
+    }
+
+    /** Eligible game ids for `mode`, most recognizable first, within `window`. */
+    private async rankedIds(
         mode: DailyMode,
         window: DailyPoolWindow,
         reservation: string,
         params: unknown[],
-    ): Promise<{ gameId: number; meta: DailyPuzzleMeta } | null> {
+    ): Promise<number[]> {
         const useTotalRating = await this.hasTotalRatingBackfill();
         const effectiveRating = useTotalRating
             ? "COALESCE(g.totalRating, g.aggregatedRating)"
@@ -150,9 +204,8 @@ export class DailyPoolService {
             ? "COALESCE(g.totalRatingCount, g.aggregatedRatingCount, 0)"
             : "g.aggregatedRatingCount";
 
-        const [row] = await this.dataSource.query(
-            `SELECT candidate.id FROM (
-                SELECT g.id,
+        const rows: { id: number | string }[] = await this.dataSource.query(
+            `SELECT g.id,
                     (${scoreSql}) AS recognitionScore,
                     ${tieBreakSql} AS recognitionCount
                 FROM game g
@@ -169,14 +222,10 @@ export class DailyPoolService {
                     )
                     ${reservation}
                 ORDER BY recognitionScore DESC, recognitionCount DESC, g.id DESC
-                LIMIT ${window.offset}, ${window.size}
-            ) candidate
-            ORDER BY RAND() LIMIT 1`,
+                LIMIT ${window.offset}, ${window.size}`,
             [...recognitionParams, DAILY_MIN_RELEASE_DATE, ...params],
         );
-        if (!row) return null;
-        const gameId = Number(row.id);
-        return { gameId, meta: await this.meta(mode, gameId) };
+        return rows.map((row) => Number(row.id));
     }
 
     private async meta(
