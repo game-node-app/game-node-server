@@ -156,4 +156,40 @@ describe("statistics source API coverage", () => {
         await dataSource.query("UPDATE collection SET isPublic = 1 WHERE id = ?", [collectionId]);
         expect((await rankings.findRankings(owner, rankingRequest)).items).toHaveLength(1);
     });
+
+    it("reads status and series without locking the source or creating its target", async () => {
+        const gameId = Date.now() * 1000 + Math.floor(Math.random() * 1000);
+        await dataSource.query(
+            "INSERT INTO game (id, name, slug) VALUES (?, 'Lock-free read fixture', ?)",
+            [gameId, `lock-free-read-${gameId}`],
+        );
+        const source = { sourceType: StatisticsSourceType.GAME, sourceId: gameId };
+        const runner = dataSource.createQueryRunner();
+        await runner.connect();
+        await runner.startTransaction();
+        try {
+            // Another writer holds the game row; reads must not queue behind it.
+            await runner.query("SELECT id FROM game WHERE id = ? FOR UPDATE", [gameId]);
+            await expect(service.getStatus(source, randomUUID())).resolves.toEqual({
+                isLiked: false,
+                isViewed: false,
+            });
+            await expect(service.findSeries({
+                ...source,
+                metric: StatisticsMetricCode.VIEWS,
+                granularity: StatisticsGranularity.HOUR,
+                from: "2024-05-01T10:00:00Z",
+                to: "2024-05-01T11:00:00Z",
+            })).resolves.toMatchObject({
+                buckets: [{ start: "2024-05-01T10:00:00.000Z", value: 0 }],
+            });
+        } finally {
+            if (runner.isTransactionActive) await runner.rollbackTransaction();
+            await runner.release();
+        }
+        const [game] = await dataSource.query("SELECT statisticsTargetId FROM game WHERE id = ?", [gameId]);
+        expect(game.statisticsTargetId).toBeNull();
+        await expect(service.getStatus({ sourceType: StatisticsSourceType.GAME, sourceId: gameId + 1_000_000 }))
+            .rejects.toThrow("Source not found or inaccessible");
+    });
 });

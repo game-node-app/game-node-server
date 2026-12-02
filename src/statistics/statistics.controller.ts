@@ -104,8 +104,8 @@ export class StatisticsController {
     @UsePipes(strictValidation)
     @HttpCode(HttpStatus.OK)
     @ApiResponse({ status: 200, type: StatisticsSeriesDto })
-    async findSeries(@Body() dto: StatisticsSeriesRequestDto) {
-        return this.statisticsService.findSeries(dto);
+    async findSeries(@Session() session: SessionContainer | undefined, @Body() dto: StatisticsSeriesRequestDto) {
+        return this.statisticsService.findSeries(dto, session?.getUserId());
     }
 
     @Post("rankings")
