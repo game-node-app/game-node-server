@@ -334,15 +334,21 @@ export class PlaytimeHistoryService {
             .andWhere("otherPlatform.createdAt < ph.createdAt")
             .getQuery();
         // Rows of one import share createdAt, so the initial import has no earlier sync.
+        // The profile's Xbox sync times are materialized once (a few dozen rows) instead of
+        // rescanning all its Xbox rows per candidate (~900k -> ~13k rows examined in prod).
+        const xboxSyncTimes = qb
+            .subQuery()
+            .select("sync.createdAt", "createdAt")
+            .from(UserPlaytimeHistory, "sync")
+            .where("sync.profileUserId = :userId")
+            .andWhere("sync.source = :xbox")
+            .groupBy("sync.createdAt")
+            .getQuery();
         const previousSync = qb
             .subQuery()
-            .select("MAX(sync.createdAt)")
-            .from(UserPlaytimeHistory, "sync")
-            // Bounded by the profile's rows of this source, not its whole history.
-            .useIndex("IDX_playtime_observation_window")
-            .where("sync.profileUserId = ph.profileUserId")
-            .andWhere("sync.source = ph.source")
-            .andWhere("sync.createdAt < ph.createdAt")
+            .select("MAX(syncs.createdAt)")
+            .from(xboxSyncTimes, "syncs")
+            .where("syncs.createdAt < ph.createdAt")
             .getQuery();
         const xboxCandidate =
             "ph.source = :xbox AND ph.firstPlayedDate IS NULL";
