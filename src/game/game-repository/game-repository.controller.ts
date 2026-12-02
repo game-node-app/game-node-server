@@ -4,6 +4,7 @@ import {
     Get,
     HttpCode,
     Param,
+    ParseIntPipe,
     Post,
     Query,
     Req,
@@ -13,6 +14,7 @@ import type { Request } from "express";
 import { GameRepositoryService } from "./game-repository.service";
 import { GameRepositoryFindAllDto } from "./dto/game-repository-find-all.dto";
 import { GameRepositoryFindOneDto } from "./dto/game-repository-find-one.dto";
+import { GameRelatedGamesResponseDto } from "./dto/game-related-games.dto";
 import { ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { GameResource } from "./entities/base/game-resource.entity";
 import {
@@ -57,6 +59,15 @@ export class GameRepositoryController {
     @HttpCode(200)
     getIconNamesForPlatformAbbreviations(@Param("id") gameId: number) {
         return this.gameRepositoryService.getIconsNamesForPlatforms(gameId);
+    }
+
+    @Get(":id/related")
+    @HttpCode(200)
+    @ApiOkResponse({
+        type: GameRelatedGamesResponseDto,
+    })
+    getRelatedGames(@Param("id", ParseIntPipe) gameId: number) {
+        return this.gameRepositoryService.findRelatedGames(gameId);
     }
 
     /**

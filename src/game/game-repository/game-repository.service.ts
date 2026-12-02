@@ -39,6 +39,7 @@ import {
     FindGamesByCollectionTypeRequestDto,
     GameRepositoryCollectionType,
 } from "./dto/game-repository-collection.dto";
+import { GameRelatedGamesResponseDto } from "./dto/game-related-games.dto";
 import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc";
 import { getPreviousDate } from "../../statistics/statistics.utils";
@@ -51,10 +52,48 @@ const RELEASE_COLLECTION_CATEGORIES = [
     EGameCategory.Main,
     EGameCategory.Remaster,
     EGameCategory.Remake,
+    EGameCategory.ExpandedGame,
     EGameCategory.DlcAddon,
     EGameCategory.Expansion,
     EGameCategory.StandaloneExpansion,
 ];
+
+// Lean projection for related game carousels and DLC pickers (omits summary/storyline).
+const RELATED_GAME_FIELDS = [
+    "id",
+    "name",
+    "slug",
+    "category",
+    "status",
+    "firstReleaseDate",
+].map((field) => `game.${field}`);
+
+// Each branch hits a covering index: PK (gameId_1, gameId_2) or secondary KEY (gameId_2).
+const RELATED_GAME_EDGES: ReadonlyArray<
+    readonly [
+        keyof GameRelatedGamesResponseDto,
+        string,
+        "gameId_1" | "gameId_2",
+        "gameId_1" | "gameId_2",
+    ]
+> = [
+    ["similarGames", "game_similar_games_game", "gameId_1", "gameId_2"],
+    ["dlcs", "game_dlcs_game", "gameId_1", "gameId_2"],
+    ["dlcOf", "game_dlcs_game", "gameId_2", "gameId_1"],
+    ["expansions", "game_expansions_game", "gameId_1", "gameId_2"],
+    ["expansionOf", "game_expansions_game", "gameId_2", "gameId_1"],
+    ["expandedGames", "game_expanded_games_game", "gameId_1", "gameId_2"],
+    ["expandedGameOf", "game_expanded_games_game", "gameId_2", "gameId_1"],
+    ["remakes", "game_remakes_game", "gameId_1", "gameId_2"],
+    ["remakeOf", "game_remakes_game", "gameId_2", "gameId_1"],
+    ["remasters", "game_remasters_game", "gameId_1", "gameId_2"],
+    ["remasterOf", "game_remasters_game", "gameId_2", "gameId_1"],
+];
+
+const RELATED_GAMES_UNION_SQL = RELATED_GAME_EDGES.map(
+    ([relation, table, matchCol, targetCol]) =>
+        `SELECT '${relation}' AS relation, ${targetCol} AS relatedGameId FROM ${table} WHERE ${matchCol} = ?`,
+).join(" UNION ALL ");
 
 // Lean collection projection: only the fields the release strip and calendar render.
 const COLLECTION_GAME_FIELDS = [
@@ -213,6 +252,79 @@ export class GameRepositoryService {
         }
 
         return this.reOrderByIds(gameIds, Array.from(gamesById.values()));
+    }
+
+    /**
+     * Loads all related-game buckets for one game in at most 2 indexed queries:
+     * 1 covering-index UNION ALL over the join tables, then 1 lean PK+cover lookup.
+     */
+    async findRelatedGames(
+        gameId: number,
+    ): Promise<GameRelatedGamesResponseDto> {
+        const cacheKey = `game-repo:related:v1:${gameId}`;
+        try {
+            const cached =
+                await this.cacheManager.get<GameRelatedGamesResponseDto>(
+                    cacheKey,
+                );
+            if (cached) return cached;
+        } catch (error) {
+            this.logger.warn(`Related games cache read failed: ${error}`);
+        }
+
+        const result: GameRelatedGamesResponseDto = {
+            similarGames: [],
+            dlcs: [],
+            dlcOf: [],
+            expansions: [],
+            expansionOf: [],
+            expandedGames: [],
+            expandedGameOf: [],
+            remakes: [],
+            remakeOf: [],
+            remasters: [],
+            remasterOf: [],
+        };
+
+        const edges = await this.dataSource.query<
+            Array<{
+                relation: keyof GameRelatedGamesResponseDto;
+                relatedGameId: string | number;
+            }>
+        >(
+            RELATED_GAMES_UNION_SQL,
+            RELATED_GAME_EDGES.map(() => gameId),
+        );
+
+        if (edges.length > 0) {
+            const uniqueIds = Array.from(
+                new Set(edges.map((edge) => Number(edge.relatedGameId))),
+            );
+            const games = await this.gameRepository
+                .createQueryBuilder("game")
+                .select(RELATED_GAME_FIELDS)
+                .leftJoin("game.cover", "cover")
+                .addSelect(COLLECTION_COVER_FIELDS)
+                .where("game.id IN (:...ids)", { ids: uniqueIds })
+                .getMany();
+
+            const gamesById = new Map(
+                games.map((game) => [Number(game.id), game]),
+            );
+
+            for (const edge of edges) {
+                const related = gamesById.get(Number(edge.relatedGameId));
+                if (related) result[edge.relation].push(related);
+            }
+        }
+
+        this.cacheManager
+            .set(cacheKey, result, minutes(5))
+            .catch((error) => {
+                this.logger.warn(`Related games cache write failed: ${error}`);
+            });
+
+        return result;
     }
 
     /**

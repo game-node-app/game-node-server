@@ -284,7 +284,12 @@ export class StatisticsRankingService {
             // Prepared scores retain every category so explicit category filters still work.
             if (dto && !criteria?.category?.length) {
                 where.push("g.category IN (?)");
-                parameters.push([EGameCategory.Main, EGameCategory.Remake, EGameCategory.Remaster]);
+                parameters.push([
+                    EGameCategory.Main,
+                    EGameCategory.Remake,
+                    EGameCategory.Remaster,
+                    EGameCategory.ExpandedGame,
+                ]);
             }
             for (const key of ["ids", "status", "category"] as const) {
                 const value = criteria?.[key] as unknown[] | undefined;
