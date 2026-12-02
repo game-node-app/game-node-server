@@ -541,3 +541,99 @@ describe("GameRepositoryService per-game cache", () => {
         ]);
     });
 });
+
+describe("GameRepositoryService.findRelatedGames", () => {
+    function relatedFixture(
+        edges: Array<{ relation: string; relatedGameId: string | number }>,
+        games: Game[] = [],
+    ) {
+        const query: Record<string, jest.Mock> = {};
+        for (const method of ["select", "leftJoin", "addSelect", "where"]) {
+            query[method] = jest.fn(() => query);
+        }
+        query.getMany = jest.fn(async () => games);
+
+        const dataSource = {
+            query: jest.fn(async (_sql: string, _params: unknown[]) => edges),
+        };
+        const gameRepository = { createQueryBuilder: jest.fn(() => query) };
+        const cache = cacheStub();
+        const service = new GameRepositoryService(
+            dataSource as never,
+            {} as never,
+            {} as never,
+            gameRepository as never,
+            cache as never,
+        );
+
+        return { service, dataSource, query, gameRepository, cache };
+    }
+
+    it("skips the game lookup when no relation edges exist and caches empty buckets", async () => {
+        const { service, dataSource, gameRepository, cache } = relatedFixture(
+            [],
+        );
+
+        const result = await service.findRelatedGames(7035);
+
+        expect(dataSource.query).toHaveBeenCalledTimes(1);
+        expect(dataSource.query.mock.calls[0][1]).toEqual(
+            Array(11).fill(7035),
+        );
+        expect(gameRepository.createQueryBuilder).not.toHaveBeenCalled();
+        expect(result.expandedGames).toEqual([]);
+        expect(result.expandedGameOf).toEqual([]);
+        expect(cache.set).toHaveBeenCalledWith(
+            "game-repo:related:v1:7035",
+            result,
+            minutes(5),
+        );
+    });
+
+    it("deduplicates related ids into one lean game+cover query and maps each bucket", async () => {
+        const expanded = game(106850, { name: "Ketsui Deathtiny" });
+        const similar = game(9000, { name: "DoDonPachi" });
+        const { service, query } = relatedFixture(
+            [
+                { relation: "expandedGames", relatedGameId: "106850" },
+                { relation: "similarGames", relatedGameId: "106850" },
+                { relation: "similarGames", relatedGameId: "9000" },
+            ],
+            [expanded, similar],
+        );
+
+        const result = await service.findRelatedGames(7035);
+
+        expect(query.where).toHaveBeenCalledWith("game.id IN (:...ids)", {
+            ids: [106850, 9000],
+        });
+        expect(query.select).toHaveBeenCalledWith(
+            expect.not.arrayContaining(["game.summary", "game.storyline"]),
+        );
+        expect(query.leftJoin).toHaveBeenCalledWith("game.cover", "cover");
+        expect(result.expandedGames).toEqual([expanded]);
+        expect(result.similarGames).toEqual([expanded, similar]);
+        expect(result.remasters).toEqual([]);
+    });
+
+    it("returns cached related games without hitting the database", async () => {
+        const cached = {
+            similarGames: [],
+            dlcs: [],
+            dlcOf: [],
+            expansions: [],
+            expansionOf: [],
+            expandedGames: [game(106850)],
+            expandedGameOf: [],
+            remakes: [],
+            remakeOf: [],
+            remasters: [],
+            remasterOf: [],
+        };
+        const { service, dataSource, cache } = relatedFixture([]);
+        cache.get.mockResolvedValueOnce(cached);
+
+        await expect(service.findRelatedGames(7035)).resolves.toBe(cached);
+        expect(dataSource.query).not.toHaveBeenCalled();
+    });
+});

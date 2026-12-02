@@ -430,6 +430,7 @@ export class LibraryTools {
                         EGameCategory.Main,
                         EGameCategory.Remaster,
                         EGameCategory.Remake,
+                        EGameCategory.ExpandedGame,
                     ],
                 },
             };
