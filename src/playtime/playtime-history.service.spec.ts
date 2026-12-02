@@ -276,6 +276,56 @@ describe("first observation rules", () => {
     });
 });
 
+test("the Xbox previous sync reads the profile's sync times once, not every Xbox row per candidate", async () => {
+    const queryBuilder: any = {};
+    const chain = jest.fn(() => queryBuilder);
+    Object.assign(queryBuilder, {
+        select: chain,
+        addSelect: chain,
+        groupBy: chain,
+        where: chain,
+        andWhere: chain,
+        subQuery: chain,
+        from: chain,
+        useIndex: chain,
+        orderBy: chain,
+        addOrderBy: chain,
+        limit: chain,
+        getQuery: jest.fn(() => "(SELECT sync_times)"),
+        getRawMany: jest.fn().mockResolvedValue([]),
+    });
+    const service = new PlaytimeHistoryService(
+        {
+            createQueryBuilder: () => queryBuilder,
+            manager: { createQueryBuilder: () => queryBuilder },
+        } as any,
+        {} as any,
+    );
+
+    await service.getTotalPlaytimeForPeriod({
+        userId: "user",
+        startDate: new Date("2026-01-01T00:00:00Z"),
+        endDate: new Date("2026-12-31T23:59:59Z"),
+    });
+
+    // Uncorrelated, so MySQL materializes it once per query.
+    expect(queryBuilder.where).toHaveBeenCalledWith(
+        "sync.profileUserId = :userId",
+    );
+    expect(queryBuilder.andWhere).toHaveBeenCalledWith("sync.source = :xbox");
+    expect(queryBuilder.groupBy).toHaveBeenCalledWith("sync.createdAt");
+    expect(queryBuilder.from).toHaveBeenCalledWith(
+        "(SELECT sync_times)",
+        "syncs",
+    );
+    expect(queryBuilder.where).toHaveBeenCalledWith(
+        "syncs.createdAt < ph.createdAt",
+    );
+    expect(queryBuilder.andWhere).not.toHaveBeenCalledWith(
+        "sync.source = ph.source",
+    );
+});
+
 test("the Steam estimate query includes first observations after the window end", async () => {
     const endDate = new Date("2026-10-25T12:00:00Z");
     const startDate = new Date("2026-10-18T12:00:00Z");
