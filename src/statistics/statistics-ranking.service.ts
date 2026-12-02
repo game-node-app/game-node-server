@@ -27,8 +27,8 @@ const periodDays: Record<string, number> = {
     year: 365,
 };
 const preparedPeriods = ["day", "week", "month", "quarter", "half_year", "year", "all"];
-// Game order after score: critic count, newest release (unknown last), then native ID as the unique tie-breaker.
-const gameTieBreak = "COALESCE(g.aggregatedRatingCount, 0) DESC, g.firstReleaseDate DESC, g.id ASC";
+// Game order after score: combined IGDB rating count (falling back to critic count), newest release (unknown last), then native ID as the unique tie-breaker.
+const gameTieBreak = "COALESCE(g.totalRatingCount, g.aggregatedRatingCount, 0) DESC, g.firstReleaseDate DESC, g.id ASC";
 
 type SourceQuery = { from: string; where: string; parameters: unknown[]; alias: string };
 type ScoreQuery = { sql: string; parameters: unknown[] };
@@ -68,7 +68,7 @@ export class StatisticsRankingService {
         const from = period === "all" ? null : new Date(asOf.getTime() - (periodDays[period] ?? 7) * dayMs);
         const score = this.scoreQuery(mode, from, asOf, period === "all");
         const key = `${sourceType}:${mode}:${period}`;
-        // asOf adds the read's critic-count/upcoming filter, which drops ~85% of positive game scores no read can return.
+        // asOf adds the read's rating-count/upcoming filter, dropping positive game scores no read can return.
         const source = this.sourceQuery(sourceType, undefined, undefined, asOf);
         // Game reads only join prepared scores > 0, so storing zero rows (~90% of games) was pure write load.
         const positiveOnly = sourceType === StatisticsSourceType.GAME;
@@ -277,7 +277,7 @@ export class StatisticsRankingService {
             ];
             const parameters: unknown[] = [];
             if (asOf) {
-                where.push("(g.aggregatedRatingCount >= 1 OR g.firstReleaseDate > ?)");
+                where.push("(COALESCE(g.totalRatingCount, g.aggregatedRatingCount, 0) >= 1 OR g.firstReleaseDate > ?)");
                 parameters.push(asOf);
             }
             const criteria = dto?.criteria as GameRankingCriteriaDto | undefined;

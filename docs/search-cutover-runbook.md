@@ -6,16 +6,19 @@ This runbook documents the staged verification, reverse-proxy routing, scheduled
 
 Game indexing reads `metric_total` through `game.statisticsTargetId`, using
 `views` and `likes_current` with the existing `num_views`/`num_likes` aliases and
-zero defaults. The games source also indexes
-`aggregated_rating_count` as `COALESCE(game.aggregatedRatingCount, 0)` so critic
-coverage can be sorted independently; null and zero counts remain eligible. A
-fresh installation needs no statistics conversion or MySQL schema change. Rebuild
-the games index when deploying this changed search template.
+zero defaults. The games source indexes `aggregated_rating_count` as
+`COALESCE(game.aggregatedRatingCount, 0)` (retained for response compatibility)
+and `total_rating_count` as
+`COALESCE(game.totalRatingCount, game.aggregatedRatingCount, 0)` so combined
+IGDB rating counts can be sorted independently; null and zero counts remain
+eligible. A fresh installation needs no statistics conversion or MySQL schema
+change. Rebuild the games index when deploying this changed search template.
 
 Nonblank game searches are sorted in Manticore by exact normalized title/alias,
-critic count, textual relevance, release timestamp, then game ID. Browse requests
-without a search phrase use critic count, release timestamp, then game ID; views
-and likes do not affect either order.
+combined rating count (`total_rating_count`), textual relevance, release
+timestamp, then game ID. Browse requests without a search phrase use combined
+rating count, release timestamp, then game ID; views and likes do not affect
+either order.
 
 Game tokenization settings are scoped to the `games` table. Applying changes to
 `charset_table` or `ignore_chars` requires restarting/reloading `searchd` with the
