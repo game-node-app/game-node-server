@@ -16,7 +16,7 @@ export const MAX_OFFSET = 10000;
 export const MAX_RELATION_ROWS = 3000;
 
 const MAX_RELATION_DEPTH = 2;
-const MAX_RELATION_PATHS = 8;
+const MAX_RELATION_PATHS = 20;
 /** Rough rows a nested relation adds per parent (similar games, DLCs, companies...). */
 const NESTED_RELATION_FAN_OUT = 10;
 
