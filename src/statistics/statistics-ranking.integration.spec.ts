@@ -297,9 +297,16 @@ describe("statistics rankings", () => {
         }
     });
 
-    it.each(["all", "year"])("defaults %s rankings to main games, remakes and remasters and supports explicit categories", async (period) => {
+    it.each(["all", "year"])("defaults %s rankings to main games, remakes, remasters and expanded games and supports explicit categories", async (period) => {
         const firstId = 2_070_000_000 - randomInt(100_000);
-        const categories = [EGameCategory.Main, EGameCategory.Remake, EGameCategory.Remaster, EGameCategory.DlcAddon, EGameCategory.Expansion];
+        const categories = [
+            EGameCategory.Main,
+            EGameCategory.Remake,
+            EGameCategory.Remaster,
+            EGameCategory.ExpandedGame,
+            EGameCategory.DlcAddon,
+            EGameCategory.Expansion,
+        ];
         const ids = categories.map((_, index) => firstId + index);
         for (const [index, category] of categories.entries()) {
             const targetId = await createGame(ids[index]);
@@ -314,12 +321,12 @@ describe("statistics rankings", () => {
         const request = { sourceType: StatisticsSourceType.GAME, mode: "popular", period, criteria: { ids }, limit: 20, offset: 0 } as any;
         for (const category of [undefined, []]) {
             const page = await service.findRankings(undefined, { ...request, criteria: { ids, category } });
-            expect(page.items.map((item: any) => item.sourceId)).toEqual(ids.slice(0, 3));
+            expect(page.items.map((item: any) => item.sourceId)).toEqual(ids.slice(0, 4));
         }
         const expansions = await service.findRankings(undefined, {
             ...request, criteria: { ids, category: [EGameCategory.DlcAddon, EGameCategory.Expansion] },
         });
-        expect(expansions.items.map((item: any) => item.sourceId)).toEqual(ids.slice(3));
+        expect(expansions.items.map((item: any) => item.sourceId)).toEqual(ids.slice(4));
     });
 
     it("prepares only positive game scores and drops games whose score fell to zero", async () => {

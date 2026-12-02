@@ -71,24 +71,32 @@ describe("request bounds", () => {
     });
 
     it("bounds game ids and relations", async () => {
-        // The related games carousel: the largest relations object a client sends.
-        const relations = Object.fromEntries(
-            [
-                "similarGames",
-                "dlcOf",
-                "dlcs",
-                "expansionOf",
-                "expansions",
-                "remakes",
-                "remakeOf",
-                "remasters",
-                "remasterOf",
-            ].map((key) => [key, { cover: true }]),
-        );
+        // DEFAULT_GAME_INFO_VIEW_DTO: the largest relations object a client sends (7 paths).
+        const relations = {
+            cover: true,
+            genres: true,
+            themes: true,
+            gameModes: true,
+            artworks: true,
+            screenshots: true,
+            platforms: true,
+        };
+        const shareRelations = {
+            cover: true,
+            artworks: true,
+            screenshots: true,
+            platforms: true,
+            involvedCompanies: { company: true },
+        };
+        const nestedRelations = {
+            similarGames: { cover: true },
+            dlcs: { cover: true },
+        };
         const gameIds = Array.from({ length: 1000 }, (_, i) => i + 1);
-        // What clients send: the carousel for one game, and whole collections with covers and platforms.
+        // What clients send: game info/share for one game, and whole collections with covers and platforms.
         for (const body of [
             { gameIds: [1], relations },
+            { gameIds: [1], relations: shareRelations },
             { gameIds, relations: { cover: true, platforms: true } },
         ])
             await expect(
@@ -98,8 +106,8 @@ describe("request bounds", () => {
         for (const body of [
             { gameIds: [...gameIds, 1001] },
             // The request that took the API down: many games, each with nested relations.
-            { gameIds, relations },
-            { gameIds: gameIds.slice(0, 100), relations },
+            { gameIds, relations: nestedRelations },
+            { gameIds: gameIds.slice(0, 100), relations: nestedRelations },
             {
                 gameIds,
                 relations: { cover: true, platforms: true, genres: true },
@@ -112,7 +120,6 @@ describe("request bounds", () => {
                 relations: {
                     ...relations,
                     involvedCompanies: { company: true },
-                    screenshots: true,
                 },
             },
         ])
