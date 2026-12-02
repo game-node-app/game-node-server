@@ -66,6 +66,7 @@ export class FindCollectionEntriesDto extends OmitType(
                     EGameCategory.Main,
                     EGameCategory.Remaster,
                     EGameCategory.Remake,
+                    EGameCategory.ExpandedGame,
                 ],
             }
         );
