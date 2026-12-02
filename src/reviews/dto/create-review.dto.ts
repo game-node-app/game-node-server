@@ -5,11 +5,12 @@ import {
     IsString,
     Length,
     Max,
+    MaxLength,
     Min,
     MinLength,
 } from "class-validator";
 import { Transform } from "class-transformer";
-import { MaxListSize } from "../../utils/request-bounds";
+import { MAX_USER_HTML_LENGTH, MaxListSize } from "../../utils/request-bounds";
 
 export class CreateReviewDto {
     @IsNumber()
@@ -17,6 +18,7 @@ export class CreateReviewDto {
     gameId: number;
     @IsString()
     @MinLength(4)
+    @MaxLength(MAX_USER_HTML_LENGTH)
     @IsOptional()
     @Transform(({ value }) => {
         if (

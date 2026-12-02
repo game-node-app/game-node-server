@@ -7,6 +7,8 @@ export const MAX_PAGE_LIMIT = 100;
 export const MAX_LARGE_PAGE_LIMIT = 1000;
 /** Cap for id and filter lists in request bodies. */
 export const MAX_REQUEST_LIST_SIZE = 1000;
+/** Cap for user-written HTML (reviews, comments, posts): 2x the MCP tools' 10k plain-text limit, leaving room for markup. */
+export const MAX_USER_HTML_LENGTH = 20_000;
 
 /** Deepest page a client may ask for; MySQL reads and discards every skipped row. */
 export const MAX_OFFSET = 10000;
