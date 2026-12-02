@@ -72,24 +72,32 @@ describe("request bounds", () => {
     });
 
     it("bounds game ids and relations", async () => {
-        // The related games carousel: the largest relations object a client sends.
-        const relations = Object.fromEntries(
-            [
-                "similarGames",
-                "dlcOf",
-                "dlcs",
-                "expansionOf",
-                "expansions",
-                "remakes",
-                "remakeOf",
-                "remasters",
-                "remasterOf",
-            ].map((key) => [key, { cover: true }]),
-        );
+        // DEFAULT_GAME_INFO_VIEW_DTO: the largest relations object a client sends (9 paths).
+        const infoRelations = {
+            cover: true,
+            genres: true,
+            themes: true,
+            gameModes: true,
+            artworks: true,
+            screenshots: true,
+            platforms: true,
+            involvedCompanies: { company: true },
+        };
+        // The share card and a collection entry: the other nested payloads clients send.
+        const shareRelations = {
+            cover: true,
+            artworks: true,
+            screenshots: true,
+            platforms: true,
+            involvedCompanies: { company: true },
+        };
         const gameIds = Array.from({ length: 100 }, (_, i) => i + 1);
-        // What clients send: the carousel for one game, and a full batch with covers and platforms.
+        // What clients send: game info/share for one game, and a full batch with covers and platforms.
         for (const body of [
-            { gameIds: [1], relations },
+            { gameIds: [1], relations: infoRelations },
+            // Exactly at the path cap.
+            { gameIds: [1], relations: { ...infoRelations, videos: true } },
+            { gameIds: [1], relations: shareRelations },
             { gameIds, relations: { cover: true, platforms: true } },
         ])
             await expect(
@@ -99,17 +107,17 @@ describe("request bounds", () => {
         for (const body of [
             // One id over the batch ceiling.
             { gameIds: [...gameIds, 101] },
-            // The request that took the API down: a full batch, each with nested relations.
-            { gameIds, relations },
-            { gameIds: [1], relations: { a: { b: { c: true } } } },
+            // One relation path over the cap.
             {
                 gameIds: [1],
-                relations: {
-                    ...relations,
-                    involvedCompanies: { company: true },
-                    screenshots: true,
-                },
+                relations: { ...infoRelations, videos: true, keywords: true },
             },
+            // The request that took the API down: a full batch, each with nested relations.
+            {
+                gameIds,
+                relations: { similarGames: { cover: true }, dlcs: { cover: true } },
+            },
+            { gameIds: [1], relations: { a: { b: { c: true } } } },
         ])
             await expect(
                 transform(GameRepositoryFindAllDto, body),
