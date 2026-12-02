@@ -237,28 +237,15 @@ export class StatisticsService {
     }
 
     async getStatus(dto: StatisticsSourceRequestDto, userId?: string) {
-        return this.dataSource.transaction(async (manager) => {
-            const context = await this.resolveSource(manager, dto, true);
-            if (!userId) return { isLiked: false, isViewed: false };
-            const [state] = await manager.query(
-                "SELECT likedAt, lastViewedAt FROM engagement_state WHERE targetId = ? AND profileUserId = ?",
-                [context.targetId, userId],
-            );
-            return { isLiked: Boolean(state?.likedAt), isViewed: Boolean(state?.lastViewedAt) };
-        });
+        const manager = this.dataSource.manager;
+        const { targetId } = await this.readReadableSource(manager, dto, userId);
+        if (!userId || targetId === null) return { isLiked: false, isViewed: false };
+        return (await this.readViewerStates(manager, [targetId], userId)).get(targetId)!;
     }
 
     async findSummary(dto: StatisticsSourceRequestDto, userId?: string) {
-        validateSourceId(dto.sourceType, dto.sourceId);
         const manager = this.dataSource.manager;
-        const sources = await this.readReadableSources(
-            manager,
-            dto.sourceType,
-            [dto.sourceId],
-            userId,
-        );
-        const source = sources.get(this.sourceKey(dto.sourceId));
-        if (!source) throw new NotFoundException("Source not found or inaccessible");
+        const source = await this.readReadableSource(manager, dto, userId);
         const totals =
             source.targetId === null
                 ? undefined
@@ -319,7 +306,7 @@ export class StatisticsService {
         };
     }
 
-    async findSeries(dto: StatisticsSeriesRequestDto) {
+    async findSeries(dto: StatisticsSeriesRequestDto, userId?: string) {
         let fromInstant;
         let toInstant;
         try {
@@ -335,71 +322,70 @@ export class StatisticsService {
         if (!Object.values(StatisticsMetricCode).includes(dto.metric) || !Object.values(StatisticsGranularity).includes(dto.granularity))
             throw new BadRequestException("Unsupported statistics metric or granularity");
 
-        return this.dataSource.transaction(async (manager) => {
-            const context = await this.resolveSource(manager, dto, true);
-            const first = floorUtc(from, dto.granularity);
-            const last = floorUtc(statisticsInstantAtMicros(toInstant.epochMicros - 1n).date, dto.granularity);
-            const starts: Date[] = [];
-            for (let bucket = first; bucket <= last; bucket = addBucket(bucket, dto.granularity)) starts.push(bucket);
-            const values = new Map(starts.map((bucket) => [bucket.toISOString(), 0]));
-            const bucketStartMicros = (bucket: Date) => BigInt(bucket.getTime()) * 1_000n;
-            const interior = starts.filter((bucket) =>
-                bucketStartMicros(bucket) >= fromInstant.epochMicros &&
-                bucketStartMicros(addBucket(bucket, dto.granularity)) <= toInstant.epochMicros,
-            );
-            let edgeRanges: Array<[string, string]>;
-            if (!interior.length) edgeRanges = [[fromInstant.mysql, toInstant.mysql]];
-            else {
-                edgeRanges = [];
-                const interiorStartMicros = bucketStartMicros(interior[0]);
-                const interiorEndMicros = bucketStartMicros(addBucket(interior[interior.length - 1], dto.granularity));
-                if (fromInstant.epochMicros < interiorStartMicros)
-                    edgeRanges.push([fromInstant.mysql, statisticsInstantAtMicros(interiorStartMicros).mysql]);
-                if (interiorEndMicros < toInstant.epochMicros)
-                    edgeRanges.push([statisticsInstantAtMicros(interiorEndMicros).mysql, toInstant.mysql]);
-            }
+        const manager = this.dataSource.manager;
+        const { targetId } = await this.readReadableSource(manager, dto, userId);
+        const first = floorUtc(from, dto.granularity);
+        const last = floorUtc(statisticsInstantAtMicros(toInstant.epochMicros - 1n).date, dto.granularity);
+        const starts: Date[] = [];
+        for (let bucket = first; bucket <= last; bucket = addBucket(bucket, dto.granularity)) starts.push(bucket);
+        const values = new Map(starts.map((bucket) => [bucket.toISOString(), 0]));
+        const bucketStartMicros = (bucket: Date) => BigInt(bucket.getTime()) * 1_000n;
+        const interior = starts.filter((bucket) =>
+            bucketStartMicros(bucket) >= fromInstant.epochMicros &&
+            bucketStartMicros(addBucket(bucket, dto.granularity)) <= toInstant.epochMicros,
+        );
+        let edgeRanges: Array<[string, string]>;
+        if (!interior.length) edgeRanges = [[fromInstant.mysql, toInstant.mysql]];
+        else {
+            edgeRanges = [];
+            const interiorStartMicros = bucketStartMicros(interior[0]);
+            const interiorEndMicros = bucketStartMicros(addBucket(interior[interior.length - 1], dto.granularity));
+            if (fromInstant.epochMicros < interiorStartMicros)
+                edgeRanges.push([fromInstant.mysql, statisticsInstantAtMicros(interiorStartMicros).mysql]);
+            if (interiorEndMicros < toInstant.epochMicros)
+                edgeRanges.push([statisticsInstantAtMicros(interiorEndMicros).mysql, toInstant.mysql]);
+        }
 
-            if (interior.length) {
-                const hourFrom = statisticsInstantAtMicros(bucketStartMicros(interior[0])).mysql;
-                const hourTo = statisticsInstantAtMicros(bucketStartMicros(addBucket(interior[interior.length - 1], dto.granularity))).mysql;
-                const rows = await manager.query(
-                    `SELECT bucketStart, SUM(metricValue) AS metricValue FROM metric_hour
-                    WHERE targetId = ? AND metricCode = ? AND bucketStart >= ? AND bucketStart < ?
-                    GROUP BY bucketStart`,
-                    [context.targetId, dto.metric, hourFrom, hourTo],
-                );
-                for (const row of rows) {
-                    const bucket = floorUtc(new Date(row.bucketStart), dto.granularity).toISOString();
-                    values.set(bucket, (values.get(bucket) ?? 0) + assertSafeCount(row.metricValue));
-                }
+        if (targetId !== null && interior.length) {
+            const hourFrom = statisticsInstantAtMicros(bucketStartMicros(interior[0])).mysql;
+            const hourTo = statisticsInstantAtMicros(bucketStartMicros(addBucket(interior[interior.length - 1], dto.granularity))).mysql;
+            const rows = await manager.query(
+                `SELECT bucketStart, SUM(metricValue) AS metricValue FROM metric_hour
+                WHERE targetId = ? AND metricCode = ? AND bucketStart >= ? AND bucketStart < ?
+                GROUP BY bucketStart`,
+                [targetId, dto.metric, hourFrom, hourTo],
+            );
+            for (const row of rows) {
+                const bucket = floorUtc(new Date(row.bucketStart), dto.granularity).toISOString();
+                values.set(bucket, (values.get(bucket) ?? 0) + assertSafeCount(row.metricValue));
             }
-            for (const [edgeFrom, edgeTo] of edgeRanges) {
-                const rows = await manager.query(
-                    `SELECT ${dto.granularity === StatisticsGranularity.HOUR
-                        ? "DATE_FORMAT(occurredAt, '%Y-%m-%d %H:00:00')"
-                        : "DATE_FORMAT(occurredAt, '%Y-%m-%d 00:00:00')"} AS bucketStart,
-                        SUM(${this.metricExpression(dto.metric)}) AS metricValue
-                    FROM statistics_event WHERE targetId = ? AND projectionState = 'done' AND occurredAt >= ? AND occurredAt < ?
-                      AND (eventKind = 'view.recorded' OR eventKind IN ('like.added', 'like.removed'))
-                    GROUP BY bucketStart`,
-                    [context.targetId, edgeFrom, edgeTo],
-                );
-                for (const row of rows) {
-                    const bucket = floorUtc(new Date(`${row.bucketStart}Z`), dto.granularity).toISOString();
-                    values.set(bucket, assertSafeCount(row.metricValue));
-                }
+        }
+        for (const [edgeFrom, edgeTo] of targetId === null ? [] : edgeRanges) {
+            const rows = await manager.query(
+                `SELECT ${dto.granularity === StatisticsGranularity.HOUR
+                    ? "DATE_FORMAT(occurredAt, '%Y-%m-%d %H:00:00')"
+                    : "DATE_FORMAT(occurredAt, '%Y-%m-%d 00:00:00')"} AS bucketStart,
+                    SUM(${this.metricExpression(dto.metric)}) AS metricValue
+                FROM statistics_event WHERE targetId = ? AND projectionState = 'done' AND occurredAt >= ? AND occurredAt < ?
+                  AND (eventKind = 'view.recorded' OR eventKind IN ('like.added', 'like.removed'))
+                GROUP BY bucketStart`,
+                [targetId, edgeFrom, edgeTo],
+            );
+            for (const row of rows) {
+                const bucket = floorUtc(new Date(`${row.bucketStart}Z`), dto.granularity).toISOString();
+                values.set(bucket, assertSafeCount(row.metricValue));
             }
-            return {
-                sourceType: dto.sourceType,
-                sourceId: dto.sourceId,
-                metric: dto.metric,
-                from: fromInstant.iso,
-                to: toInstant.iso,
-                granularity: dto.granularity,
-                buckets: starts.map((bucket) => ({ start: isoUtc(bucket), value: values.get(bucket.toISOString())! })),
-                ...(await this.freshness(manager, context.targetId)),
-            };
-        });
+        }
+        return {
+            sourceType: dto.sourceType,
+            sourceId: dto.sourceId,
+            metric: dto.metric,
+            from: fromInstant.iso,
+            to: toInstant.iso,
+            granularity: dto.granularity,
+            buckets: starts.map((bucket) => ({ start: isoUtc(bucket), value: values.get(bucket.toISOString())! })),
+            ...(await this.freshness(manager, targetId ?? undefined)),
+        };
     }
 
     private metricExpression(metric: StatisticsMetricCode) {
@@ -413,6 +399,19 @@ export class StatisticsService {
 
     private sourceKey(sourceId: string | number) {
         return String(sourceId).toLowerCase();
+    }
+
+    /** Single-source read path: no transaction, row locks, or target creation (#281). */
+    private async readReadableSource(
+        manager: EntityManager,
+        dto: StatisticsSourceRequestDto,
+        viewerId?: string,
+    ): Promise<ReadableSource> {
+        validateSourceId(dto.sourceType, dto.sourceId);
+        const sources = await this.readReadableSources(manager, dto.sourceType, [dto.sourceId], viewerId);
+        const source = sources.get(this.sourceKey(dto.sourceId));
+        if (!source) throw new NotFoundException("Source not found or inaccessible");
+        return source;
     }
 
     /**
