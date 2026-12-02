@@ -383,7 +383,8 @@ export class GuildProceduralBoardService {
             await Promise.all([
                 this.dataSource.query(
                     `SELECT ce.gameId, ce.status, ce.plannedAt, ce.createdAt,
-                            ce.startedAt, g.firstReleaseDate, g.aggregatedRatingCount,
+                            ce.startedAt, g.firstReleaseDate,
+                            COALESCE(g.totalRatingCount, g.aggregatedRatingCount) AS ratingCount,
                             (SELECT MAX(up.lastPlayedDate) FROM user_playtime up
                              WHERE up.profileUserId = ce.libraryUserId
                                AND up.gameId = ce.gameId) AS lastPlayedAt,
@@ -462,9 +463,9 @@ export class GuildProceduralBoardService {
                 ? new Date(row.firstReleaseDate)
                 : null,
             ratingCount:
-                row.aggregatedRatingCount === null
+                row.ratingCount === null || row.ratingCount === undefined
                     ? null
-                    : Number(row.aggregatedRatingCount),
+                    : Number(row.ratingCount),
             genreIds: parseIds(row.genreIds),
             franchiseIds: parseIds(row.franchiseIds),
             themeIds: parseIds(row.themeIds),

@@ -12,7 +12,7 @@ export function buildGameFilterFindOptions(
     for (const [key, value] of Object.entries(dto)) {
         if (key === "minCriticReviewCount") {
             if (typeof value === "number" && !Number.isNaN(value)) {
-                options.aggregatedRatingCount = MoreThanOrEqual(value);
+                options.totalRatingCount = MoreThanOrEqual(value);
             }
             continue;
         }

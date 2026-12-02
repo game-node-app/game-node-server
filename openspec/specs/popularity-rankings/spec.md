@@ -29,22 +29,22 @@ The API SHALL accept either a supported period preset or an explicit start/end i
 - **THEN** validation rejects the ambiguous interval before querying
 
 ### Requirement: Game rankings require external recognition
-Game rankings SHALL include only games with at least one external critic review, or whose first release date is after the ranking's calculation time. Games with a null or zero critic count and a past or unknown release date SHALL be excluded. This eligibility SHALL apply to every game ranking request, together with explicit criteria, and SHALL NOT apply to review rankings.
+Game rankings SHALL include only games with at least one IGDB combined rating (`COALESCE(totalRatingCount, aggregatedRatingCount, 0) >= 1`), or whose first release date is after the ranking's calculation time. Games with null or zero rating counts and a past or unknown release date SHALL be excluded. This eligibility SHALL apply to every game ranking request, together with explicit criteria, and SHALL NOT apply to review rankings.
 
-#### Scenario: Unreviewed released game has the highest score
-- **WHEN** a released game without critic reviews has more engagement than every reviewed game
+#### Scenario: Unrated released game has the highest score
+- **WHEN** a released game without IGDB ratings has more engagement than every rated game
 - **THEN** it is absent from the game ranking
 
 #### Scenario: Upcoming game has engagement
-- **WHEN** a game with no critic reviews has a first release date after the calculation time and a positive score
-- **THEN** it is ranked by the same ordering as reviewed games
+- **WHEN** a game with no IGDB ratings has a first release date after the calculation time and a positive score
+- **THEN** it is ranked by the same ordering as rated games
 
 #### Scenario: Game has no known release date
-- **WHEN** a game with no critic reviews has no first release date
+- **WHEN** a game with no IGDB ratings has no first release date
 - **THEN** it is excluded
 
-#### Scenario: Explicit criteria select an unreviewed game
-- **WHEN** a request's ID, category, status, or relation criteria match only a released unreviewed game
+#### Scenario: Explicit criteria select an unrated game
+- **WHEN** a request's ID, category, status, or relation criteria match only a released unrated game
 - **THEN** the ranking is empty and hasNextPage is false
 
 ### Requirement: Filters apply to the complete eligible source population
@@ -78,7 +78,7 @@ An optional pinned review SHALL satisfy the same access and domain filters as or
 - **THEN** it can precede their ordinary score ordering while subsequent items retain deterministic ordering
 
 ### Requirement: Pagination is bounded and explicitly live
-Ranking requests SHALL use integer limits from 1 to 100, default 20, and non-negative integer offsets no greater than 10,000. Responses SHALL report limit, offset, and hasNextPage, and SHALL NOT report a total: hasNextPage SHALL be true exactly when at least one more matching source follows the page, determined by reading one row past it rather than counting the filtered population. Review ordering SHALL use score and a unique native-identity tie-breaker. Game ordering SHALL use score descending, external critic review count descending, first release date descending with unknown dates last, and native ID ascending as the final unique tie-breaker. Pages SHALL have documented live-list semantics rather than promising a frozen traversal across score refreshes.
+Ranking requests SHALL use integer limits from 1 to 100, default 20, and non-negative integer offsets no greater than 10,000. Responses SHALL report limit, offset, and hasNextPage, and SHALL NOT report a total: hasNextPage SHALL be true exactly when at least one more matching source follows the page, determined by reading one row past it rather than counting the filtered population. Review ordering SHALL use score and a unique native-identity tie-breaker. Game ordering SHALL use score descending, IGDB combined rating count descending (`COALESCE(totalRatingCount, aggregatedRatingCount, 0)`), first release date descending with unknown dates last, and native ID ascending as the final unique tie-breaker. Pages SHALL have documented live-list semantics rather than promising a frozen traversal across score refreshes.
 
 #### Scenario: Page exceeds available results
 - **WHEN** a valid requested page lies beyond the filtered population
@@ -94,15 +94,15 @@ Ranking requests SHALL use integer limits from 1 to 100, default 20, and non-neg
 - **AND** the API does not claim snapshot-consistent pagination
 
 #### Scenario: Games tie on score
-- **WHEN** two eligible games have the same score and different critic review counts
-- **THEN** the game with more critic reviews ranks first regardless of their native IDs
+- **WHEN** two eligible games have the same score and different IGDB combined rating counts
+- **THEN** the game with more combined ratings ranks first regardless of their native IDs
 
-#### Scenario: Games tie on score and critic count
-- **WHEN** two eligible games have the same score and critic review count but different release dates
+#### Scenario: Games tie on score and rating count
+- **WHEN** two eligible games have the same score and IGDB combined rating count but different release dates
 - **THEN** the more recently released game ranks first
 
 #### Scenario: Games tie on every ranking value
-- **WHEN** two eligible games share score, critic review count, and release date
+- **WHEN** two eligible games share score, IGDB combined rating count, and release date
 - **THEN** the lower native ID ranks first on every request, so consecutive pages neither repeat nor skip either game
 
 ### Requirement: Served rankings honor current access

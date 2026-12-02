@@ -102,6 +102,7 @@ export interface ManticoreGameSource {
     checksum?: string;
     aggregated_rating?: number;
     aggregated_rating_count?: number;
+    total_rating_count?: number;
     category?: number;
     status?: number;
     first_release_date?: number;
@@ -541,13 +542,13 @@ export class SearchService {
                 normalizedQuery.length > 0
                     ? [
                           { exact_match: "desc" },
-                          { aggregated_rating_count: "desc" },
+                          { total_rating_count: "desc" },
                           { text_relevance: "desc" },
                           { first_release_date: "desc" },
                           { id: "asc" },
                       ]
                     : [
-                          { aggregated_rating_count: "desc" },
+                          { total_rating_count: "desc" },
                           { first_release_date: "desc" },
                           { id: "asc" },
                       ],

@@ -70,8 +70,9 @@ export class RecommendationService {
                 return getRandomItems(
                     game.similarGames!.filter(
                         (similar) =>
-                            (similar.aggregatedRatingCount ?? 0) >=
-                            MINIMUM_CRITIC_REVIEWS,
+                            (similar.totalRatingCount ??
+                                similar.aggregatedRatingCount ??
+                                0) >= MINIMUM_CRITIC_REVIEWS,
                     ),
                     similarItemsPerEntry,
                 ).map((item) => item.id);
@@ -136,8 +137,9 @@ export class RecommendationService {
                 return getRandomItems(
                     game.similarGames!.filter(
                         (similar) =>
-                            (similar.aggregatedRatingCount ?? 0) >=
-                            MINIMUM_CRITIC_REVIEWS,
+                            (similar.totalRatingCount ??
+                                similar.aggregatedRatingCount ??
+                                0) >= MINIMUM_CRITIC_REVIEWS,
                     ),
                     similarItemsPerEntry,
                 ).map((item) => item.id);
