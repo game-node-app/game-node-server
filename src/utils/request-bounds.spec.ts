@@ -10,6 +10,11 @@ import { GameRepositoryFindAllDto } from "../game/game-repository/dto/game-repos
 import { GameRepositoryFilterDto } from "../game/game-repository/dto/game-repository-filter.dto";
 import { FindReviewDto } from "../reviews/dto/find-review.dto";
 import { FindAllCommentsDto } from "../comment/dto/find-all-comments.dto";
+import { CreateReviewDto } from "../reviews/dto/create-review.dto";
+import { CreateCommentDto } from "../comment/dto/create-comment.dto";
+import { UpdateCommentDto } from "../comment/dto/update-comment.dto";
+import { CreatePostDto } from "../posts/dto/create-post.dto";
+import { MAX_USER_HTML_LENGTH } from "./request-bounds";
 
 // Mirrors main.ts: ValidationPipe({ transform, enableImplicitConversion }).
 const pipe = new ValidationPipe({
@@ -135,6 +140,24 @@ describe("request bounds", () => {
             transform(BaseFindDto, { offset: "10001" }, "query"),
         ).rejects.toBeInstanceOf(BadRequestException);
     });
+
+    it.each([
+        [CreateReviewDto, { gameId: 1, rating: 5 }],
+        [CreateCommentDto, { sourceId: "a".repeat(36), sourceType: "review" }],
+        [UpdateCommentDto, { sourceType: "review" }],
+        [CreatePostDto, { gameId: 1 }],
+    ] as [Type<object>, object][])(
+        "caps user-written HTML content: %p",
+        async (metatype, rest) => {
+            const at = "a".repeat(MAX_USER_HTML_LENGTH);
+            await expect(
+                transform(metatype, { ...rest, content: at }),
+            ).resolves.toMatchObject({ content: at });
+            await expect(
+                transform(metatype, { ...rest, content: at + "a" }),
+            ).rejects.toBeInstanceOf(BadRequestException);
+        },
+    );
 
     it("leaves non-array values to the existing validators", async () => {
         const error = await transform(
