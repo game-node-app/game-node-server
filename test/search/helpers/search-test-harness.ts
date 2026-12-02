@@ -231,6 +231,8 @@ const SCHEMA_STATEMENTS = [
         \`slug\` varchar(255) NOT NULL,
         \`aggregatedRating\` double NULL,
         \`aggregatedRatingCount\` int NULL,
+        \`totalRating\` double NULL,
+        \`totalRatingCount\` int NULL,
         \`category\` int NOT NULL DEFAULT 0,
         \`status\` int NOT NULL DEFAULT 0,
         \`summary\` text NULL,
@@ -425,6 +427,7 @@ export interface SeedGameFixture {
     name: string;
     slug: string;
     aggregatedRatingCount?: number | null;
+    totalRatingCount?: number | null;
     category?: number;
     status?: number;
     url?: string | null;
@@ -535,13 +538,14 @@ export async function seedSearchFixtures(
         }
 
         await dataSource.query(
-            `INSERT INTO \`game\` (\`id\`, \`name\`, \`slug\`, \`aggregatedRatingCount\`, \`category\`, \`status\`, \`url\`, \`firstReleaseDate\`, \`createdAt\`, \`updatedAt\`, \`statisticsTargetId\`)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO \`game\` (\`id\`, \`name\`, \`slug\`, \`aggregatedRatingCount\`, \`totalRatingCount\`, \`category\`, \`status\`, \`url\`, \`firstReleaseDate\`, \`createdAt\`, \`updatedAt\`, \`statisticsTargetId\`)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
                 game.id,
                 game.name,
                 game.slug,
                 game.aggregatedRatingCount ?? null,
+                game.totalRatingCount ?? null,
                 game.category ?? 0,
                 game.status ?? 0,
                 game.url ?? `https://www.igdb.com/games/${game.slug}`,

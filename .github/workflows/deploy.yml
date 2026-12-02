@@ -188,15 +188,15 @@ jobs:
           set_env "$COOLIFY_MIGRATION_UUID" SERVER_IMAGE_TAG "${{ github.sha }}"
           wait_deploy "migrations" "$COOLIFY_MIGRATION_UUID" "true"
 
-          # 2. Rolling API deploy — one replica at a time so Traefik always keeps a healthy upstream.
-          deploy_image_app "api-1" "$COOLIFY_API_1_UUID" "${{ github.sha }}"
-          deploy_image_app "api-2" "$COOLIFY_API_2_UUID" "${{ github.sha }}"
-
-          # 3. Infra stack (Redis, Manticore, CMS, autoheal) — only when infra files changed.
+          # 2. Infra stack (Redis, Manticore, CMS, autoheal) — before API replicas so new search attributes exist before queries use them.
           if [ "${{ needs.manticore.outputs.infra_changed }}" = "true" ]; then
             set_env "$COOLIFY_INFRA_UUID" MANTICORE_IMAGE_TAG "${{ needs.manticore.outputs.tag }}"
             wait_deploy "infra" "$COOLIFY_INFRA_UUID"
           fi
+
+          # 3. Rolling API deploy — one replica at a time so Traefik always keeps a healthy upstream.
+          deploy_image_app "api-1" "$COOLIFY_API_1_UUID" "${{ github.sha }}"
+          deploy_image_app "api-2" "$COOLIFY_API_2_UUID" "${{ github.sha }}"
 
           # 4. Background worker (crons, BullMQ, ffmpeg).
           deploy_image_app "worker" "$COOLIFY_WORKER_UUID" "${{ github.sha }}"

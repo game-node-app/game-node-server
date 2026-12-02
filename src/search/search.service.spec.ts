@@ -486,7 +486,7 @@ describe("SearchService", () => {
                 offset: 15,
                 sort: [
                     { exact_match: "desc" },
-                    { aggregated_rating_count: "desc" },
+                    { total_rating_count: "desc" },
                     { text_relevance: "desc" },
                     { first_release_date: "desc" },
                     { id: "asc" },
@@ -611,7 +611,7 @@ describe("SearchService", () => {
                 },
             });
             expect(filterOnlyBody.sort).toEqual([
-                { aggregated_rating_count: "desc" },
+                { total_rating_count: "desc" },
                 { first_release_date: "desc" },
                 { id: "asc" },
             ]);
@@ -623,7 +623,7 @@ describe("SearchService", () => {
                 match_all: {},
             });
             expect(matchAllBody.sort).toEqual([
-                { aggregated_rating_count: "desc" },
+                { total_rating_count: "desc" },
                 { first_release_date: "desc" },
                 { id: "asc" },
             ]);

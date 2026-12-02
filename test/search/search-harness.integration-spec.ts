@@ -165,6 +165,7 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
                     name: "High Fanout Compendium",
                     slug: "high-fanout-compendium",
                     aggregatedRatingCount: 14,
+                    totalRatingCount: 42,
                     category: 0,
                     status: 0,
                     firstReleaseDate: "2023-06-15 00:00:00",
@@ -221,6 +222,7 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
         expect(sparseDoc.num_views).toBe(0);
         expect(sparseDoc.num_likes).toBe(0);
         expect(sparseDoc.aggregated_rating_count).toBe(0);
+        expect(sparseDoc.total_rating_count).toBe(0);
         expect(sparseDoc.first_release_date).toBe(0);
         expect(sparseDoc.cover_url).toBe("");
         expect(sparseDoc.genre_ids).toEqual([]);
@@ -251,13 +253,14 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
         const ratingOrder = await queryManticoreRaw({
             table: "games",
             query: { match_all: {} },
-            sort: [{ aggregated_rating_count: "desc" }, { id: "asc" }],
+            sort: [{ total_rating_count: "desc" }, { id: "asc" }],
             limit: 3,
         });
         expect(ratingOrder.hits.hits.map((hit: any) => hit._id)).toEqual([
             2002, 2001, 2003,
         ]);
         expect(ratingOrder.hits.hits[0]._source.aggregated_rating_count).toBe(14);
+        expect(ratingOrder.hits.hits[0]._source.total_rating_count).toBe(42);
         expect(ratingOrder.hits.hits[0]._source.num_views).toBeLessThan(
             ratingOrder.hits.hits[2]._source.num_views,
         );
@@ -1022,6 +1025,7 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
                     name: "Minecraft: Java Edition",
                     slug: "minecraft-java-edition",
                     aggregatedRatingCount: 14,
+                    totalRatingCount: 500,
                     alternativeNames: ["Minecraft"],
                     firstReleaseDate: "2011-11-18 00:00:00",
                 },
@@ -1030,6 +1034,7 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
                     name: "Minecraft: Legends",
                     slug: "minecraft-legends",
                     aggregatedRatingCount: 5,
+                    totalRatingCount: 80,
                     firstReleaseDate: "2023-04-18 00:00:00",
                     viewsCount: 0,
                 },
@@ -1038,6 +1043,7 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
                     name: "Minecraft",
                     slug: "minecraft",
                     aggregatedRatingCount: 0,
+                    totalRatingCount: 0,
                     firstReleaseDate: "2011-11-18 00:00:00",
                     viewsCount: 1000000,
                 },
@@ -1045,7 +1051,8 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
                     id: 5023,
                     name: "The Minecraft Experience",
                     slug: "the-minecraft-experience",
-                    aggregatedRatingCount: 1000,
+                    aggregatedRatingCount: 2,
+                    totalRatingCount: 1000,
                     firstReleaseDate: "2025-01-01 00:00:00",
                     viewsCount: 1,
                 },
@@ -1262,6 +1269,7 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
             "exact_match",
             "text_relevance",
             "aggregated_rating_count",
+            "total_rating_count",
             "_score",
         ]) {
             expect(minecraftRes.body.data.items[0]).not.toHaveProperty(

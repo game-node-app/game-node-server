@@ -24,14 +24,20 @@ describe("statistics rankings", () => {
 
     async function createGame(
         id: number,
-        options: { aggregatedRatingCount?: number | null; firstReleaseDate?: Date | string | null } = {},
+        options: {
+            aggregatedRatingCount?: number | null;
+            totalRatingCount?: number | null;
+            firstReleaseDate?: Date | string | null;
+        } = {},
     ) {
         const aggregatedRatingCount =
             options.aggregatedRatingCount !== undefined ? options.aggregatedRatingCount : 1;
+        const totalRatingCount =
+            options.totalRatingCount !== undefined ? options.totalRatingCount : null;
         const firstReleaseDate = options.firstReleaseDate ?? null;
         await dataSource.query(
-            "INSERT INTO game (id, name, slug, aggregatedRatingCount, firstReleaseDate) VALUES (?, ?, ?, ?, ?)",
-            [id, `Ranking ${id}`, `ranking-${id}`, aggregatedRatingCount, firstReleaseDate],
+            "INSERT INTO game (id, name, slug, aggregatedRatingCount, totalRatingCount, firstReleaseDate) VALUES (?, ?, ?, ?, ?, ?)",
+            [id, `Ranking ${id}`, `ranking-${id}`, aggregatedRatingCount, totalRatingCount, firstReleaseDate],
         );
         return dataSource.transaction(async (manager) =>
             Number(await ensureStatisticsTarget(manager, StatisticsSourceType.GAME, id)),
@@ -171,10 +177,11 @@ describe("statistics rankings", () => {
         expect(filtered.pagination.hasNextPage).toBe(false);
     });
 
-    it("orders games with equal scores by critic review count against native ID order", async () => {
+    it("orders games with equal scores by totalRatingCount (falling back to aggregatedRatingCount) against native ID order", async () => {
         const baseId = 2_180_000_000 - randomInt(100_000);
         const lowerId = baseId + 1;
         const higherId = baseId + 2;
+        const totalOnlyId = baseId + 3;
 
         const lowerIdTarget = await createGame(lowerId, {
             aggregatedRatingCount: 2,
@@ -182,22 +189,29 @@ describe("statistics rankings", () => {
         });
         const higherIdTarget = await createGame(higherId, {
             aggregatedRatingCount: 10,
+            totalRatingCount: 12,
+            firstReleaseDate: new Date("2020-01-01T00:00:00Z"),
+        });
+        const totalOnlyTarget = await createGame(totalOnlyId, {
+            aggregatedRatingCount: 0,
+            totalRatingCount: 50,
             firstReleaseDate: new Date("2020-01-01T00:00:00Z"),
         });
 
         await setMetric(lowerIdTarget, "views", 50);
         await setMetric(higherIdTarget, "views", 50);
+        await setMetric(totalOnlyTarget, "views", 50);
 
         const page = await service.findRankings(undefined, {
             sourceType: StatisticsSourceType.GAME,
             mode: "popular" as any,
             period: "all",
-            criteria: { ids: [lowerId, higherId] } as any,
+            criteria: { ids: [lowerId, higherId, totalOnlyId] } as any,
             limit: 10,
             offset: 0,
         });
 
-        expect(page.items.map((item: any) => item.sourceId)).toEqual([higherId, lowerId]);
+        expect(page.items.map((item: any) => item.sourceId)).toEqual([totalOnlyId, higherId, lowerId]);
     });
 
     it("orders games with equal score and critic count by newer release date, with null date last", async () => {
@@ -488,15 +502,17 @@ describe("statistics rankings", () => {
         expect((await service.findRankings(firstOwner, { ...request, authorId: firstOwner, reviewId: firstReview })).items).toEqual([]);
     });
 
-    it("excludes unreviewed released games with top scores and unreviewed games with null release dates, while ranking unreviewed upcoming games", async () => {
+    it("excludes unrated released games and unrated games with null release dates, while ranking totalRatingCount-rated and upcoming games", async () => {
         const baseId = 2_150_000_000 - randomInt(100_000);
         const unreviewedReleasedId = baseId + 1;
         const reviewedReleasedId = baseId + 2;
         const unreviewedUpcomingId = baseId + 3;
         const unreviewedNullDateId = baseId + 4;
+        const totalRatedReleasedId = baseId + 5;
 
         const unreviewedReleasedTarget = await createGame(unreviewedReleasedId, {
             aggregatedRatingCount: 0,
+            totalRatingCount: 0,
             firstReleaseDate: new Date("2020-01-01T00:00:00Z"),
         });
         const reviewedReleasedTarget = await createGame(reviewedReleasedId, {
@@ -511,22 +527,40 @@ describe("statistics rankings", () => {
             aggregatedRatingCount: 0,
             firstReleaseDate: null,
         });
+        const totalRatedReleasedTarget = await createGame(totalRatedReleasedId, {
+            aggregatedRatingCount: 0,
+            totalRatingCount: 15,
+            firstReleaseDate: new Date("2024-01-01T00:00:00Z"),
+        });
 
         await setMetric(unreviewedReleasedTarget, "views", 100);
         await setMetric(reviewedReleasedTarget, "views", 50);
         await setMetric(unreviewedUpcomingTarget, "views", 40);
         await setMetric(unreviewedNullDateTarget, "views", 200);
+        await setMetric(totalRatedReleasedTarget, "views", 60);
 
         const page = await service.findRankings(undefined, {
             sourceType: StatisticsSourceType.GAME,
             mode: "popular" as any,
             period: "all",
-            criteria: { ids: [unreviewedReleasedId, reviewedReleasedId, unreviewedUpcomingId, unreviewedNullDateId] } as any,
+            criteria: {
+                ids: [
+                    unreviewedReleasedId,
+                    reviewedReleasedId,
+                    unreviewedUpcomingId,
+                    unreviewedNullDateId,
+                    totalRatedReleasedId,
+                ],
+            } as any,
             limit: 20,
             offset: 0,
         });
 
-        expect(page.items.map((item: any) => item.sourceId)).toEqual([reviewedReleasedId, unreviewedUpcomingId]);
+        expect(page.items.map((item: any) => item.sourceId)).toEqual([
+            totalRatedReleasedId,
+            reviewedReleasedId,
+            unreviewedUpcomingId,
+        ]);
     });
 
     it("returns an empty last page when criteria.ids select only an unreviewed released game", async () => {

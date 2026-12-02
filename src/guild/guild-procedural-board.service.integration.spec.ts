@@ -108,18 +108,20 @@ describe("GuildProceduralBoardService (integration)", () => {
         values: {
             releasedAt?: Date | null;
             ratingCount?: number | null;
+            totalRatingCount?: number | null;
         } = {},
     ) {
         const id = nextGameId++;
         await source.query(
-            `INSERT INTO game (id, name, slug, firstReleaseDate, aggregatedRatingCount)
-             VALUES (?, ?, ?, ?, ?)`,
+            `INSERT INTO game (id, name, slug, firstReleaseDate, aggregatedRatingCount, totalRatingCount)
+             VALUES (?, ?, ?, ?, ?, ?)`,
             [
                 id,
                 `Game ${id}`,
                 `game-${id}`,
                 values.releasedAt ?? null,
                 values.ratingCount ?? null,
+                values.totalRatingCount ?? null,
             ],
         );
         return id;
@@ -559,7 +561,7 @@ describe("GuildProceduralBoardService (integration)", () => {
         expect(obscureQuest?.candidateGames).toEqual([{ gameId: obscure }]);
 
         const popularUser = await user();
-        const popular = await game({ ratingCount: 5_000 });
+        const popular = await game({ ratingCount: 10, totalRatingCount: 5_000 });
         await entry(popularUser, popular);
         expect(
             await service.evaluateTemplate(popularUser, "hidden_gem", {
