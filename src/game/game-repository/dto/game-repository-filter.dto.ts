@@ -24,7 +24,8 @@ export class GameRepositoryFilterDto extends OmitType(BaseFindDto<Game>, [
     @MaxListSize()
     ids?: number[];
     /**
-     * Minimum number of external critic reviews (`aggregatedRatingCount`).
+     * Minimum IGDB combined rating count (`totalRatingCount`).
+     * Kept under the legacy field name for API compatibility.
      * Unlike the array filters, this is a single comparison.
      */
     @ApiPropertyOptional({ type: Number })

@@ -18,18 +18,18 @@ This repository SHALL supply development and production configuration, engine co
 - **THEN** the public entry point is the main API and the engine has no published host ports or embedded production credentials
 
 ### Requirement: Complete game search documents
-The games index SHALL derive each document from persisted game identity, names, category, status, timestamps, cover, relation labels/IDs, popularity statistics, and external critic-review count. Missing optional data SHALL NOT exclude a game. Null critic counts SHALL sort as zero. Indexed names SHALL support the search normalization and exact-title-or-individual-alias ordering contract while preserving original response values.
+The games index SHALL derive each document from persisted game identity, names, category, status, timestamps, cover, relation labels/IDs, popularity statistics, external critic-review count, and IGDB combined rating count (`COALESCE(totalRatingCount, aggregatedRatingCount, 0)`). Missing optional data SHALL NOT exclude a game. Null rating counts SHALL sort as zero. Indexed names SHALL support the search normalization and exact-title-or-individual-alias ordering contract while preserving original response values.
 
 #### Scenario: Sparse catalog game
-- **WHEN** a persisted game lacks a cover, statistics, genre relationships, or critic reviews
-- **THEN** rebuilding retains the game with empty optional values and zero popularity and critic counters
+- **WHEN** a persisted game lacks a cover, statistics, genre relationships, or ratings
+- **THEN** rebuilding retains the game with empty optional values and zero popularity and rating counters
 
 #### Scenario: Relation filtering is indexed
 - **WHEN** a game has several platforms, genres, and themes
 - **THEN** its complete relation IDs are available for exact filtering without fetching the catalog into API memory
 
-#### Scenario: External critic count is available for global ordering
-- **WHEN** a rebuilt game has a persisted external critic-review count
+#### Scenario: Combined rating count is available for global ordering
+- **WHEN** a rebuilt game has a persisted IGDB combined rating count (or critic-review fallback)
 - **THEN** that count is available to order the full matching set before pagination, independently of local views and likes
 
 #### Scenario: Individual alias boundaries remain meaningful
