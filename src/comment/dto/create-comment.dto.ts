@@ -5,8 +5,10 @@ import {
     IsOptional,
     IsString,
     Length,
+    MaxLength,
     MinLength,
 } from "class-validator";
+import { MAX_USER_HTML_LENGTH } from "../../utils/request-bounds";
 
 export class CreateCommentDto {
     /**
@@ -23,6 +25,7 @@ export class CreateCommentDto {
     @IsNotEmpty()
     @IsString()
     @MinLength(1)
+    @MaxLength(MAX_USER_HTML_LENGTH)
     content: string;
     @IsOptional()
     @Length(36)
