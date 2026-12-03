@@ -29,6 +29,8 @@ const periodDays: Record<string, number> = {
 const preparedPeriods = ["day", "week", "month", "quarter", "half_year", "year", "all"];
 // Game order after score: combined IGDB rating count (falling back to critic count), newest release (unknown last), then native ID as the unique tie-breaker.
 const gameTieBreak = "COALESCE(g.totalRatingCount, g.aggregatedRatingCount, 0) DESC, g.firstReleaseDate DESC, g.id ASC";
+// Review scores only need review targets; without this every score part aggregates all ~470k game metric rows.
+const reviewTargets = " AND targetId IN (SELECT statisticsTargetId FROM review)";
 
 type SourceQuery = { from: string; where: string; parameters: unknown[]; alias: string };
 type ScoreQuery = { sql: string; parameters: unknown[] };
@@ -66,7 +68,7 @@ export class StatisticsRankingService {
     ): Promise<void> {
         const asOf = new Date();
         const from = period === "all" ? null : new Date(asOf.getTime() - (periodDays[period] ?? 7) * dayMs);
-        const score = this.scoreQuery(mode, from, asOf, period === "all");
+        const score = this.scoreQuery(mode, from, asOf, period === "all", sourceType === StatisticsSourceType.REVIEW ? reviewTargets : "");
         const key = `${sourceType}:${mode}:${period}`;
         // asOf adds the read's rating-count/upcoming filter, dropping positive game scores no read can return.
         const source = this.sourceQuery(sourceType, undefined, undefined, asOf);
@@ -188,7 +190,7 @@ export class StatisticsRankingService {
         const preparedGameKey = sourceType === StatisticsSourceType.GAME ? rankingKey : null;
         const score = rankingKey
             ? { sql: "SELECT targetId, score FROM ranking_score WHERE rankingKey = ?", parameters: [rankingKey] }
-            : this.scoreQuery(mode, fromInstant, toInstant, fromInstant === null);
+            : this.scoreQuery(mode, fromInstant, toInstant, fromInstant === null, sourceType === StatisticsSourceType.REVIEW ? reviewTargets : "");
         const source = this.sourceQuery(sourceType, dto, actorId, asOf);
         if (preparedGameKey) {
             // Walk the prepared positions in order and stop once the page is full instead of sorting every prepared game.
@@ -343,11 +345,11 @@ export class StatisticsRankingService {
         };
     }
 
-    private scoreQuery(mode: string, from: Date | StatisticsInstant | null, to: Date | StatisticsInstant, all = false): ScoreQuery {
+    private scoreQuery(mode: string, from: Date | StatisticsInstant | null, to: Date | StatisticsInstant, all = false, targets = ""): ScoreQuery {
         if (all && mode === "popular")
             return {
                 sql: `SELECT targetId, SUM(CASE metricCode WHEN 'views' THEN metricValue WHEN 'like_credit' THEN metricValue * 5 ELSE 0 END) AS score
-                    FROM metric_total WHERE metricCode IN ('views', 'like_credit') GROUP BY targetId`,
+                    FROM metric_total WHERE metricCode IN ('views', 'like_credit')${targets} GROUP BY targetId`,
                 parameters: [],
             };
         if (!from) throw new BadRequestException("A finite period is required");
@@ -372,7 +374,7 @@ export class StatisticsRankingService {
         if (interiorFrom < interiorTo) {
             const decay = mode === "recent" ? " * POW(0.5, TIMESTAMPDIFF(MICROSECOND, bucketStart, ?) / 86400000000.0)" : "";
             parts.push(`SELECT targetId, SUM((CASE metricCode WHEN 'views' THEN metricValue WHEN 'like_credit' THEN metricValue * 5 ELSE 0 END)${decay}) AS score
-                FROM metric_hour WHERE metricCode IN ('views', 'like_credit') AND bucketStart >= ? AND bucketStart < ? GROUP BY targetId`);
+                FROM metric_hour WHERE metricCode IN ('views', 'like_credit') AND bucketStart >= ? AND bucketStart < ?${targets} GROUP BY targetId`);
             if (mode === "recent") parameters.push(toInstant.mysql);
             parameters.push(statisticsInstantAtMicros(interiorFrom).mysql, statisticsInstantAtMicros(interiorTo).mysql);
         }
@@ -382,7 +384,7 @@ export class StatisticsRankingService {
             const decay = mode === "recent" ? ` * POW(0.5, TIMESTAMPDIFF(MICROSECOND, ${bucket}, ?) / 86400000000.0)` : "";
             parts.push(`SELECT targetId, SUM((CASE WHEN eventKind = 'view.recorded' THEN 1 WHEN eventKind = 'like.added' AND firstLikeCredit = 1 THEN 5 ELSE 0 END)${decay}) AS score
                 FROM statistics_event WHERE projectionState = 'done' AND occurredAt >= ? AND occurredAt < ?
-                  AND (eventKind = 'view.recorded' OR (eventKind = 'like.added' AND firstLikeCredit = 1)) GROUP BY targetId`);
+                  AND (eventKind = 'view.recorded' OR (eventKind = 'like.added' AND firstLikeCredit = 1))${targets} GROUP BY targetId`);
             if (mode === "recent") parameters.push(toInstant.mysql);
             parameters.push(start.mysql, end.mysql);
         }
