@@ -19,6 +19,10 @@ import { GameExternalGame } from "../../external-game/entity/game-external-game.
 @Entity()
 @Unique(["profile", "externalGame", "externalAchievementId"])
 @Index(["profile", "externalGame"])
+@Index("IDX_obtained_game_achievement_profile_obtained", [
+    "profileUserId",
+    "obtainedAt",
+])
 export class ObtainedGameAchievement extends BaseEntity {
     @PrimaryGeneratedColumn()
     id: number;

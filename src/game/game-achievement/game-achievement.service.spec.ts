@@ -463,3 +463,61 @@ test("a stale game read again while its refresh runs is fetched once", async () 
     await new Promise((r) => setTimeout(r, 0));
     expect(catalogs.rows.get(1).achievements[0].externalId).toBe("a1");
 });
+
+test("findAllByGameId loads stored catalogs for all enabled sources in one batch query", async () => {
+    const catalogs = catalogRepository();
+    const now = new Date();
+    catalogs.rows.set(10, {
+        externalGameId: 10,
+        achievements: [
+            {
+                externalId: "s1",
+                externalGameId: 10,
+                gameId: 7,
+                source: EGameExternalGameCategory.Steam,
+            },
+        ],
+        fetchedAt: now,
+    });
+    catalogs.rows.set(20, {
+        externalGameId: 20,
+        achievements: [
+            {
+                externalId: "x1",
+                externalGameId: 20,
+                gameId: 7,
+                source: EGameExternalGameCategory.Gog,
+            },
+        ],
+        fetchedAt: now,
+    });
+    const service = new GameAchievementService(
+        {
+            findAllForGameId: jest.fn().mockResolvedValue([
+                {
+                    id: 10,
+                    gameId: 7,
+                    category: EGameExternalGameCategory.Steam,
+                },
+                {
+                    id: 20,
+                    gameId: 7,
+                    category: EGameExternalGameCategory.Gog,
+                },
+            ]),
+        } as any,
+        {} as any,
+        {} as any,
+        {} as any,
+        {} as any,
+        {} as any,
+        {} as any,
+        catalogs,
+    );
+
+    const groups = await service.findAllByGameId(7);
+
+    expect(groups).toHaveLength(2);
+    expect(catalogs.findBy).toHaveBeenCalledTimes(1);
+    expect(catalogs.findOneBy).not.toHaveBeenCalled();
+});

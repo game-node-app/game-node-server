@@ -84,6 +84,7 @@ export class JournalAchievementsService {
                     limit: 999999,
                 },
                 hiddenGameIds,
+                false,
             );
 
         const obtainedByExternalGameId = Map.groupBy(

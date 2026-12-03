@@ -94,6 +94,19 @@ export class NotificationsRelayService implements OnModuleInit {
         ) {
             throw new RangeError("Invalid outbox claim bounds");
         }
+        // Fast-path index probe avoids starting a locking write transaction every 1s when idle.
+        const probeNow = new Date();
+        const [probe] = await this.dataSource.query(
+            `SELECT EXISTS(
+                SELECT 1 FROM notification_outbox WHERE state = 'pending' AND nextAttemptAt <= ?
+            ) OR EXISTS(
+                SELECT 1 FROM notification_outbox WHERE state = 'processing' AND ownerExpiresAt <= ?
+            ) AS hasDue`,
+            [probeNow, probeNow],
+        );
+        if (!Number(probe?.hasDue)) {
+            return [];
+        }
         return await this.dataSource.transaction(async (manager) => {
             const now = new Date();
             // MySQL 8.x: SELECT ... FOR UPDATE SKIP LOCKED
