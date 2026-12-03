@@ -423,16 +423,21 @@ export class ActivitiesRepositoryService {
         by: FindManyOptions<Activity>,
         viewerUserId?: string,
     ): Promise<TPaginationData<ActivityResponseDto>> {
+        const { skip, take, ...options } = by;
+        // offset/limit, not skip/take: the visibility join is many-to-one, so TypeORM's DISTINCT
+        // page wrapper (which materializes and sorts every visible activity) is not needed.
         const activityQuery = this.activitiesRepository
             .createQueryBuilder("activity")
             .setFindOptions({
-                ...by,
+                ...options,
                 relations: ACTIVITY_HYDRATION_RELATIONS,
                 relationLoadStrategy: "query",
                 order: {
                     createdAt: "DESC",
                 },
-            });
+            })
+            .offset(skip)
+            .limit(take);
         this.applyViewerVisibility(activityQuery, viewerUserId);
         const [activities, count] = await activityQuery.getManyAndCount();
         const hydrated = await this.hydrate(activities, viewerUserId);

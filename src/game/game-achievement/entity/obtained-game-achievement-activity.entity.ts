@@ -1,6 +1,7 @@
 import {
     Column,
     Entity,
+    Index,
     JoinTable,
     ManyToMany,
     ManyToOne,
@@ -12,6 +13,8 @@ import { Profile } from "../../../profile/entities/profile.entity";
 import { GameExternalGame } from "../../external-game/entity/game-external-game.entity";
 
 @Entity()
+// The 5-minute delivery retry scans for pending rows, which are almost always zero.
+@Index("IDX_obtained_game_achievement_activity_pending", ["pendingDelivery", "id"])
 export class ObtainedGameAchievementActivity extends BaseEntity {
     @PrimaryGeneratedColumn()
     id: number;
