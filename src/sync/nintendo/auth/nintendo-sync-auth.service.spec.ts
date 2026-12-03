@@ -43,7 +43,9 @@ beforeEach(() => {
 
 describe("NintendoSyncAuthService.getAccessToken", () => {
     it("reuses a token that is valid for more than five minutes", async () => {
-        await expect(service().getAccessToken("acct")).resolves.toBe("old");
+        await expect(
+            service().getAccessToken("profile-1", "acct"),
+        ).resolves.toBe("old");
         expect(post).not.toHaveBeenCalled();
     });
 
@@ -52,7 +54,9 @@ describe("NintendoSyncAuthService.getAccessToken", () => {
         post.mockResolvedValueOnce({
             data: { access_token: "new", expires_in: 900 },
         });
-        await expect(service().getAccessToken("acct")).resolves.toBe("new");
+        await expect(
+            service().getAccessToken("profile-1", "acct"),
+        ).resolves.toBe("new");
         expect(credentialService.saveCredentials).toHaveBeenCalledWith(
             7,
             expect.objectContaining({
@@ -67,7 +71,9 @@ describe("NintendoSyncAuthService.getAccessToken", () => {
         post.mockRejectedValue({
             response: { status: 400, data: { error: "invalid_grant" } },
         });
-        await expect(service().getAccessToken("acct")).rejects.toMatchObject({
+        await expect(
+            service().getAccessToken("profile-1", "acct"),
+        ).rejects.toMatchObject({
             outcome: "reauth_required",
         });
         expect(transaction).toHaveBeenCalledTimes(1);
@@ -76,7 +82,9 @@ describe("NintendoSyncAuthService.getAccessToken", () => {
 
     it("sets reauth_required when no session token is stored", async () => {
         stored = { accessToken: "old", expiresAt: inMinutes(1) };
-        await expect(service().getAccessToken("acct")).rejects.toMatchObject({
+        await expect(
+            service().getAccessToken("profile-1", "acct"),
+        ).rejects.toMatchObject({
             outcome: "reauth_required",
         });
         expect(post).not.toHaveBeenCalled();
@@ -86,7 +94,9 @@ describe("NintendoSyncAuthService.getAccessToken", () => {
     it("keeps the connection on a 5xx", async () => {
         stored.expiresAt = inMinutes(1);
         post.mockRejectedValue({ response: { status: 503 } });
-        await expect(service().getAccessToken("acct")).rejects.toMatchObject({
+        await expect(
+            service().getAccessToken("profile-1", "acct"),
+        ).rejects.toMatchObject({
             outcome: "failed",
         });
         expect(transaction).not.toHaveBeenCalled();
@@ -94,7 +104,9 @@ describe("NintendoSyncAuthService.getAccessToken", () => {
 
     it("fails fast for a connection that already needs reauth", async () => {
         connection.authStatus = EConnectionAuthStatus.REAUTH_REQUIRED;
-        await expect(service().getAccessToken("acct")).rejects.toMatchObject({
+        await expect(
+            service().getAccessToken("profile-1", "acct"),
+        ).rejects.toMatchObject({
             outcome: "reauth_required",
         });
         expect(transaction).not.toHaveBeenCalled();

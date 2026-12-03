@@ -494,6 +494,7 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
             );
 
         const allGames = await this.xboxSyncService.getAllGames(
+            userId,
             connection.sourceUserId,
         );
 
@@ -549,6 +550,7 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
 
         // A small portion of the items may not have stats, and some will not have the 'value' defined anyway.
         const playtimeStats = await this.xboxSyncService.getBatchMinutesPlayed(
+            userId,
             connection.sourceUserId,
             relevantTitleIds,
         );
@@ -623,8 +625,11 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
             );
 
         const [libraryItems, playtimeEntries] = await Promise.all([
-            this.epicSyncService.getLibraryItems(connection.sourceUserId),
-            this.epicSyncService.getPlaytime(connection.sourceUserId),
+            this.epicSyncService.getLibraryItems(
+                userId,
+                connection.sourceUserId,
+            ),
+            this.epicSyncService.getPlaytime(userId, connection.sourceUserId),
         ]);
 
         const namespaces = [
@@ -720,6 +725,7 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
                 EConnectionType.GOG,
             );
         const ids = await this.gogSyncService.getLibraryItems(
+            userId,
             connection.sourceUserId,
         );
         recordPlayerSyncStats({ gamesSeen: ids.length });
@@ -741,6 +747,7 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
             seconds.set(
                 id,
                 await this.gogSyncService.getPlaytime(
+                    userId,
                     connection.sourceUserId,
                     id,
                 ),
@@ -797,6 +804,7 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
             );
 
         const entries = await this.nintendoSyncService.getPlayHistory(
+            userId,
             connection.sourceUserId,
         );
         const titleIds = [...new Set(entries.map((entry) => entry.titleId))];

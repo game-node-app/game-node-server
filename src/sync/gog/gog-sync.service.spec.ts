@@ -59,7 +59,7 @@ beforeEach(() => {
 
 it("parses the captured complete library and retains all eight unplayed GOG games", async () => {
     get.mockResolvedValueOnce({ data: library.body });
-    expect(await service.getLibraryItems("123")).toHaveLength(8);
+    expect(await service.getLibraryItems("profile-1", "123")).toHaveLength(8);
 });
 it("finishes all pages, deduplicates IDs, filters unowned/foreign stores and shares the attempt snapshot", async () => {
     get.mockResolvedValueOnce({
@@ -77,8 +77,8 @@ it("finishes all pages, deduplicates IDs, filters unowned/foreign stores and sha
     await runPlayerSyncAttempt(async () => {
         expect(
             await Promise.all([
-                service.getLibraryItems("123"),
-                service.getLibraryItems("123"),
+                service.getLibraryItems("profile-1", "123"),
+                service.getLibraryItems("profile-1", "123"),
             ]),
         ).toEqual([
             ["1", "4"],
@@ -90,7 +90,7 @@ it("finishes all pages, deduplicates IDs, filters unowned/foreign stores and sha
 });
 it("accepts only a confirmed empty library", async () => {
     get.mockResolvedValueOnce({ data: page([]) });
-    expect(await service.getLibraryItems("123")).toEqual([]);
+    expect(await service.getLibraryItems("profile-1", "123")).toEqual([]);
 });
 it.each([
     {},
@@ -102,7 +102,9 @@ it.each([
     { ...page([]), next_page_token: 7 },
 ])("rejects incomplete or malformed releases %#", async (data) => {
     get.mockResolvedValueOnce({ data });
-    await expect(service.getLibraryItems("123")).rejects.toMatchObject({
+    await expect(
+        service.getLibraryItems("profile-1", "123"),
+    ).rejects.toMatchObject({
         outcome: "incomplete",
     });
 });
@@ -110,7 +112,9 @@ it("rejects a multi-token continuation cycle", async () => {
     get.mockResolvedValueOnce({ data: page([release("1")], 10, "a") })
         .mockResolvedValueOnce({ data: page([release("2")], 10, "b") })
         .mockResolvedValueOnce({ data: page([release("3")], 10, "a") });
-    await expect(service.getLibraryItems("123")).rejects.toMatchObject({
+    await expect(
+        service.getLibraryItems("profile-1", "123"),
+    ).rejects.toMatchObject({
         outcome: "incomplete",
     });
 });
@@ -119,9 +123,13 @@ it("discards a failed later page and retries the snapshot from its beginning", a
         get.mockResolvedValueOnce({
             data: page([release("1")], 2, "a"),
         }).mockRejectedValueOnce({ response: { status: 503 } });
-        await expect(service.getLibraryItems("123")).rejects.toBeDefined();
+        await expect(
+            service.getLibraryItems("profile-1", "123"),
+        ).rejects.toBeDefined();
         get.mockResolvedValueOnce({ data: page([release("2")]) });
-        expect(await service.getLibraryItems("123")).toEqual(["2"]);
+        expect(await service.getLibraryItems("profile-1", "123")).toEqual([
+            "2",
+        ]);
     });
 });
 it("accounts for throttling independently for each GOG account", async () => {
@@ -135,11 +143,13 @@ it("accounts for throttling independently for each GOG account", async () => {
     get.mockRejectedValueOnce({
         response: { status: 429, headers: { "retry-after": "4" } },
     }).mockResolvedValueOnce({ data: page([]) });
-    await expect(service.getLibraryItems("123")).rejects.toMatchObject({
+    await expect(
+        service.getLibraryItems("profile-1", "123"),
+    ).rejects.toMatchObject({
         outcome: "throttled",
         retryAfterMs: 4000,
     });
-    expect(await service.getLibraryItems("456")).toEqual([]);
+    expect(await service.getLibraryItems("profile-1", "456")).toEqual([]);
     expect(keys).toEqual(["gog:user:123", "gog:user:456"]);
 });
 it("rejects a response after the attempt deadline", async () => {
@@ -151,7 +161,9 @@ it("rejects a response after the attempt deadline", async () => {
     });
     try {
         await expect(
-            runPlayerSyncAttempt(() => service.getLibraryItems("123")),
+            runPlayerSyncAttempt(() =>
+                service.getLibraryItems("profile-1", "123"),
+            ),
         ).rejects.toMatchObject({ outcome: "failed" });
     } finally {
         clock.mockRestore();
@@ -159,7 +171,7 @@ it("rejects a response after the attempt deadline", async () => {
 });
 it("passes a cancellable signal and finite timeout to data requests", async () => {
     get.mockResolvedValueOnce({ data: page([]) });
-    await service.getLibraryItems("123");
+    await service.getLibraryItems("profile-1", "123");
     expect(get.mock.calls[0][1]).toMatchObject({
         signal: expect.any(AbortSignal),
         timeout: 30000,
@@ -170,8 +182,8 @@ it("distinguishes verified zero from absent time and converts minutes once", asy
     get.mockResolvedValueOnce({
         data: zeroSessions.body,
     }).mockResolvedValueOnce({ data: { time_sum: 12 } });
-    expect(await service.getPlaytime("123", "1")).toBe(0);
-    expect(await service.getPlaytime("123", "2")).toBe(720);
+    expect(await service.getPlaytime("profile-1", "123", "1")).toBe(0);
+    expect(await service.getPlaytime("profile-1", "123", "2")).toBe(720);
 });
 it.each([
     {},
@@ -182,7 +194,9 @@ it.each([
     { time_sum: 1e20 },
 ])("rejects invalid cumulative time %#", async (data) => {
     get.mockResolvedValueOnce({ data });
-    await expect(service.getPlaytime("123", "1")).rejects.toMatchObject({
+    await expect(
+        service.getPlaytime("profile-1", "123", "1"),
+    ).rejects.toMatchObject({
         outcome: "incomplete",
     });
 });
@@ -195,9 +209,9 @@ it("shares catalogue/progress snapshots within one account/product/locale, isola
     }).mockResolvedValueOnce({ data: achievements([achievement("a")]) });
     await runPlayerSyncAttempt(async () => {
         const [one, again, two] = await Promise.all([
-            service.getAchievements("123", "1"),
-            service.getAchievements("123", "1"),
-            service.getAchievements("456", "1"),
+            service.getAchievements("profile-1", "123", "1"),
+            service.getAchievements("profile-1", "123", "1"),
+            service.getAchievements("profile-1", "456", "1"),
         ]);
         expect(one).toBe(again);
         expect(one[0].date_unlocked).not.toBeNull();
@@ -214,7 +228,9 @@ it("keeps hidden definitions in a complete snapshot", async () => {
             { ...achievement("a"), visible: false, name: "", description: "" },
         ]),
     });
-    expect(await service.getAchievements("123", "1")).toHaveLength(1);
+    expect(await service.getAchievements("profile-1", "123", "1")).toHaveLength(
+        1,
+    );
 });
 it.each([
     {},
@@ -226,20 +242,22 @@ it.each([
     { ...achievements([achievement("a")]), limit: 0 },
 ])("rejects ambiguous or truncated achievements %#", async (data) => {
     get.mockResolvedValueOnce({ data });
-    await expect(service.getAchievements("123", "1")).rejects.toMatchObject({
+    await expect(
+        service.getAchievements("profile-1", "123", "1"),
+    ).rejects.toMatchObject({
         outcome: "incomplete",
     });
 });
 it("accepts the captured complete empty achievements set", async () => {
     get.mockResolvedValueOnce({ data: emptyAchievements.body });
-    expect(await service.getAchievements("123", "1")).toEqual([]);
+    expect(await service.getAchievements("profile-1", "123", "1")).toEqual([]);
 });
 it.each([403, 404, 500])(
     "does not mistake HTTP %s for an unsupported/empty game",
     async (status) => {
         get.mockRejectedValueOnce({ response: { status } });
         await expect(
-            service.getAchievements("123", "1"),
+            service.getAchievements("profile-1", "123", "1"),
         ).rejects.not.toMatchObject({ outcome: "unsupported" });
     },
 );
@@ -309,7 +327,7 @@ it("fails cancellation before exposing a library snapshot", async () => {
             }),
     );
     try {
-        const pending = service.getLibraryItems("123");
+        const pending = service.getLibraryItems("profile-1", "123");
         const rejected = expect(pending).rejects.toMatchObject({
             outcome: "failed",
         });

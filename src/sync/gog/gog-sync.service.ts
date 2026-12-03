@@ -49,6 +49,7 @@ export class GogSyncService {
     constructor(private readonly authService: GogSyncAuthService) {}
 
     private async get(
+        profileUserId: string,
         accountId: string,
         url: string,
         params?: object,
@@ -56,7 +57,10 @@ export class GogSyncService {
     ) {
         if (!productId.safeParse(accountId).success)
             throw new ProviderSyncError("incomplete", "Invalid GOG account ID");
-        const accessToken = await this.authService.getAccessToken(accountId);
+        const accessToken = await this.authService.getAccessToken(
+            profileUserId,
+            accountId,
+        );
         return cancellableProviderCall(
             `gog:user:${accountId}`,
             async (signal) => {
@@ -88,7 +92,10 @@ export class GogSyncService {
     }
 
     @PlayerLibrarySnapshot()
-    public async getLibraryItems(accountId: string): Promise<string[]> {
+    public async getLibraryItems(
+        profileUserId: string,
+        accountId: string,
+    ): Promise<string[]> {
         const ids = new Set<string>();
         const cursors = new Set<string>();
         let cursor: string | undefined;
@@ -97,6 +104,7 @@ export class GogSyncService {
         do {
             const result = pageSchema.safeParse(
                 await this.get(
+                    profileUserId,
                     accountId,
                     `https://galaxy-library.gog.com/users/${encodeURIComponent(accountId)}/releases`,
                     cursor ? { page_token: cursor } : undefined,
@@ -148,11 +156,16 @@ export class GogSyncService {
         return [...ids];
     }
 
-    public async getPlaytime(accountId: string, id: string): Promise<number> {
+    public async getPlaytime(
+        profileUserId: string,
+        accountId: string,
+        id: string,
+    ): Promise<number> {
         if (!productId.safeParse(id).success)
             throw new ProviderSyncError("incomplete", "Invalid GOG product ID");
         const result = sessionsSchema.safeParse(
             await this.get(
+                profileUserId,
                 accountId,
                 `https://gameplay.gog.com/games/${id}/users/${encodeURIComponent(accountId)}/sessions`,
             ),
@@ -168,6 +181,7 @@ export class GogSyncService {
 
     @PlayerLibrarySnapshot()
     public async getAchievements(
+        profileUserId: string,
         accountId: string,
         id: string,
         locale = "en-US",
@@ -176,6 +190,7 @@ export class GogSyncService {
             throw new ProviderSyncError("incomplete", "Invalid GOG product ID");
         const result = achievementsSchema.safeParse(
             await this.get(
+                profileUserId,
                 accountId,
                 `https://gameplay.gog.com/clients/${id}/users/${encodeURIComponent(accountId)}/achievements`,
                 undefined,
@@ -203,8 +218,10 @@ export class GogSyncService {
     }
 
     public async getCatalogueAchievements(id: string) {
+        const connection = await this.authService.getCatalogueConnection();
         return this.getAchievements(
-            await this.authService.getCatalogueAccountId(),
+            connection.profileUserId,
+            connection.sourceUserId,
             id,
         );
     }
@@ -232,6 +249,7 @@ export class GogSyncService {
                         })
                         .safeParse(
                             await this.get(
+                                userId,
                                 accountId,
                                 `https://api.gog.com/products/${encodeURIComponent(id)}`,
                             ),

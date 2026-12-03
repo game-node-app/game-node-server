@@ -16,6 +16,7 @@ import {
 import { PLAYER_PROVIDER_BUDGET_QUEUE } from "../../player-provider-budget.service";
 import axios from "axios";
 import { UserConnection } from "../../../connection/entity/user-connection.entity";
+import { findProfileConnection } from "../../../connection/find-profile-connection";
 import { ConnectionCredentialService } from "../../../connection/connection-credential.service";
 import { markReauthRequired } from "../../../connection/mark-reauth-required";
 import {
@@ -37,16 +38,19 @@ export class XboxSyncAuthService {
         private readonly queue: Queue,
     ) {}
 
-    public async getUserAuthCredentials(playerXUID: string): Promise<{
+    public async getUserAuthCredentials(
+        profileUserId: string,
+        playerXUID: string,
+    ): Promise<{
         XSTSToken: string;
         userHash: string;
     }> {
-        const connection = await this.connectionRepository.findOne({
-            where: {
-                type: EConnectionType.XBOX,
-                sourceUserId: playerXUID,
-            },
-        });
+        const connection = await findProfileConnection(
+            this.connectionRepository,
+            EConnectionType.XBOX,
+            profileUserId,
+            playerXUID,
+        );
 
         if (!connection) {
             throw new ProviderSyncError(
@@ -347,7 +351,10 @@ export class XboxSyncAuthService {
             },
         });
         if (connection) {
-            return this.getUserAuthCredentials(connection.sourceUserId);
+            return this.getUserAuthCredentials(
+                connection.profileUserId,
+                connection.sourceUserId,
+            );
         }
         throw new ProviderSyncError(
             "unavailable",

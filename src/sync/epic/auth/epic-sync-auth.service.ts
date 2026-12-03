@@ -15,6 +15,7 @@ import {
 } from "../../connection-token-lock";
 import { PLAYER_PROVIDER_BUDGET_QUEUE } from "../../player-provider-budget.service";
 import { UserConnection } from "../../../connection/entity/user-connection.entity";
+import { findProfileConnection } from "../../../connection/find-profile-connection";
 import { ConnectionCredentialService } from "../../../connection/connection-credential.service";
 import { markReauthRequired } from "../../../connection/mark-reauth-required";
 import {
@@ -46,13 +47,16 @@ export class EpicSyncAuthService {
         );
     }
 
-    public async getAccessToken(accountId: string): Promise<string> {
-        const connection = await this.connectionRepository.findOne({
-            where: {
-                type: EConnectionType.EPIC_GAMES,
-                sourceUserId: accountId,
-            },
-        });
+    public async getAccessToken(
+        profileUserId: string,
+        accountId: string,
+    ): Promise<string> {
+        const connection = await findProfileConnection(
+            this.connectionRepository,
+            EConnectionType.EPIC_GAMES,
+            profileUserId,
+            accountId,
+        );
         if (!connection) {
             throw new ProviderSyncError(
                 "unsupported",

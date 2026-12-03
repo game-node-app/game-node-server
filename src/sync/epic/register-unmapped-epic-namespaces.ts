@@ -33,6 +33,7 @@ export async function registerUnmappedEpicNamespaces(
             name: named.has(sourceUid)
                 ? undefined
                 : await epicSyncService.getCatalogTitle(
+                      userId,
                       accountId,
                       sourceUid,
                       (itemsByNamespace.get(sourceUid) ?? []).map(
