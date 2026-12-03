@@ -71,17 +71,6 @@ export class ImporterBatchEffectsService {
             lock: { mode: "pessimistic_write" },
         });
         if (!effect) return;
-        await this.effects.manager.getRepository(UserLevel).findOne({
-            where: { userId: effect.libraryUserId },
-            lock: { mode: "pessimistic_write" },
-        });
-        await this.levels.increaseExp(
-            effect.libraryUserId,
-            effect.entryIds.length *
-                LevelActivitiesToIncreaseAmountMap[
-                    LevelIncreaseActivities.COLLECTION_ENTRY_CREATED
-                ],
-        );
         for (const entryId of effect.entryIds)
             for (const collectionId of effect.collectionIds) {
                 await this.activities.register(
@@ -101,6 +90,18 @@ export class ImporterBatchEffectsService {
                 metric,
             });
         }
+        // Lock user_level last: enqueueing hundreds of jobs while holding it stalled the user's other exp writes for seconds.
+        await this.effects.manager.getRepository(UserLevel).findOne({
+            where: { userId: effect.libraryUserId },
+            lock: { mode: "pessimistic_write" },
+        });
+        await this.levels.increaseExp(
+            effect.libraryUserId,
+            effect.entryIds.length *
+                LevelActivitiesToIncreaseAmountMap[
+                    LevelIncreaseActivities.COLLECTION_ENTRY_CREATED
+                ],
+        );
         await this.effects.delete({ id });
     }
 }

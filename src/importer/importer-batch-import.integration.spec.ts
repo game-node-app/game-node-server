@@ -227,6 +227,10 @@ describe("batch import transactions", () => {
         ]);
         expect(f.levels.increaseExp).toHaveBeenCalledTimes(1);
         expect(f.activities.register).toHaveBeenCalledTimes(1);
+        // user_level is locked only after every job is enqueued
+        expect(f.levels.increaseExp.mock.invocationCallOrder[0]).toBeGreaterThan(
+            f.achievements.addTrackingJob.mock.invocationCallOrder[1],
+        );
         expect(f.achievements.addTrackingJob.mock.calls).toEqual([
             [{ userId: f.userId, metric: "library_games" }],
             [{ userId: f.userId, metric: "games_finished" }],
