@@ -72,6 +72,7 @@ export class ProfileService {
             );
             return { fileName, fileExt };
         } catch (e) {
+            if (e instanceof HttpException) throw e;
             this.logger.error(e);
             throw new HttpException("Error saving profile image.", 500);
         }
