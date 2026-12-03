@@ -63,8 +63,11 @@ export class XboxSyncService {
      */
     @PlayerLibrarySnapshot()
     @Cacheable(`${XboxSyncService.name}:complete-v1#getAllGames`, hours(1))
-    public async getAllGames(playerXUID: string) {
-        const auth = await this.authService.getUserAuthCredentials(playerXUID);
+    public async getAllGames(profileUserId: string, playerXUID: string) {
+        const auth = await this.authService.getUserAuthCredentials(
+            profileUserId,
+            playerXUID,
+        );
 
         const response: {
             xuid: string;
@@ -122,7 +125,11 @@ export class XboxSyncService {
         `${XboxSyncService.name}:complete-v1#getBatchMinutesPlayed`,
         hours(1),
     )
-    public async getBatchMinutesPlayed(playerXUID: string, titleIds: string[]) {
+    public async getBatchMinutesPlayed(
+        profileUserId: string,
+        playerXUID: string,
+        titleIds: string[],
+    ) {
         const items: XboxMinutesPlayedStatsItem[] = [];
 
         if (titleIds == undefined || titleIds.length === 0) {
@@ -130,7 +137,10 @@ export class XboxSyncService {
             return items;
         }
 
-        const auth = await this.authService.getUserAuthCredentials(playerXUID);
+        const auth = await this.authService.getUserAuthCredentials(
+            profileUserId,
+            playerXUID,
+        );
 
         const MAX_REQUEST_SIZE = 1000;
 
@@ -187,8 +197,15 @@ export class XboxSyncService {
     }
 
     @Cacheable(`${XboxSyncService.name}:complete-v1`, minutes(15))
-    public async getObtainedAchievements(playerXUID: string, titleId: string) {
-        const auth = await this.authService.getUserAuthCredentials(playerXUID);
+    public async getObtainedAchievements(
+        profileUserId: string,
+        playerXUID: string,
+        titleId: string,
+    ) {
+        const auth = await this.authService.getUserAuthCredentials(
+            profileUserId,
+            playerXUID,
+        );
         return this.fetchAchievements(auth, playerXUID, titleId);
     }
 

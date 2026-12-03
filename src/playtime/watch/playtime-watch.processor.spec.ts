@@ -583,9 +583,12 @@ test("Xbox achievement selection follows title progress when playtime stats are 
         "achievement",
         "statistics",
     ]);
-    expect(getBatchMinutesPlayed).toHaveBeenNthCalledWith(1, "account", [
-        "title",
-    ]);
+    expect(getBatchMinutesPlayed).toHaveBeenNthCalledWith(
+        1,
+        "user",
+        "account",
+        ["title"],
+    );
     expect(enqueue).toHaveBeenNthCalledWith(
         1,
         "user",

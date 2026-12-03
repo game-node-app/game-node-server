@@ -4,6 +4,7 @@ import { Repository } from "typeorm";
 import { uncancellableProviderCall } from "../../player-sync-attempt";
 import { providerFailure, ProviderSyncError } from "../../provider-sync.error";
 import { UserConnection } from "../../../connection/entity/user-connection.entity";
+import { findProfileConnection } from "../../../connection/find-profile-connection";
 import { ConnectionCredentialService } from "../../../connection/connection-credential.service";
 import { markReauthRequired } from "../../../connection/mark-reauth-required";
 import {
@@ -24,10 +25,16 @@ export class NintendoSyncAuthService {
     ) {}
 
     // No lock: the session token never rotates, so concurrent refreshes both get valid tokens and the last save wins harmlessly.
-    public async getAccessToken(accountId: string): Promise<string> {
-        const connection = await this.connectionRepository.findOne({
-            where: { type: EConnectionType.NINTENDO, sourceUserId: accountId },
-        });
+    public async getAccessToken(
+        profileUserId: string,
+        accountId: string,
+    ): Promise<string> {
+        const connection = await findProfileConnection(
+            this.connectionRepository,
+            EConnectionType.NINTENDO,
+            profileUserId,
+            accountId,
+        );
         if (!connection) {
             throw new ProviderSyncError(
                 "unsupported",

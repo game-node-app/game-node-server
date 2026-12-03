@@ -77,7 +77,7 @@ describe("XboxSyncAuthService.getUserAuthCredentials", () => {
         );
 
         await expect(
-            service.getUserAuthCredentials("xuid-123"),
+            service.getUserAuthCredentials("profile-1", "xuid-123"),
         ).rejects.toThrow(expect.objectContaining({ outcome: "unsupported" }));
     });
 
@@ -134,7 +134,10 @@ describe("XboxSyncAuthService.getUserAuthCredentials", () => {
                 mockCredentialService,
                 queue,
             );
-            const pending = service.getUserAuthCredentials("xuid-123");
+            const pending = service.getUserAuthCredentials(
+                "profile-1",
+                "xuid-123",
+            );
             const rejected = expect(pending).rejects.toMatchObject({
                 outcome: "unavailable",
             });
@@ -174,7 +177,7 @@ describe("XboxSyncAuthService.getUserAuthCredentials", () => {
         );
 
         await expect(
-            service.getUserAuthCredentials("xuid-123"),
+            service.getUserAuthCredentials("profile-1", "xuid-123"),
         ).rejects.toThrow(
             expect.objectContaining({ outcome: "reauth_required" }),
         );
@@ -206,7 +209,10 @@ describe("XboxSyncAuthService.getUserAuthCredentials", () => {
             queue,
         );
 
-        const creds = await service.getUserAuthCredentials("xuid-123");
+        const creds = await service.getUserAuthCredentials(
+            "profile-1",
+            "xuid-123",
+        );
         expect(creds).toEqual({
             XSTSToken: "cached-xsts-token",
             userHash: "cached-user-hash",
@@ -266,7 +272,10 @@ describe("XboxSyncAuthService.getUserAuthCredentials", () => {
             queue,
         );
 
-        const creds = await service.getUserAuthCredentials("xuid-123");
+        const creds = await service.getUserAuthCredentials(
+            "profile-1",
+            "xuid-123",
+        );
         expect(creds).toEqual({
             XSTSToken: "new-xsts-token",
             userHash: "new-uhs-hash",
@@ -340,7 +349,7 @@ describe("XboxSyncAuthService.getUserAuthCredentials", () => {
             );
 
             await expect(
-                service.getUserAuthCredentials("xuid-123"),
+                service.getUserAuthCredentials("profile-1", "xuid-123"),
             ).rejects.toThrow(
                 expect.objectContaining({ outcome: "reauth_required" }),
             );
@@ -426,8 +435,8 @@ describe("XboxSyncAuthService.getUserAuthCredentials", () => {
             queue,
         );
         const [res1, res2] = await Promise.all([
-            service.getUserAuthCredentials("xuid-123"),
-            otherService.getUserAuthCredentials("xuid-123"),
+            service.getUserAuthCredentials("profile-1", "xuid-123"),
+            otherService.getUserAuthCredentials("profile-1", "xuid-123"),
         ]);
 
         expect(res1).toEqual({
