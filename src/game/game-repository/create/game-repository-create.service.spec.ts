@@ -3,6 +3,7 @@ import { AsyncLeafLimiter } from "../../../sync/igdb/catalog/async-leaf-limiter"
 import { ConfigService } from "@nestjs/config";
 import { GameRepositoryCreateService } from "./game-repository-create.service";
 import { IGDBPartialGame } from "../game-repository.types";
+import { Game } from "../entities/game.entity";
 import {
     GameImportContext,
     InvalidGameEntryError,
@@ -200,6 +201,53 @@ describe("external game reconciliation ignores GameNode-owned rows", () => {
     });
 });
 
+describe("referenced game stubs", () => {
+    it("checks references in one unlocked query and stubs only missing ids", async () => {
+        const execute = jest
+            .fn()
+            .mockResolvedValue({ raw: { affectedRows: 1 } });
+        const values = jest
+            .fn()
+            .mockReturnValue({ orIgnore: () => ({ execute }) });
+        const repository = {
+            target: Game,
+            find: jest.fn().mockResolvedValue([{ id: 10 }]),
+            findOne: jest.fn(),
+            create: (value: unknown) => value,
+            createQueryBuilder: () => ({
+                insert: () => ({ values }),
+                relation: () => ({ of: () => ({ addAndRemove: jest.fn() }) }),
+            }),
+        };
+        const ensureStatistics = jest.fn();
+        const context = {
+            manager: {
+                getRepository: () => repository,
+                connection: { getMetadata: () => ({ target: Game }) },
+            },
+            ensureStatistics,
+            limiter: new AsyncLeafLimiter(2),
+            forceReconciliation: false,
+        } as unknown as GameImportContext;
+        const service = new GameRepositoryCreateService({
+            get: (_key: string, fallback: unknown) => fallback,
+        } as ConfigService);
+        const ref = (id: number) => ({ id, name: `G${id}`, slug: `g${id}` });
+        await service.handleManyToMany(
+            { id: 1, similarGames: [ref(10), ref(11), ref(11)] } as any,
+            { id: 1, similarGames: [] } as any,
+            "similarGames",
+            context,
+        );
+        expect(repository.find).toHaveBeenCalledTimes(1);
+        expect(repository.find.mock.calls[0][0]).not.toHaveProperty("lock");
+        expect(repository.findOne).not.toHaveBeenCalled();
+        expect(values).toHaveBeenCalledTimes(1);
+        expect(values.mock.calls[0][0]).toMatchObject({ id: 11 });
+        expect(ensureStatistics).not.toHaveBeenCalled();
+    });
+});
+
 describe("IGDB source recency", () => {
     it.each([
         [-1, true],
@@ -242,7 +290,8 @@ describe("IGDB source recency", () => {
         );
         expect(repository.upsert).toHaveBeenCalledTimes(stale ? 0 : 1);
         expect(repository.findOneOrFail).toHaveBeenCalledTimes(stale ? 0 : 1);
-        expect(ensureStatistics).toHaveBeenCalledTimes(stale ? 0 : 1);
+        // The stored game already has a statistics target.
+        expect(ensureStatistics).not.toHaveBeenCalled();
         if (!stale)
             expect(repository.upsert.mock.calls[0][0].igdbUpdatedAt).toEqual(
                 offset === null
