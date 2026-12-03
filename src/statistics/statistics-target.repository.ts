@@ -135,10 +135,19 @@ export async function findLikeSummaries(
         return /^\d+$/.test(id) && Number.isSafeInteger(numeric) ? numeric : id;
     });
     const metricTotalTable = getTableName(manager, "metric_total");
-    const totals = await manager.query(
-        `SELECT targetId, metricValue FROM ${metricTotalTable} WHERE metricCode = 'likes_current' AND targetId IN (?)`,
-        [queryIds],
-    );
+    const stateTable = getTableName(manager, "engagement_state");
+    const [totals, states] = await Promise.all([
+        manager.query(
+            `SELECT targetId, metricValue FROM ${metricTotalTable} WHERE metricCode = 'likes_current' AND targetId IN (?)`,
+            [queryIds],
+        ),
+        userId
+            ? manager.query(
+                  `SELECT targetId FROM ${stateTable} WHERE profileUserId = ? AND likedAt IS NOT NULL AND targetId IN (?)`,
+                  [userId, queryIds],
+              )
+            : Promise.resolve([]),
+    ]);
     for (const row of totals) {
         const summary = summaries.get(String(row.targetId));
         if (!summary) continue;
@@ -149,16 +158,9 @@ export async function findLikeSummaries(
         summary.likesCount = likesCount;
     }
 
-    if (userId) {
-        const stateTable = getTableName(manager, "engagement_state");
-        const states = await manager.query(
-            `SELECT targetId FROM ${stateTable} WHERE profileUserId = ? AND likedAt IS NOT NULL AND targetId IN (?)`,
-            [userId, queryIds],
-        );
-        for (const row of states) {
-            const summary = summaries.get(String(row.targetId));
-            if (summary) summary.isLiked = true;
-        }
+    for (const row of states) {
+        const summary = summaries.get(String(row.targetId));
+        if (summary) summary.isLiked = true;
     }
 
     return summaries;

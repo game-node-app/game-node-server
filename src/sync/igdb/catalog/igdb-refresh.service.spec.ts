@@ -343,3 +343,61 @@ describe("total rating sweep comparison", () => {
         },
     );
 });
+
+it("skips unchanged overlap rows in expanded delta games while applying changed, newer, or forced rows", async () => {
+    const t = 1_700_000_000;
+    const f = fixture([
+        {
+            id: 1,
+            checksum: "same",
+            igdbUpdatedAt: new Date(t * 1000),
+            statisticsTargetId: 10,
+        },
+        {
+            id: 2,
+            checksum: "old",
+            igdbUpdatedAt: new Date(t * 1000),
+            statisticsTargetId: 11,
+        },
+        {
+            id: 3,
+            checksum: "same",
+            igdbUpdatedAt: new Date((t - 60) * 1000),
+            statisticsTargetId: 12,
+        },
+        {
+            id: 4,
+            checksum: "same",
+            igdbUpdatedAt: new Date(t * 1000),
+            statisticsTargetId: null,
+        },
+    ]);
+    await f.service.apply(
+        entry("games"),
+        [
+            { id: 1, name: "Unchanged overlap", checksum: "same", updated_at: t },
+            { id: 2, name: "Checksum changed", checksum: "new", updated_at: t },
+            { id: 3, name: "Newer timestamp", checksum: "same", updated_at: t },
+            { id: 4, name: "Missing stats target", checksum: "same", updated_at: t },
+            { id: 5, name: "Brand new", checksum: "new", updated_at: t },
+        ],
+        f.guard,
+        f.limiter,
+        false,
+        true,
+    );
+    expect(f.importer.persist.mock.calls.map((call) => call[0].id)).toEqual([
+        2, 3, 4, 5,
+    ]);
+
+    f.importer.persist.mockClear();
+    await f.service.apply(
+        entry("games"),
+        [{ id: 1, name: "Forced overlap", checksum: "same", updated_at: t }],
+        f.guard,
+        f.limiter,
+        true,
+        true,
+    );
+    expect(f.importer.persist).toHaveBeenCalledTimes(1);
+});

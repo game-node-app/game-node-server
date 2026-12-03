@@ -1,10 +1,10 @@
 import { Module } from "@nestjs/common";
 import { TimeToBeatController } from "./time-to-beat.controller";
 import { TimeToBeatService } from "./time-to-beat.service";
-import { IgdbSyncModule } from "../../sync/igdb/igdb-sync.module";
+import { GuildTimeToBeatModule } from "../../guild/guild-time-to-beat.module";
 
 @Module({
-    imports: [IgdbSyncModule],
+    imports: [GuildTimeToBeatModule],
     controllers: [TimeToBeatController],
     providers: [TimeToBeatService],
 })

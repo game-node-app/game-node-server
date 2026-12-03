@@ -8,6 +8,7 @@ import { GuildContractEvaluatorService } from "./guild-contract-evaluator.servic
 import { GuildContractRemindersService } from "./guild-contract-reminders.service";
 import { DAY_MS } from "./guild.constants";
 import {
+    GUILD_TTB_NEGATIVE_TTL_DAYS,
     GUILD_TTB_TTL_DAYS,
     GuildTimeToBeatService,
 } from "./guild-time-to-beat.service";
@@ -104,6 +105,9 @@ export class GuildScheduler {
         const staleBefore = new Date(
             now.getTime() - GUILD_TTB_TTL_DAYS * DAY_MS,
         );
+        const negativeStaleBefore = new Date(
+            now.getTime() - GUILD_TTB_NEGATIVE_TTL_DAYS * DAY_MS,
+        );
         const activeSince = new Date(
             now.getTime() - ACTIVE_MEMBER_DAYS * DAY_MS,
         );
@@ -114,13 +118,23 @@ export class GuildScheduler {
              LEFT JOIN game_time_to_beat ttb ON ttb.gameId = ce.gameId
              WHERE ce.status IN (?, ?)
                AND gp.lastVisitedAt IS NOT NULL AND gp.lastVisitedAt >= ?
-               AND (ttb.fetchedAt IS NULL OR ttb.fetchedAt < ?)
+               AND (
+                   ttb.fetchedAt IS NULL
+                   OR ttb.fetchedAt < CASE
+                       WHEN ttb.hastilySeconds IS NULL
+                           AND ttb.normallySeconds IS NULL
+                           AND ttb.completelySeconds IS NULL
+                       THEN ?
+                       ELSE ?
+                   END
+               )
              ORDER BY ce.gameId ASC
              LIMIT ?`,
             [
                 CollectionEntryStatus.PLANNED,
                 CollectionEntryStatus.PLAYING,
                 activeSince,
+                negativeStaleBefore,
                 staleBefore,
                 PREFETCH_BATCH,
             ],
