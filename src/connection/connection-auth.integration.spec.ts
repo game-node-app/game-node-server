@@ -5,6 +5,7 @@ import {
     releaseTokenLock,
 } from "../sync/connection-token-lock";
 import "reflect-metadata";
+import axios from "axios";
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { DataSource } from "typeorm";
@@ -123,6 +124,51 @@ describe("connection auth on disposable MySQL and Redis", () => {
         ).toBe("access");
         await source.getRepository(UserConnection).delete(connection.id);
         expect(await credentials.getCredentials(connection.id)).toBeNull();
+    });
+
+    it("deletes an Amazon Games connection and its credentials without contacting Amazon", async () => {
+        const connection = await source.getRepository(UserConnection).save({
+            profileUserId: randomUUID(),
+            type: EConnectionType.AMAZON_GAMES,
+            sourceUserId: randomUUID(),
+            sourceUsername: "fixture",
+        });
+        await credentials.saveCredentials(connection.id, {
+            accessToken: "access",
+            refreshToken: "refresh",
+            providerMetadata: {
+                deviceSerial: "0123456789ABCDEF0123456789ABCDEF",
+            },
+        });
+        const post = jest
+            .spyOn(axios, "post")
+            .mockRejectedValue(new Error("Amazon must not be contacted"));
+        const get = jest
+            .spyOn(axios, "get")
+            .mockRejectedValue(new Error("Amazon must not be contacted"));
+        try {
+            const service = new ConnectionsService(
+                source.getRepository(UserConnection),
+                {} as any,
+                {} as any,
+                state,
+                new ConnectionProviderRegistry(),
+                {} as any,
+                credentials,
+            );
+            await service.delete(connection.profileUserId, connection.id);
+        } finally {
+            post.mockRestore();
+            get.mockRestore();
+        }
+        expect(
+            await source
+                .getRepository(UserConnection)
+                .findOneBy({ id: connection.id }),
+        ).toBeNull();
+        expect(await credentials.getCredentials(connection.id)).toBeNull();
+        expect(post).not.toHaveBeenCalled();
+        expect(get).not.toHaveBeenCalled();
     });
 
     it("changes and clears an existing collection without resetting sync or credentials", async () => {

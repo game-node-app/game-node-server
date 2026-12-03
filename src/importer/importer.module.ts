@@ -1,4 +1,5 @@
 import { GogSyncModule } from "../sync/gog/gog-sync.module";
+import { AmazonSyncModule } from "../sync/amazon/amazon-sync.module";
 import { forwardRef, Module } from "@nestjs/common";
 import { ImporterService } from "./importer.service";
 import { ImporterController } from "./importer.controller";
@@ -38,6 +39,7 @@ import { LevelModule } from "../level/level.module";
         PsnSyncModule,
         XboxSyncModule,
         forwardRef(() => GogSyncModule),
+        forwardRef(() => AmazonSyncModule),
         EpicSyncModule,
         NintendoSyncModule,
         ExternalGameModule,

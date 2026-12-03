@@ -43,6 +43,30 @@ test("initial refresh awaits queue acknowledgement and never reports Redis rejec
     expect(queue.add).toHaveBeenCalledTimes(2);
 });
 
+test("queues the connection type as the payload source", async () => {
+    const { state, queue, service } = fixture();
+    await service.request("user", EConnectionType.NINTENDO);
+    expect(queue.add.mock.calls[0][1]).toMatchObject({
+        userId: "user",
+        source: EConnectionType.NINTENDO,
+    });
+    state.due.mockResolvedValueOnce([
+        {
+            connectionId: 1,
+            sourceUserId: "account",
+            nextEligibleAt: new Date(0),
+        },
+    ]);
+    state.due.mockResolvedValueOnce([]);
+    state.claim.mockResolvedValue(
+        playerOwner("user", EConnectionType.NINTENDO),
+    );
+    await service.registerDueJobs();
+    expect(queue.add.mock.calls[1][1]).toMatchObject({
+        source: EConnectionType.NINTENDO,
+    });
+});
+
 test("bootstrap is metadata-only and runs once at module initialization", async () => {
     const { state, queue, service } = fixture();
     await service.onModuleInit();

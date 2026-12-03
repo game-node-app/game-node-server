@@ -13,12 +13,15 @@ import { PlaytimeWatchService } from "../../playtime/watch/playtime-watch.servic
 import { Worker } from "bullmq";
 import { PlayerDataQueueService } from "./player-data-queue.service";
 import { PlayerDataProcessor } from "./player-data.processor";
-import { PLAYER_DATA_QUEUE } from "./player-data.constants";
+import { PLAYER_DATA_JOB, PLAYER_DATA_QUEUE } from "./player-data.constants";
 import {
     playerSyncWrite,
     currentPlayerSyncOwner,
 } from "../player-sync-attempt";
-import { EConnectionType } from "../../connection/connections.constants";
+import {
+    EConnectionType,
+    PLAYTIME_IMPORT_VIABLE_CONNECTIONS,
+} from "../../connection/connections.constants";
 import {
     initializeTransactionalContext,
     StorageDriver,
@@ -33,12 +36,16 @@ import {
 } from "./player-sync-state.service";
 import { PlayerGameSync } from "./entity/player-game-sync.entity";
 import { GameAchievementSyncQueueService } from "../../game/game-achievement/sync/game-achievement-sync-queue.service";
-import { PLAYER_RECONCILE_INTERVAL_MS } from "./player-sync-policy";
+import {
+    PLAYER_RECONCILE_INTERVAL_MS,
+    PLAYER_REFRESH_INTERVAL_MS,
+} from "./player-sync-policy";
 import "reflect-metadata";
 import { randomUUID } from "node:crypto";
 import { DataSource } from "typeorm";
 import { resolve } from "node:path";
 import { PlayerConnectionSync } from "./entity/player-connection-sync.entity";
+import { UserPlaytimeSource } from "../../playtime/playtime.constants";
 
 describe("player synchronization state on disposable MySQL", () => {
     const database = `player_import_test_${randomUUID().replaceAll("-", "")}`;
@@ -56,6 +63,20 @@ describe("player synchronization state on disposable MySQL", () => {
             lastSucceededAt: null,
             nextEligibleAt: now.toISOString(),
         },
+    };
+    const discoveryOnlyRegistry = (type: EConnectionType) => {
+        const registry = new ConnectionProviderRegistry();
+        registry.register({
+            type,
+            name: type.valueOf(),
+            iconName: type.valueOf(),
+            authMode: EConnectionAuthMode.REDIRECT,
+            isImporterViable: true,
+            isImporterWatchViable: true,
+            isPlaytimeImportViable: false,
+            isAchievementImportViable: false,
+        });
+        return registry;
     };
     beforeAll(async () => {
         const options = {
@@ -1113,6 +1134,240 @@ describe("player synchronization state on disposable MySQL", () => {
             });
         } finally {
             await worker.close();
+            await queue.obliterate();
+            await queue.close();
+        }
+    });
+
+    it("keeps its declared stages and success timestamps for every current provider", async () => {
+        const service = new PlayerSyncStateService(source);
+        jest.spyOn(service as any, "now").mockImplementation(
+            async () => new Date(now),
+        );
+        const repo = source.getRepository(PlayerConnectionSync);
+        for (const [index, type] of Object.values(EConnectionType).entries()) {
+            const hasPlaytime =
+                PLAYTIME_IMPORT_VIABLE_CONNECTIONS.includes(type);
+            const connectionId = 7250 + index;
+            await source.query(
+                "INSERT INTO user_connection (id, sourceUserId, type) VALUES (?, 'account', ?)",
+                [connectionId, type],
+            );
+            await service.initialize(connectionId, "account", now);
+            expect(
+                Object.keys(
+                    (await repo.findOneByOrFail({ connectionId })).stages,
+                ).sort(),
+            ).toEqual(hasPlaytime ? ["discovery", "playtime"] : ["discovery"]);
+            const owner = (await service.claim(connectionId, "account"))!;
+            await service.start(owner);
+            if (hasPlaytime) {
+                await service.completeStage(owner, "playtime", "empty");
+            }
+            await service.completeStage(owner, "discovery", "empty");
+            await service.finish(owner);
+            const done = await repo.findOneByOrFail({ connectionId });
+            expect(done.lastSucceededAt).toEqual(now);
+            if (hasPlaytime) {
+                expect(done.stages.playtime?.lastSucceededAt).toBe(
+                    now.toISOString(),
+                );
+            }
+            expect(done.stages.discovery?.lastSucceededAt).toBe(
+                now.toISOString(),
+            );
+        }
+    });
+
+    it("declares only provider stages and ignores a stray persisted stage", async () => {
+        const service = new PlayerSyncStateService(
+            source,
+            discoveryOnlyRegistry(EConnectionType.STEAM),
+        );
+        const frozen = new Date("2026-11-04T00:00:00Z");
+        jest.spyOn(service as any, "now").mockImplementation(
+            async () => new Date(frozen),
+        );
+        const connectionId = 7260;
+        await source.query(
+            "INSERT INTO user_connection (id, sourceUserId, profileUserId, type) VALUES (?, 'account', 'library-only-status', 'steam')",
+            [connectionId],
+        );
+        await service.initialize(connectionId, "account", frozen);
+        const repo = source.getRepository(PlayerConnectionSync);
+        expect(
+            Object.keys((await repo.findOneByOrFail({ connectionId })).stages),
+        ).toEqual(["discovery"]);
+
+        const legacy = await repo.findOneByOrFail({ connectionId });
+        const stray = {
+            outcome: "unknown" as const,
+            lastSucceededAt: null,
+            nextEligibleAt: frozen.toISOString(),
+        };
+        legacy.stages.playtime = stray;
+        await repo.save(legacy);
+
+        const owner = (await service.claim(connectionId, "account"))!;
+        await service.start(owner);
+        expect(await service.dueStages(owner)).toEqual(["discovery"]);
+        await service.failStage(
+            owner,
+            "playtime",
+            new ProviderSyncError("failed", "fixture"),
+        );
+        await service.completeStage(owner, "discovery", "empty");
+        await service.finish(owner);
+
+        const done = await repo.findOneByOrFail({ connectionId });
+        expect(done.stages.playtime).toEqual(stray);
+        expect(done.stages.discovery?.lastSucceededAt).toBe(
+            frozen.toISOString(),
+        );
+        expect(done.outcome).toBe("empty");
+        expect(done.lastSucceededAt).toEqual(frozen);
+        expect(done.nextEligibleAt).toEqual(
+            new Date(frozen.getTime() + PLAYER_REFRESH_INTERVAL_MS),
+        );
+        const status = await service.status(
+            "library-only-status",
+            EConnectionType.STEAM,
+        );
+        expect(status).toMatchObject({
+            status: "cooldown",
+            outcome: "empty",
+            lastSucceededAt: frozen,
+            nextEligibleAt: new Date(
+                frozen.getTime() + PLAYER_REFRESH_INTERVAL_MS,
+            ),
+            stages: {
+                discovery: {
+                    outcome: "empty",
+                    lastSucceededAt: frozen.toISOString(),
+                },
+            },
+        });
+        expect(status.stages).not.toHaveProperty("playtime");
+    });
+
+    it("accepts a job already queued with the old playtime-source payload", async () => {
+        const service = new PlayerSyncStateService(source);
+        jest.spyOn(service as any, "now").mockImplementation(
+            async () => new Date(now),
+        );
+        const connectionId = 7280;
+        await source.query(
+            "INSERT INTO user_connection (id, sourceUserId, profileUserId, type) VALUES (?, 'account', 'legacy-payload', 'nintendo')",
+            [connectionId],
+        );
+        await service.initialize(connectionId, "account", now);
+        const owner = (await service.claim(connectionId, "account"))!;
+        const playtime = {
+            updatePlaytimeInfo: jest
+                .fn()
+                .mockResolvedValue({ outcome: "complete" }),
+        };
+        const importer = { run: jest.fn().mockResolvedValue("empty") };
+        const processor = new PlayerDataProcessor(
+            service,
+            playtime as any,
+            importer as any,
+        );
+        const job = {
+            name: PLAYER_DATA_JOB,
+            data: {
+                userId: "legacy-payload",
+                source: UserPlaytimeSource.NSWITCH,
+                owner,
+            },
+            opts: { attempts: 1 },
+            attemptsMade: 0,
+        } as any;
+        await expect(processor.process(job)).resolves.toMatchObject({
+            outcome: "complete",
+        });
+        expect(playtime.updatePlaytimeInfo).toHaveBeenCalledWith(
+            EConnectionType.NINTENDO,
+            job,
+        );
+        expect(importer.run).toHaveBeenCalledTimes(1);
+    });
+
+    it("runs a discovery-only provider through the queue and advances eligibility", async () => {
+        const clock = new Date("2026-11-05T00:00:00Z");
+        const state = new PlayerSyncStateService(
+            source,
+            discoveryOnlyRegistry(EConnectionType.NINTENDO),
+        );
+        jest.spyOn(state as any, "now").mockImplementation(
+            async () => new Date(clock),
+        );
+        const connectionId = 7290;
+        const userId = "library-only-run";
+        await source.query(
+            "INSERT INTO user_connection (id, sourceUserId, profileUserId, type) VALUES (?, 'account', ?, 'nintendo')",
+            [connectionId, userId],
+        );
+        await state.initialize(connectionId, "account", clock);
+        const connection = {
+            host: "127.0.0.1",
+            port: testEnvironment(process.env).redis.port,
+            maxRetriesPerRequest: null,
+        };
+        const prefix = `player-library-test-${randomUUID()}`;
+        const queue = new Queue(PLAYER_DATA_QUEUE, { prefix, connection });
+        const admission = new PlayerDataQueueService(queue as any, state, {
+            get: () => "true",
+        } as any);
+        const playtime = { updatePlaytimeInfo: jest.fn() };
+        const importer = { run: jest.fn().mockResolvedValue("empty") };
+        const processor = new PlayerDataProcessor(
+            state,
+            playtime as any,
+            importer as any,
+        );
+        try {
+            await admission.request(userId, EConnectionType.NINTENDO);
+            const [job] = await queue.getWaiting();
+            expect(job.data).toMatchObject({
+                userId,
+                source: EConnectionType.NINTENDO,
+            });
+            const worker = new Worker(
+                PLAYER_DATA_QUEUE,
+                (queued) => processor.process(queued),
+                { prefix, connection },
+            );
+            try {
+                const completed = new Promise<void>((resolve, reject) => {
+                    worker.once("completed", () => resolve());
+                    worker.once("failed", (_queued, error) => reject(error));
+                    worker.once("error", reject);
+                });
+                await worker.waitUntilReady();
+                await completed;
+            } finally {
+                await worker.close();
+            }
+            expect(playtime.updatePlaytimeInfo).not.toHaveBeenCalled();
+            expect(importer.run).toHaveBeenCalledTimes(1);
+            const status = await state.status(userId, EConnectionType.NINTENDO);
+            expect(status).toMatchObject({
+                status: "cooldown",
+                outcome: "empty",
+                lastSucceededAt: clock,
+                nextEligibleAt: new Date(
+                    clock.getTime() + PLAYER_REFRESH_INTERVAL_MS,
+                ),
+                stages: {
+                    discovery: {
+                        outcome: "empty",
+                        lastSucceededAt: clock.toISOString(),
+                    },
+                },
+            });
+            expect(status.stages).not.toHaveProperty("playtime");
+        } finally {
             await queue.obliterate();
             await queue.close();
         }

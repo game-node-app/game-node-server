@@ -15,6 +15,8 @@ export const connectionToImporterSource = (connectionType: EConnectionType) => {
             return EImporterSource.GOG;
         case EConnectionType.NINTENDO:
             return EImporterSource.NINTENDO;
+        case EConnectionType.AMAZON_GAMES:
+            return EImporterSource.AMAZON_GAMES;
     }
 };
 
@@ -34,5 +36,7 @@ export const importerToConnectionSource = (
             return EConnectionType.GOG;
         case EImporterSource.NINTENDO:
             return EConnectionType.NINTENDO;
+        case EImporterSource.AMAZON_GAMES:
+            return EConnectionType.AMAZON_GAMES;
     }
 };

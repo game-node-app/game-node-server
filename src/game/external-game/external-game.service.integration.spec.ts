@@ -71,6 +71,25 @@ describe("unmapped external games", () => {
         expect((await entry(a)).name).toBe("Hollow Knight: Silksong");
     });
 
+    test("an untitled Amazon entitlement keeps its previously known name", async () => {
+        const a = uid("amazon-untitled");
+        const category = EGameExternalGameCategory.AmazonAdg;
+        const owner = await user();
+        await service.registerUnmappedGames(
+            category,
+            [{ sourceUid: a, name: "DIRT 5" }],
+            owner,
+        );
+        await service.registerUnmappedGames(
+            category,
+            [{ sourceUid: a }],
+            owner,
+        );
+        const stored = await entry(a, category);
+        expect(stored).toMatchObject({ name: "DIRT 5", isActive: true });
+        expect(await owners(stored.id)).toBe(1);
+    });
+
     test("truncates long names and registers more than one chunk", async () => {
         const entries = Array.from({ length: 501 }, (_, index) => ({
             sourceUid: uid(`bulk-${index}`),

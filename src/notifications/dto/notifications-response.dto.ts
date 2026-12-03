@@ -55,7 +55,15 @@ export class NotificationImporterTargetDto {
     @ApiProperty({ enum: ["importer"] }) type: "importer";
     @ApiProperty() id: string;
     @ApiProperty({
-        enum: ["steam", "psn", "xbox", "epicgames", "nintendo", "gog"],
+        enum: [
+            "steam",
+            "psn",
+            "xbox",
+            "epicgames",
+            "nintendo",
+            "gog",
+            "amazongames",
+        ],
     })
     provider: string;
 }
@@ -70,7 +78,15 @@ export class NotificationConnectionTargetDto {
     @ApiProperty({ enum: ["connection"] }) type: "connection";
     @ApiProperty() id: string;
     @ApiProperty({
-        enum: ["steam", "psn", "xbox", "epicgames", "nintendo", "gog"],
+        enum: [
+            "steam",
+            "psn",
+            "xbox",
+            "epicgames",
+            "nintendo",
+            "gog",
+            "amazongames",
+        ],
     })
     provider: string;
 }
@@ -135,7 +151,15 @@ export class NotificationImportGameDto {
 
 export class NotificationImportPreviewDto {
     @ApiProperty({
-        enum: ["steam", "psn", "xbox", "epicgames", "nintendo", "gog"],
+        enum: [
+            "steam",
+            "psn",
+            "xbox",
+            "epicgames",
+            "nintendo",
+            "gog",
+            "amazongames",
+        ],
     })
     provider: string;
     @ApiProperty() gameCount: number;

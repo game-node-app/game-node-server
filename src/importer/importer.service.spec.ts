@@ -1,6 +1,11 @@
 import { ConnectionProviderRegistry } from "../connection/connection-provider.registry";
 import { ImporterService } from "./importer.service";
 import { EImporterSource } from "./importer.constants";
+import {
+    connectionToImporterSource,
+    importerToConnectionSource,
+} from "./importer.util";
+import { EConnectionType } from "../connection/connections.constants";
 import { EGameExternalGameCategory } from "../game/game-repository/game-repository.constants";
 import { setCacheManager } from "../utils/cacheable";
 import { ImporterSearchService } from "./importer-search/importer-search.service";
@@ -50,6 +55,7 @@ test("PSN discovery keeps first-source platform order and filters processed iden
         {} as any,
         {} as any,
         {} as any,
+        {} as any,
     );
     const [games, count] = await service.findUnprocessedEntries(
         "user",
@@ -88,6 +94,7 @@ test("discovery executes a registered handler without provider branches", async 
         {} as any,
         {} as any,
         {} as any,
+        {} as any,
     );
     const handler = jest.fn().mockResolvedValue([{ id: 1, gameId: 10 }]);
     registry.register({
@@ -118,6 +125,7 @@ test("candidate validation is restricted to the user's selected provider snapsho
         {} as any,
         {} as any,
         registry,
+        {} as any,
         {} as any,
         {} as any,
         {} as any,
@@ -182,6 +190,7 @@ test("snapshot binds discovery to the selected connection account", async () => 
         {} as any,
         {} as any,
         {} as any,
+        {} as any,
     );
     registry.register({
         ...registry.get("steam"),
@@ -222,6 +231,7 @@ test("listing filters the user's library before search and pagination and hydrat
         registry,
         { find: findLibrary } as any,
         { find: findGames } as any,
+        {} as any,
         {} as any,
         {} as any,
         {} as any,
@@ -296,6 +306,7 @@ test("shared matching returns processed entries only when marked entries are inc
         {} as any,
         {} as any,
         {} as any,
+        {} as any,
     );
     const ids = async (includeMarked: boolean) =>
         (
@@ -345,6 +356,7 @@ describe("Epic Games discovery", () => {
                 ]),
                 getCatalogTitle,
             } as any,
+            {} as any,
             {} as any,
             {} as any,
         );
@@ -459,6 +471,7 @@ describe("Nintendo discovery", () => {
                     ]),
             } as any,
             {} as any,
+            {} as any,
         );
         return { service, registerUnmappedGames };
     };
@@ -532,6 +545,7 @@ describe("unmapped registration during discovery", () => {
                 getGamePlatformsMap: jest.fn().mockResolvedValue(new Map()),
             } as any,
             new ConnectionProviderRegistry(),
+            {} as any,
             {} as any,
             {} as any,
             {} as any,
@@ -645,6 +659,7 @@ describe("GOG discovery", () => {
             {} as any,
             {} as any,
             gog as any,
+            {} as any,
         );
         return { service, matched, gog };
     };
@@ -685,4 +700,138 @@ describe("GOG discovery", () => {
         ).rejects.toThrow("later page failed");
         expect(matched).not.toHaveBeenCalled();
     });
+});
+
+describe("Amazon Games discovery", () => {
+    const product = (id: string) => `amzn1.adg.product.${id}`;
+    const build = (
+        entitlements: { productId: string; title?: string }[],
+        failure?: Error,
+    ) => {
+        const matched = jest.fn(async () => [
+            { id: 1, gameId: 10, uid: product("a") },
+            { id: 2, gameId: 20, uid: product("b") },
+            { id: 3, gameId: 30, uid: product("c") },
+        ]);
+        const registerUnmappedGames = jest.fn();
+        const amazon = {
+            getLibraryItems: failure
+                ? jest.fn().mockRejectedValue(failure)
+                : jest.fn().mockResolvedValue(entitlements),
+        };
+        const service = new ImporterService(
+            { findBy: async () => [{ gameExternalGameId: 2 }] } as any,
+            { findBy: async () => [{ gameExternalGameId: 3 }] } as any,
+            {} as any,
+            {
+                findOneByUserIdAndTypeOrFail: async () => ({
+                    sourceUserId: "account",
+                }),
+            } as any,
+            {} as any,
+            {
+                getExternalGamesForSourceIds: matched,
+                registerUnmappedGames,
+            } as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            new ConnectionProviderRegistry(),
+            {} as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            amazon as any,
+        );
+        return { service, matched, registerUnmappedGames, amazon };
+    };
+    const library = [
+        { productId: product("a"), title: "Mapped A" },
+        { productId: product("b"), title: "Mapped B" },
+        { productId: product("c"), title: "Mapped C" },
+        { productId: product("d"), title: "DIRT 5" },
+    ];
+
+    it("imports only unprocessed AmazonAdg mappings on PC and can include marked mappings", async () => {
+        const { service, matched, amazon } = build(library);
+        const entries = await service.findProviderCandidates(
+            "owner",
+            EImporterSource.AMAZON_GAMES,
+        );
+        expect(
+            entries.map((item) => [item.id, item.preferredPlatformId]),
+        ).toEqual([[1, 6]]);
+        expect(
+            (
+                await service.findProviderCandidates(
+                    "owner",
+                    EImporterSource.AMAZON_GAMES,
+                    true,
+                )
+            ).map((item) => item.id),
+        ).toEqual([1, 2, 3]);
+        expect(amazon.getLibraryItems).toHaveBeenCalledWith("account");
+        expect(matched).toHaveBeenCalledWith(
+            library.map((entitlement) => entitlement.productId),
+            EGameExternalGameCategory.AmazonAdg,
+            true,
+        );
+    });
+
+    it("offers an owned entitlement without play data as a candidate", async () => {
+        const { service, matched } = build([
+            { productId: product("a"), title: "Never launched" },
+        ]);
+        matched.mockResolvedValue([{ id: 1, gameId: 10, uid: product("a") }]);
+        const entries = await service.findProviderCandidates(
+            "owner",
+            EImporterSource.AMAZON_GAMES,
+        );
+        expect(entries.map((item) => item.id)).toEqual([1]);
+    });
+
+    it("registers unmapped products with their owner and entitlement titles", async () => {
+        const { service, registerUnmappedGames } = build([
+            { productId: product("a"), title: "Mapped A" },
+            { productId: product("d"), title: "DIRT 5" },
+            { productId: product("e") },
+        ]);
+        await service.findProviderCandidates(
+            "owner",
+            EImporterSource.AMAZON_GAMES,
+        );
+        expect(registerUnmappedGames).toHaveBeenCalledWith(
+            EGameExternalGameCategory.AmazonAdg,
+            [
+                { sourceUid: product("d"), name: "DIRT 5" },
+                { sourceUid: product("e"), name: undefined },
+            ],
+            "owner",
+        );
+    });
+
+    it("does not expose candidates when a later library page fails", async () => {
+        const { service, matched, registerUnmappedGames } = build(
+            library,
+            new Error("later page failed"),
+        );
+        await expect(
+            service.findProviderCandidates(
+                "owner",
+                EImporterSource.AMAZON_GAMES,
+            ),
+        ).rejects.toThrow("later page failed");
+        expect(matched).not.toHaveBeenCalled();
+        expect(registerUnmappedGames).not.toHaveBeenCalled();
+    });
+});
+
+test("Amazon Games maps to the amazongames importer source", () => {
+    expect(connectionToImporterSource(EConnectionType.AMAZON_GAMES)).toBe(
+        EImporterSource.AMAZON_GAMES,
+    );
+    expect(importerToConnectionSource(EImporterSource.AMAZON_GAMES)).toBe(
+        EConnectionType.AMAZON_GAMES,
+    );
 });

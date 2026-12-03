@@ -1,0 +1,27 @@
+{
+    "status": 200,
+    "body": {
+        "entitlements": [
+            {
+                "product": {
+                    "id": "amzn1.adg.product.00000000-0000-4000-8000-000000000001",
+                    "title": "<redacted-title>"
+                }
+            },
+            {
+                "product": {
+                    "id": "amzn1.adg.product.00000000-0000-4000-8000-000000000002",
+                    "title": "<redacted-title>"
+                }
+            },
+            {
+                "product": {
+                    "id": "amzn1.adg.product.00000000-0000-4000-8000-000000000004",
+                    "title": "<redacted-fuel-title>",
+                    "productLine": "Twitch:FuelEntitlement"
+                }
+            }
+        ],
+        "nextToken": "<redacted-next-token>"
+    }
+}

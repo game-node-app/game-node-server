@@ -207,6 +207,26 @@ export class ConnectionProviderRegistry {
                     EConnectionType.NINTENDO,
                 ),
         });
+
+        this.register({
+            type: EConnectionType.AMAZON_GAMES,
+            name: EConnectionType.AMAZON_GAMES.valueOf(),
+            iconName: EConnectionType.AMAZON_GAMES.valueOf(),
+            authMode: EConnectionAuthMode.DELEGATED_CODE,
+            isImporterViable: IMPORTER_VIABLE_CONNECTIONS.includes(
+                EConnectionType.AMAZON_GAMES,
+            ),
+            isImporterWatchViable: IMPORTER_WATCH_VIABLE_CONNECTIONS.includes(
+                EConnectionType.AMAZON_GAMES,
+            ),
+            isPlaytimeImportViable: PLAYTIME_IMPORT_VIABLE_CONNECTIONS.includes(
+                EConnectionType.AMAZON_GAMES,
+            ),
+            isAchievementImportViable:
+                ACHIEVEMENT_IMPORT_VIABLE_CONNECTIONS.includes(
+                    EConnectionType.AMAZON_GAMES,
+                ),
+        });
     }
 
     public register(definition: ConnectionProviderDefinition): void {
