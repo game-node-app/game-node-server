@@ -31,7 +31,7 @@ services:
       DB_USER: search_test
       DB_PASS: search-test-password
       DB_DATABASE: search_api_test
-      CREATE_PLAIN_TABLES: "games:0 3 * * *;users:0 * * * *"
+      CREATE_PLAIN_TABLES: "games:30 3 * * *;users:0 * * * *"
     entrypoint: ["/bin/bash", "/etc/manticoresearch/entrypoint.sh"]
     command: ["searchd", "--nodetach"]
     ports:

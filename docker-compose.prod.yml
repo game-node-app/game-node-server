@@ -52,7 +52,7 @@ services:
       DB_USER: ${DB_USER}
       DB_PASS: ${DB_PASS}
       DB_DATABASE: gamenode
-      CREATE_PLAIN_TABLES: "games:0 3 * * *;users:0 * * * *;games;users"
+      CREATE_PLAIN_TABLES: "games:30 3 * * *;users:0 * * * *;games;users"
     restart: always
     cpus: 1
     mem_limit: 1g
