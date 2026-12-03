@@ -82,10 +82,19 @@ export class GuildTimeToBeatService {
             const source = fetchedByGameId.get(gameId);
             return this.repository.create({
                 gameId,
+                igdbId: source?.id ?? null,
                 hastilySeconds: source?.hastily ?? null,
                 normallySeconds: source?.normally ?? null,
                 completelySeconds: source?.completely ?? null,
                 submitCount: source?.count ?? 0,
+                igdbCreatedAt:
+                    source?.created_at != null
+                        ? new Date(source.created_at * 1000)
+                        : null,
+                igdbUpdatedAt:
+                    source?.updated_at != null
+                        ? new Date(source.updated_at * 1000)
+                        : null,
                 fetchedAt: now,
             });
         });

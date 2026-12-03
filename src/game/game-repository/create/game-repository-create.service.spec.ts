@@ -61,14 +61,20 @@ describe("game import validation", () => {
 });
 
 describe("transaction-scoped repositories", () => {
-    it("uses the supplied manager and initializes statistics in its transaction", async () => {
+    it("uses the supplied manager, initializes statistics, and skips relation reads for new games", async () => {
         const repository = {
             findOne: jest.fn().mockResolvedValue(null),
+            find: jest.fn().mockResolvedValue([{ id: 1 }]),
+            create: (value: unknown) => value,
             upsert: jest.fn().mockResolvedValue({}),
-            findOneOrFail: jest.fn().mockResolvedValue({ id: 1 }),
+            existsBy: jest.fn().mockResolvedValue(false),
+            createQueryBuilder: () => ({
+                relation: () => ({ of: () => ({ set: jest.fn() }) }),
+            }),
         };
         const manager = {
             getRepository: jest.fn().mockReturnValue(repository),
+            connection: { getMetadata: () => ({ target: Game }) },
         } as unknown as EntityManager;
         const ownershipGuard = jest.fn().mockResolvedValue(undefined);
         const ensureStatistics = jest.fn().mockResolvedValue(undefined);
@@ -81,7 +87,9 @@ describe("transaction-scoped repositories", () => {
                 name: "Fixture",
                 slug: "fixture",
                 checksum: "checksum",
-            } as IGDBPartialGame,
+                cover: { id: 10, imageId: "img", checksum: "c1" },
+                genres: [],
+            } as unknown as IGDBPartialGame,
             {
                 manager,
                 ownershipGuard,
@@ -93,19 +101,23 @@ describe("transaction-scoped repositories", () => {
         expect(manager.getRepository).toHaveBeenCalled();
         expect(ownershipGuard).toHaveBeenCalledWith(manager);
         expect(ensureStatistics).toHaveBeenCalledWith(manager, 1);
+        expect(repository.find).not.toHaveBeenCalled();
+        expect(repository.existsBy).not.toHaveBeenCalled();
     });
 });
 
 describe("forced versus ordinary relationship reconciliation", () => {
-    it("reconciles unchanged games only when requested", async () => {
+    it("reconciles unchanged games only when requested and reads branches without take:1", async () => {
         const clock = jest.spyOn(Date, "now").mockReturnValue(0);
         const repository = {
             findOne: jest.fn().mockResolvedValue({ id: 1, checksum: "same" }),
-            findOneOrFail: jest.fn().mockResolvedValue({ id: 1 }),
+            find: jest.fn().mockResolvedValue([{ id: 1, genres: [] }]),
+            findOneOrFail: jest.fn(),
             upsert: jest.fn(),
         };
         const manager = {
             getRepository: () => repository,
+            connection: { getMetadata: () => ({ target: Game }) },
         } as unknown as EntityManager;
         const service = new GameRepositoryCreateService({
             get: (_key: string, fallback: unknown) => fallback,
@@ -119,20 +131,36 @@ describe("forced versus ordinary relationship reconciliation", () => {
         };
         try {
             await service.createOrUpdate(
-                { id: 1, name: "Same", checksum: "same" } as IGDBPartialGame,
+                {
+                    id: 1,
+                    name: "Same",
+                    checksum: "same",
+                    genres: [],
+                } as unknown as IGDBPartialGame,
                 context,
             );
-            expect(repository.findOneOrFail).not.toHaveBeenCalled();
+            expect(repository.find).not.toHaveBeenCalled();
             await service.createOrUpdate(
-                { id: 1, name: "Same", checksum: "same" } as IGDBPartialGame,
+                {
+                    id: 1,
+                    name: "Same",
+                    checksum: "same",
+                    genres: [],
+                } as unknown as IGDBPartialGame,
                 { ...context, reconcileRelations: true },
             );
-            expect(repository.findOneOrFail).toHaveBeenCalledTimes(1);
+            expect(repository.find).toHaveBeenCalledTimes(1);
+            expect(repository.findOneOrFail).not.toHaveBeenCalled();
             await service.createOrUpdate(
-                { id: 4, name: "Bucket", checksum: "same" } as IGDBPartialGame,
+                {
+                    id: 4,
+                    name: "Bucket",
+                    checksum: "same",
+                    genres: [],
+                } as unknown as IGDBPartialGame,
                 context,
             );
-            expect(repository.findOneOrFail).toHaveBeenCalledTimes(1);
+            expect(repository.find).toHaveBeenCalledTimes(1);
             expect(repository.upsert).toHaveBeenCalledTimes(1);
             expect(context.ensureStatistics).toHaveBeenCalledTimes(3);
         } finally {
@@ -264,7 +292,7 @@ describe("IGDB source recency", () => {
                 igdbUpdatedAt: timestamp,
             }),
             upsert: jest.fn(),
-            findOneOrFail: jest.fn().mockResolvedValue({ id: 1 }),
+            find: jest.fn().mockResolvedValue([{ id: 1, genres: [] }]),
         };
         const ensureStatistics = jest.fn();
         const service = new GameRepositoryCreateService({
@@ -275,13 +303,17 @@ describe("IGDB source recency", () => {
                 id: 1,
                 name: "Game",
                 checksum: "new",
+                genres: [],
                 updatedAt:
                     offset === null
                         ? null
                         : new Date(+timestamp + offset * 1000),
             } as any,
             {
-                manager: { getRepository: () => repository } as any,
+                manager: {
+                    getRepository: () => repository,
+                    connection: { getMetadata: () => ({ target: Game }) },
+                } as any,
                 ownershipGuard: async () => undefined,
                 ensureStatistics,
                 limiter: new AsyncLeafLimiter(2),
@@ -289,7 +321,7 @@ describe("IGDB source recency", () => {
             },
         );
         expect(repository.upsert).toHaveBeenCalledTimes(stale ? 0 : 1);
-        expect(repository.findOneOrFail).toHaveBeenCalledTimes(stale ? 0 : 1);
+        expect(repository.find).toHaveBeenCalledTimes(stale ? 0 : 1);
         // The stored game already has a statistics target.
         expect(ensureStatistics).not.toHaveBeenCalled();
         if (!stale)
@@ -308,9 +340,9 @@ describe("IGDB source recency", () => {
         };
         const repository = {
             findOne: jest.fn().mockResolvedValue({ id: 1, checksum: "same" }),
-            findOneOrFail: jest
+            find: jest
                 .fn()
-                .mockResolvedValue({ id: 1, gameLocalizations: localizations }),
+                .mockResolvedValue([{ id: 1, gameLocalizations: localizations }]),
             upsert: jest.fn(),
         };
         const service = new GameRepositoryCreateService({

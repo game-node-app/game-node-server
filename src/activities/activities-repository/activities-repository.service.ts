@@ -331,29 +331,6 @@ export class ActivitiesRepositoryService {
                     ),
             ),
         );
-
-        let games: Game[] = [];
-        if (gameIds.length > 0) {
-            try {
-                games = await this.gameRepositoryService.findAllByIds({
-                    gameIds,
-                    relations: { cover: true },
-                });
-            } catch (error) {
-                if (
-                    error instanceof HttpException &&
-                    error.getStatus() === HttpStatus.NOT_FOUND
-                ) {
-                    games = [];
-                } else {
-                    throw error;
-                }
-            }
-        }
-        const gamesById = new Map<number, Game>(
-            games.map((game) => [Number(game.id), game]),
-        );
-
         const targetIds = Array.from(
             new Set(
                 activities
@@ -361,16 +338,6 @@ export class ActivitiesRepositoryService {
                     .filter((id): id is number => id != null),
             ),
         );
-
-        const likeSummaries =
-            targetIds.length > 0
-                ? await findLikeSummaries(
-                      this.activitiesRepository.manager,
-                      targetIds,
-                      viewerUserId,
-                  )
-                : new Map<string, ActivityStatisticsSummaryDto>();
-
         const collectionOwners = Array.from(
             new Set(
                 activities
@@ -378,14 +345,51 @@ export class ActivitiesRepositoryService {
                     .filter((ownerId): ownerId is string => ownerId != null),
             ),
         );
-        const canViewLibraryByOwner = new Map<string, boolean>();
-        for (const ownerId of collectionOwners) {
-            canViewLibraryByOwner.set(
-                ownerId,
-                (await this.libraryAccessService.resolve(viewerUserId, ownerId))
-                    .canViewLibrary,
-            );
-        }
+
+        const [games, likeSummaries, ownerAccessEntries] = await Promise.all([
+            gameIds.length > 0
+                ? this.gameRepositoryService
+                      .findAllByIds({
+                          gameIds,
+                          relations: { cover: true },
+                      })
+                      .catch((error) => {
+                          if (
+                              error instanceof HttpException &&
+                              error.getStatus() === HttpStatus.NOT_FOUND
+                          ) {
+                              return [] as Game[];
+                          }
+                          throw error;
+                      })
+                : Promise.resolve([] as Game[]),
+            targetIds.length > 0
+                ? findLikeSummaries(
+                      this.activitiesRepository.manager,
+                      targetIds,
+                      viewerUserId,
+                  )
+                : Promise.resolve(new Map<string, ActivityStatisticsSummaryDto>()),
+            Promise.all(
+                collectionOwners.map(
+                    async (ownerId): Promise<[string, boolean]> => [
+                        ownerId,
+                        (
+                            await this.libraryAccessService.resolve(
+                                viewerUserId,
+                                ownerId,
+                            )
+                        ).canViewLibrary,
+                    ],
+                ),
+            ),
+        ]);
+        const gamesById = new Map<number, Game>(
+            games.map((game) => [Number(game.id), game]),
+        );
+        const canViewLibraryByOwner = new Map<string, boolean>(
+            ownerAccessEntries,
+        );
 
         return activities.map((activity) => {
             if (
@@ -419,6 +423,16 @@ export class ActivitiesRepositoryService {
         });
     }
 
+    private excludesCollectionEntryActivities(
+        where: FindManyOptions<Activity>["where"],
+    ): boolean {
+        if (!where || Array.isArray(where)) return false;
+        return (
+            typeof where.type === "string" &&
+            where.type !== ActivityType.COLLECTION_ENTRY
+        );
+    }
+
     async findLatestBy(
         by: FindManyOptions<Activity>,
         viewerUserId?: string,
@@ -438,7 +452,9 @@ export class ActivitiesRepositoryService {
             })
             .offset(skip)
             .limit(take);
-        this.applyViewerVisibility(activityQuery, viewerUserId);
+        if (!this.excludesCollectionEntryActivities(options.where)) {
+            this.applyViewerVisibility(activityQuery, viewerUserId);
+        }
         const [activities, count] = await activityQuery.getManyAndCount();
         const hydrated = await this.hydrate(activities, viewerUserId);
         return [hydrated, count];
