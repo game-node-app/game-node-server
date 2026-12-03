@@ -3,6 +3,8 @@ import { TimeToBeatService } from "./time-to-beat.service";
 import { GameTimeToBeat } from "../../guild/entities/game-time-to-beat.entity";
 import { IGDBTimeToBeatPlaytime } from "../../sync/igdb/igdb.types";
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 describe("TimeToBeatService", () => {
     const createFixture = (
         cachedRows: Partial<GameTimeToBeat>[] = [],
@@ -78,6 +80,60 @@ describe("TimeToBeatService", () => {
             status: HttpStatus.NOT_FOUND,
         });
         expect(igdb.getTimesToBeat).not.toHaveBeenCalled();
+    });
+
+    it("serves positive cache hits inside the 30-day TTL without calling IGDB", async () => {
+        const { service, igdb } = createFixture([
+            {
+                gameId: 150,
+                igdbId: 998,
+                hastilySeconds: 3600,
+                normallySeconds: 7200,
+                completelySeconds: 14400,
+                submitCount: 15,
+                fetchedAt: new Date(Date.now() - 29 * DAY_MS),
+            },
+        ]);
+
+        const dto = await service.findOneForGameId(150);
+
+        expect(dto).toMatchObject({ id: 998, gameId: 150, main: 3600 });
+        expect(igdb.getTimesToBeat).not.toHaveBeenCalled();
+    });
+
+    it("refetches a negative cache hit older than one day", async () => {
+        const igdbRow: IGDBTimeToBeatPlaytime = {
+            id: 502,
+            game_id: 400,
+            hastily: 1800,
+            normally: 3600,
+            completely: 7200,
+            count: 4,
+            created_at: 1700000000,
+            updated_at: 1700000100,
+            checksum: "abc",
+        };
+        const { service, igdb, ttbRepo } = createFixture(
+            [
+                {
+                    gameId: 400,
+                    igdbId: null,
+                    hastilySeconds: null,
+                    normallySeconds: null,
+                    completelySeconds: null,
+                    submitCount: 0,
+                    fetchedAt: new Date(Date.now() - 2 * DAY_MS),
+                },
+            ],
+            [400],
+            [igdbRow],
+        );
+
+        const result = await service.findAllForGameIds([400]);
+
+        expect(igdb.getTimesToBeat).toHaveBeenCalledWith([400]);
+        expect(result[0]).toMatchObject({ id: 502, gameId: 400, main: 1800 });
+        expect(ttbRepo.upsert).toHaveBeenCalledTimes(1);
     });
 
     it("fetches misses and pre-migration positive rows from IGDB and persists only existing games", async () => {

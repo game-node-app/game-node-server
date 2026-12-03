@@ -6,11 +6,36 @@ import { IgdbPlaytimeSyncService } from "../sync/igdb/playtime/igdb-playtime-syn
 import { GameTimeToBeat } from "./entities/game-time-to-beat.entity";
 import { DAY_MS } from "./guild.constants";
 
-/** Days a cached IGDB time-to-beat row stays fresh, including negative entries. */
+/** Days a cached positive IGDB time-to-beat row stays fresh. */
 export const GUILD_TTB_TTL_DAYS = 30;
+
+/** Days a cached "IGDB has no TTB" row stays fresh. */
+export const GUILD_TTB_NEGATIVE_TTL_DAYS = 1;
 
 /** Most uncached or stale game IDs fetched from IGDB per call (design 4). */
 export const GUILD_TTB_MAX_BATCH = 40;
+
+/** A row with no TTB seconds means IGDB had no time-to-beat for the game. */
+export function isNegativeTtbRow(
+    row: Pick<
+        GameTimeToBeat,
+        "hastilySeconds" | "normallySeconds" | "completelySeconds"
+    >,
+): boolean {
+    return (
+        row.hastilySeconds == null &&
+        row.normallySeconds == null &&
+        row.completelySeconds == null
+    );
+}
+
+/** Negative hits expire sooner so newly submitted IGDB times show up within a day. */
+export function isTtbCacheRowFresh(row: GameTimeToBeat, now: Date): boolean {
+    const ttlDays = isNegativeTtbRow(row)
+        ? GUILD_TTB_NEGATIVE_TTL_DAYS
+        : GUILD_TTB_TTL_DAYS;
+    return row.fetchedAt.getTime() >= now.getTime() - ttlDays * DAY_MS;
+}
 
 /** `normallySeconds` with `hastilySeconds` fallback, as the board templates expect. */
 export function getEffectiveTtbSeconds(
@@ -51,12 +76,11 @@ export class GuildTimeToBeatService {
         });
         for (const row of rows) cached.set(row.gameId, row);
 
-        const staleBefore = now.getTime() - GUILD_TTB_TTL_DAYS * DAY_MS;
         // shortcut: board generation inspects at most the 40 most recently added/oldest planned games for TTB cache misses per user; upgrade to a background IGDB TTB catalog sync job if short-game matching needs full-library coverage for 1,000+ game backlogs.
         const idsToFetch = ids
             .filter((id) => {
                 const row = cached.get(id);
-                return !row || row.fetchedAt.getTime() < staleBefore;
+                return !row || !isTtbCacheRowFresh(row, now);
             })
             .slice(0, GUILD_TTB_MAX_BATCH);
         if (idsToFetch.length === 0) return cached;
@@ -77,7 +101,7 @@ export class GuildTimeToBeatService {
         const fetchedByGameId = new Map<number, IGDBTimeToBeatPlaytime>();
         for (const row of fetched) fetchedByGameId.set(row.game_id, row);
 
-        // Missing IGDB rows are negative-cached with null seconds so they are not refetched for the TTL.
+        // Missing IGDB rows are negative-cached with null seconds so they are not refetched for a day.
         const upserts = idsToFetch.map((gameId) => {
             const source = fetchedByGameId.get(gameId);
             return this.repository.create({

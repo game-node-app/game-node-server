@@ -5,8 +5,10 @@ import { IgdbPlaytimeSyncService } from "../../sync/igdb/playtime/igdb-playtime-
 import { GameTimeToBeatDto } from "../dto/find-game-playtime.dto";
 import { IGDBTimeToBeatPlaytime } from "../../sync/igdb/igdb.types";
 import { GameTimeToBeat } from "../../guild/entities/game-time-to-beat.entity";
-import { GUILD_TTB_TTL_DAYS } from "../../guild/guild-time-to-beat.service";
-import { DAY_MS } from "../../guild/guild.constants";
+import {
+    isNegativeTtbRow,
+    isTtbCacheRowFresh,
+} from "../../guild/guild-time-to-beat.service";
 import { Game } from "../../game/game-repository/entities/game.entity";
 import dayjs from "dayjs";
 
@@ -20,11 +22,6 @@ const toDto = (source: IGDBTimeToBeatPlaytime): GameTimeToBeatDto => ({
     submitCount: source.count,
     id: source.id,
 });
-
-const isNegativeCacheRow = (row: GameTimeToBeat): boolean =>
-    row.hastilySeconds == null &&
-    row.normallySeconds == null &&
-    row.completelySeconds == null;
 
 const rowToDto = (row: GameTimeToBeat): GameTimeToBeatDto => ({
     id: Number(row.igdbId),
@@ -74,7 +71,6 @@ export class TimeToBeatService {
         if (ids.length === 0) return [];
 
         const now = new Date();
-        const staleBefore = now.getTime() - GUILD_TTB_TTL_DAYS * DAY_MS;
         const cachedRows = await this.ttbRepository.find({
             where: { gameId: In(ids) },
         });
@@ -87,8 +83,8 @@ export class TimeToBeatService {
 
         for (const id of ids) {
             const row = cachedByGameId.get(id);
-            if (row && row.fetchedAt.getTime() >= staleBefore) {
-                if (isNegativeCacheRow(row)) {
+            if (row && isTtbCacheRowFresh(row, now)) {
+                if (isNegativeTtbRow(row)) {
                     continue;
                 }
                 if (row.igdbId != null) {

@@ -7,6 +7,7 @@ import { IgdbPlaytimeSyncService } from "../sync/igdb/playtime/igdb-playtime-syn
 import { GameTimeToBeat } from "./entities/game-time-to-beat.entity";
 import {
     GUILD_TTB_MAX_BATCH,
+    GUILD_TTB_NEGATIVE_TTL_DAYS,
     GUILD_TTB_TTL_DAYS,
     GuildTimeToBeatService,
     getEffectiveTtbSeconds,
@@ -199,7 +200,7 @@ describe("GuildTimeToBeatService (integration)", () => {
         }
     });
 
-    it("does not refetch a negatively cached game before the TTL expires", async () => {
+    it("does not refetch a negatively cached game before the one-day TTL expires", async () => {
         const [gameId] = nextGameIds(1);
         await addGames([gameId]);
         getTimesToBeat.mockResolvedValueOnce([]);
@@ -210,22 +211,41 @@ describe("GuildTimeToBeatService (integration)", () => {
 
         const result = await service.getForGameIds(
             [gameId],
-            new Date(now.getTime() + (GUILD_TTB_TTL_DAYS - 1) * DAY_MS),
+            new Date(now.getTime() + GUILD_TTB_NEGATIVE_TTL_DAYS * DAY_MS - 1),
         );
 
         expect(getTimesToBeat).toHaveBeenCalledTimes(1);
         expect(result.get(gameId)?.normallySeconds).toBeNull();
     });
 
-    it("refetches and updates a row older than 30 days", async () => {
+    it("refetches a negatively cached game once the one-day TTL expires", async () => {
+        const [gameId] = nextGameIds(1);
+        await addGames([gameId]);
+        getTimesToBeat.mockResolvedValueOnce([]);
+        const now = new Date("2026-11-21T12:00:00Z");
+
+        await service.getForGameIds([gameId], now);
+        expect(getTimesToBeat).toHaveBeenCalledTimes(1);
+
+        getTimesToBeat.mockResolvedValueOnce([ttb(gameId)]);
+        const result = await service.getForGameIds(
+            [gameId],
+            new Date(now.getTime() + GUILD_TTB_NEGATIVE_TTL_DAYS * DAY_MS + 1),
+        );
+
+        expect(getTimesToBeat).toHaveBeenCalledTimes(2);
+        expect(result.get(gameId)?.normallySeconds).toBe(21_600);
+    });
+
+    it("refetches and updates a positive row older than 30 days", async () => {
         const [gameId] = nextGameIds(1);
         await addGames([gameId]);
         await repository.insert({
             gameId,
-            hastilySeconds: null,
-            normallySeconds: null,
-            completelySeconds: null,
-            submitCount: 0,
+            hastilySeconds: 3_600,
+            normallySeconds: 7_200,
+            completelySeconds: 14_400,
+            submitCount: 5,
             fetchedAt: new Date("2026-01-01T00:00:00Z"),
         });
         getTimesToBeat.mockResolvedValueOnce([
