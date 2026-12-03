@@ -8,7 +8,6 @@ import { GameTimeToBeat } from "./entities/game-time-to-beat.entity";
 import {
     GUILD_TTB_MAX_BATCH,
     GUILD_TTB_NEGATIVE_TTL_DAYS,
-    GUILD_TTB_TTL_DAYS,
     GuildTimeToBeatService,
     getEffectiveTtbSeconds,
 } from "./guild-time-to-beat.service";
@@ -112,7 +111,7 @@ describe("GuildTimeToBeatService (integration)", () => {
             normallySeconds: 7_200,
             completelySeconds: 14_400,
             submitCount: 9,
-            fetchedAt: new Date("2026-11-01T00:00:00Z"),
+            fetchedAt: new Date("2026-11-15T00:00:00Z"),
         });
 
         const result = await service.getForGameIds(
@@ -237,8 +236,9 @@ describe("GuildTimeToBeatService (integration)", () => {
         expect(result.get(gameId)?.normallySeconds).toBe(21_600);
     });
 
-    it("refetches and updates a positive row older than 30 days", async () => {
+    it("refetches and updates a positive row older than 7 days", async () => {
         const [gameId] = nextGameIds(1);
+        const now = new Date("2026-11-21T12:00:00Z");
         await addGames([gameId]);
         await repository.insert({
             gameId,
@@ -246,12 +246,11 @@ describe("GuildTimeToBeatService (integration)", () => {
             normallySeconds: 7_200,
             completelySeconds: 14_400,
             submitCount: 5,
-            fetchedAt: new Date("2026-01-01T00:00:00Z"),
+            fetchedAt: new Date(now.getTime() - 8 * DAY_MS),
         });
         getTimesToBeat.mockResolvedValueOnce([
             ttb(gameId, { hastily: 14_400, normally: 28_800 }),
         ]);
-        const now = new Date("2026-11-21T12:00:00Z");
 
         const result = await service.getForGameIds([gameId], now);
 
@@ -285,5 +284,17 @@ describe("GuildTimeToBeatService (integration)", () => {
         expect(result.get(cachedId)?.hastilySeconds).toBe(5_400);
         expect(result.has(missingId)).toBe(false);
         expect(await repository.findOneBy({ gameId: missingId })).toBeNull();
+    });
+
+    it("rethrows IGDB failures when fallbackOnError is false", async () => {
+        const [gameId] = nextGameIds(1);
+        await addGames([gameId]);
+        getTimesToBeat.mockRejectedValueOnce(new Error("IGDB timeout"));
+
+        await expect(
+            service.getForGameIds([gameId], new Date("2026-11-21T12:00:00Z"), {
+                fallbackOnError: false,
+            }),
+        ).rejects.toThrow("IGDB timeout");
     });
 });
