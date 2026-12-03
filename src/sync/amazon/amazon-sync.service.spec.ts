@@ -13,8 +13,7 @@ const post = jest.mocked(axios.post);
 
 const serial = "A1B2C3D4E5F60718293A4B5C6D7E8F90";
 const auth = {
-    getAccessToken: jest.fn(async () => "access"),
-    getSerial: jest.fn(async () => serial),
+    getSession: jest.fn(async () => ({ accessToken: "access", serial })),
 };
 const service = new AmazonSyncService(auth as any);
 const item = (productId: string, title?: string) => ({
@@ -28,8 +27,7 @@ const response = (data: unknown) => ({ data }) as any;
 
 beforeEach(() => {
     jest.resetAllMocks();
-    auth.getAccessToken.mockResolvedValue("access");
-    auth.getSerial.mockResolvedValue(serial);
+    auth.getSession.mockResolvedValue({ accessToken: "access", serial });
     setPlayerProviderBudget({ run: (_key, work) => work() });
 });
 
@@ -54,7 +52,7 @@ it("reads every page, sends the pinned launcher request and deduplicates by prod
         ),
     );
 
-    const entitlements = await service.getLibraryItems("amazon-1");
+    const entitlements = await service.getLibraryItems("profile-1", "amazon-1");
 
     expect(entitlements.map(({ productId }) => productId)).toEqual([
         "amzn1.adg.product.00000000-0000-4000-8000-000000000001",
@@ -93,14 +91,14 @@ it("reads every page, sends the pinned launcher request and deduplicates by prod
 
 it("returns an empty library from a complete empty response", async () => {
     post.mockResolvedValueOnce(response({ entitlements: [] }));
-    expect(await service.getLibraryItems("amazon-1")).toEqual([]);
+    expect(await service.getLibraryItems("profile-1", "amazon-1")).toEqual([]);
 });
 
 it("keeps one entry per product ID and preserves a title found on a duplicate", async () => {
     post.mockResolvedValueOnce(
         response(body([item("a"), item("b", "Second"), item("a", "First")])),
     );
-    expect(await service.getLibraryItems("amazon-1")).toEqual([
+    expect(await service.getLibraryItems("profile-1", "amazon-1")).toEqual([
         { productId: "a", title: "First" },
         { productId: "b", title: "Second" },
     ]);
@@ -118,7 +116,9 @@ it.each([
     body([], 7),
 ])("rejects a malformed page %#", async (data) => {
     post.mockResolvedValueOnce(response(data));
-    await expect(service.getLibraryItems("amazon-1")).rejects.toMatchObject({
+    await expect(
+        service.getLibraryItems("profile-1", "amazon-1"),
+    ).rejects.toMatchObject({
         outcome: "incomplete",
     });
 });
@@ -127,7 +127,9 @@ it("rejects a multi-token continuation cycle", async () => {
     post.mockResolvedValueOnce(response(body([item("a")], "token-a")))
         .mockResolvedValueOnce(response(body([item("b")], "token-b")))
         .mockResolvedValueOnce(response(body([item("c")], "token-a")));
-    await expect(service.getLibraryItems("amazon-1")).rejects.toMatchObject({
+    await expect(
+        service.getLibraryItems("profile-1", "amazon-1"),
+    ).rejects.toMatchObject({
         outcome: "incomplete",
     });
 });
@@ -135,7 +137,9 @@ it("rejects a multi-token continuation cycle", async () => {
 it("rejects a library that needs more than the page cap", async () => {
     let token = 0;
     post.mockImplementation(async () => response(body([], `token-${++token}`)));
-    await expect(service.getLibraryItems("amazon-1")).rejects.toMatchObject({
+    await expect(
+        service.getLibraryItems("profile-1", "amazon-1"),
+    ).rejects.toMatchObject({
         outcome: "incomplete",
     });
     expect(post).toHaveBeenCalledTimes(200);
@@ -152,11 +156,13 @@ it("accounts for throttling independently for each Amazon account", async () => 
     post.mockRejectedValueOnce({
         response: { status: 429, headers: { "retry-after": "4" } },
     }).mockResolvedValueOnce(response(body([])));
-    await expect(service.getLibraryItems("amazon-1")).rejects.toMatchObject({
+    await expect(
+        service.getLibraryItems("profile-1", "amazon-1"),
+    ).rejects.toMatchObject({
         outcome: "throttled",
         retryAfterMs: 4000,
     });
-    expect(await service.getLibraryItems("amazon-2")).toEqual([]);
+    expect(await service.getLibraryItems("profile-1", "amazon-2")).toEqual([]);
     expect(keys).toEqual([
         "amazongames:user:amazon-1",
         "amazongames:user:amazon-2",
@@ -172,7 +178,9 @@ it("rejects a response after the attempt deadline", async () => {
     });
     try {
         await expect(
-            runPlayerSyncAttempt(() => service.getLibraryItems("amazon-1")),
+            runPlayerSyncAttempt(() =>
+                service.getLibraryItems("profile-1", "amazon-1"),
+            ),
         ).rejects.toMatchObject({ outcome: "failed" });
     } finally {
         clock.mockRestore();
@@ -190,7 +198,7 @@ it("fails cancellation before exposing a library snapshot", async () => {
             }),
     );
     try {
-        const pending = service.getLibraryItems("amazon-1");
+        const pending = service.getLibraryItems("profile-1", "amazon-1");
         const rejected = expect(pending).rejects.toMatchObject({
             outcome: "failed",
         });
@@ -205,8 +213,8 @@ it("shares one complete snapshot between concurrent callers in an attempt", asyn
     post.mockResolvedValueOnce(response(body([item("a")])));
     await runPlayerSyncAttempt(async () => {
         const [one, again] = await Promise.all([
-            service.getLibraryItems("amazon-1"),
-            service.getLibraryItems("amazon-1"),
+            service.getLibraryItems("profile-1", "amazon-1"),
+            service.getLibraryItems("profile-1", "amazon-1"),
         ]);
         expect(one).toBe(again);
     });
@@ -214,10 +222,12 @@ it("shares one complete snapshot between concurrent callers in an attempt", asyn
 });
 
 it("does not request pages when the token cannot be obtained", async () => {
-    auth.getAccessToken.mockRejectedValueOnce(
+    auth.getSession.mockRejectedValueOnce(
         new ProviderSyncError("reauth_required", "reconnect"),
     );
-    await expect(service.getLibraryItems("amazon-1")).rejects.toMatchObject({
+    await expect(
+        service.getLibraryItems("profile-1", "amazon-1"),
+    ).rejects.toMatchObject({
         outcome: "reauth_required",
     });
     expect(post).not.toHaveBeenCalled();

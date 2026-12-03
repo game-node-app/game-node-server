@@ -771,7 +771,7 @@ describe("Amazon Games discovery", () => {
                 )
             ).map((item) => item.id),
         ).toEqual([1, 2, 3]);
-        expect(amazon.getLibraryItems).toHaveBeenCalledWith("account");
+        expect(amazon.getLibraryItems).toHaveBeenCalledWith("owner", "account");
         expect(matched).toHaveBeenCalledWith(
             library.map((entitlement) => entitlement.productId),
             EGameExternalGameCategory.AmazonAdg,

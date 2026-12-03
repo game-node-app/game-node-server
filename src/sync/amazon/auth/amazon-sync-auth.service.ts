@@ -1,6 +1,6 @@
 import { forwardRef, Inject, Injectable } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
-import { Repository } from "typeorm";
+import { EntityManager, Repository } from "typeorm";
 import { InjectQueue } from "@nestjs/bullmq";
 import { Queue } from "bullmq";
 import { randomUUID } from "node:crypto";
@@ -28,7 +28,7 @@ import {
     AMAZON_TOKEN_URL,
     parseAmazonRefreshResponse,
 } from "../amazon-protocol";
-import { AmazonRefreshedToken } from "../amazon-sync.types";
+import { AmazonRefreshedToken, AmazonSession } from "../amazon-sync.types";
 
 const SAFETY_BUFFER_MS = 5 * 60 * 1000;
 
@@ -143,14 +143,18 @@ export class AmazonSyncAuthService {
         };
     }
 
-    private async findConnection(accountId: string): Promise<UserConnection> {
+    /**
+     * Resolves by profile, not by Amazon account: several profiles may link the same
+     * Amazon account, and each must only use and mark its own connection row.
+     */
+    private async findConnection(
+        profileUserId: string,
+        accountId: string,
+    ): Promise<UserConnection> {
         const connection = await this.connectionRepository.findOne({
-            where: {
-                type: EConnectionType.AMAZON_GAMES,
-                sourceUserId: accountId,
-            },
+            where: { type: EConnectionType.AMAZON_GAMES, profileUserId },
         });
-        if (!connection) {
+        if (!connection || connection.sourceUserId !== accountId) {
             throw new ProviderSyncError(
                 "unavailable",
                 `No Amazon Games connection found for account ${accountId}`,
@@ -165,13 +169,65 @@ export class AmazonSyncAuthService {
         return connection;
     }
 
-    public async getAccessToken(accountId: string): Promise<string> {
-        const connection = await this.findConnection(accountId);
+    private session(
+        connectionId: number,
+        credentials: PlaintextConnectionCredentials,
+    ): AmazonSession {
+        const serial = credentials.providerMetadata?.deviceSerial;
+        if (typeof serial !== "string" || !serial.trim()) {
+            throw new ProviderSyncError(
+                "failed",
+                `Missing Amazon Games device serial for connection ${connectionId}`,
+            );
+        }
+        return { accessToken: credentials.accessToken, serial };
+    }
+
+    /**
+     * Runs `work` only while the row is still this connected account and its stored refresh
+     * token is the one this refresh read. Reconnection locks the same row before it replaces
+     * credentials, so a reconnect during the provider call wins instead of being overwritten.
+     */
+    private async whileUnchanged(
+        connectionId: number,
+        accountId: string,
+        refreshToken: string | null,
+        work: (manager: EntityManager) => Promise<unknown>,
+    ): Promise<void> {
+        await this.connectionRepository.manager.transaction(async (manager) => {
+            const row = await manager.findOne(UserConnection, {
+                where: { id: connectionId },
+                lock: { mode: "pessimistic_write" },
+            });
+            const stored = await this.credentialService.getCredentials(
+                connectionId,
+                manager,
+            );
+            if (
+                !row ||
+                row.sourceUserId !== accountId ||
+                row.authStatus !== EConnectionAuthStatus.CONNECTED ||
+                (stored?.refreshToken ?? null) !== refreshToken
+            )
+                throw new ProviderSyncError(
+                    "unavailable",
+                    "Amazon Games connection changed during refresh",
+                );
+            await work(manager);
+        });
+    }
+
+    /** Access token and device serial from one stored credential generation. */
+    public async getSession(
+        profileUserId: string,
+        accountId: string,
+    ): Promise<AmazonSession> {
+        const connection = await this.findConnection(profileUserId, accountId);
         const credentials = await this.credentialService.getCredentials(
             connection.id,
         );
         if (credentials && this.isFresh(credentials.expiresAt))
-            return credentials.accessToken;
+            return this.session(connection.id, credentials);
 
         const lockKey = `amazon-token-refresh-lock:${connection.id}`;
         const lockToken = randomUUID();
@@ -200,13 +256,6 @@ export class AmazonSyncAuthService {
                     "Amazon Games token refresh lock ownership lost",
                 );
         };
-        const requireReauth = async (message: string): Promise<never> => {
-            await assertLock();
-            await this.connectionRepository.manager.transaction((manager) =>
-                markReauthRequired(manager, connection),
-            );
-            throw new ProviderSyncError("reauth_required", message);
-        };
 
         try {
             // Another caller may have refreshed while we waited for the lock.
@@ -225,9 +274,20 @@ export class AmazonSyncAuthService {
             const current = await this.credentialService.getCredentials(
                 connection.id,
             );
+            const requireReauth = async (message: string): Promise<never> => {
+                await assertLock();
+                await this.whileUnchanged(
+                    connection.id,
+                    accountId,
+                    current?.refreshToken ?? null,
+                    (manager) => markReauthRequired(manager, connection),
+                );
+                throw new ProviderSyncError("reauth_required", message);
+            };
             if (!current)
                 return await requireReauth("Missing Amazon Games credentials");
-            if (this.isFresh(current.expiresAt)) return current.accessToken;
+            if (this.isFresh(current.expiresAt))
+                return this.session(connection.id, current);
 
             if (!current.refreshToken) {
                 return await requireReauth(
@@ -253,43 +313,24 @@ export class AmazonSyncAuthService {
                 throw providerFailure("amazongames", err);
             }
 
+            const refreshed = this.refreshedCredentials(token, current);
+            const session = this.session(connection.id, refreshed);
             await assertLock();
-            const connected = await this.connectionRepository.findOne({
-                where: { id: connection.id },
-            });
-            if (
-                !connected ||
-                connected.sourceUserId !== accountId ||
-                connected.authStatus !== EConnectionAuthStatus.CONNECTED
-            )
-                throw new ProviderSyncError(
-                    "unavailable",
-                    "Amazon Games connection changed during refresh",
-                );
-            await this.credentialService.saveCredentials(
+            await this.whileUnchanged(
                 connection.id,
-                this.refreshedCredentials(token, current),
+                accountId,
+                current.refreshToken,
+                (manager) =>
+                    this.credentialService.saveCredentials(
+                        connection.id,
+                        refreshed,
+                        manager,
+                    ),
             );
-            return token.accessToken;
+            return session;
         } finally {
             clearInterval(renewal);
             await releaseTokenLock(this.queue, lockKey, lockToken);
         }
-    }
-
-    /** Device serial from encrypted provider metadata, used for the hardwareHash. */
-    public async getSerial(accountId: string): Promise<string> {
-        const connection = await this.findConnection(accountId);
-        const credentials = await this.credentialService.getCredentials(
-            connection.id,
-        );
-        const serial = credentials?.providerMetadata?.deviceSerial;
-        if (typeof serial !== "string" || !serial.trim()) {
-            throw new ProviderSyncError(
-                "failed",
-                `Missing Amazon Games device serial for connection ${connection.id}`,
-            );
-        }
-        return serial;
     }
 }

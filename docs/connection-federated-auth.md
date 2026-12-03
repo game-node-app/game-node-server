@@ -237,6 +237,11 @@ notification per status transition. This covers Amazon's observed `InvalidValue`
 rejection of an unusable `source_token`; the body returned for a truly revoked
 grant is still pending real-account confirmation. Other 400 bodies, 401/403,
 429, 5xx, timeouts and malformed replies retain credentials and stay retryable.
+Several GameNode profiles may link the same Amazon account. Sync resolves the
+connection by the profile being synced, so each profile uses and marks only its
+own credentials. A refresh saves its token, or marks reconnection, only while
+the row still holds the refresh token it read; a reconnect that lands during
+the Amazon call wins and the refresh result is discarded.
 Deleting the connection removes it and its encrypted credentials locally without
 contacting Amazon. No new environment variable is required.
 

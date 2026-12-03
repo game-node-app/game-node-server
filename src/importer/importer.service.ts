@@ -462,8 +462,10 @@ export class ImporterService {
                 EConnectionType.AMAZON_GAMES,
             )
         ).sourceUserId;
-        const entitlements =
-            await this.amazonSyncService.getLibraryItems(sourceUserId);
+        const entitlements = await this.amazonSyncService.getLibraryItems(
+            userId,
+            sourceUserId,
+        );
         return this.matchUnprocessed(
             userId,
             includeMarked,

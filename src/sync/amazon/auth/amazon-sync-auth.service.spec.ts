@@ -31,7 +31,7 @@ const inMinutes = (m: number) => new Date(Date.now() + m * 60_000);
 const serial = "A1B2C3D4E5F60718293A4B5C6D7E8F90";
 let stored: any;
 let connection: any;
-const manager = {};
+const manager = { findOne: jest.fn(async () => connection) };
 const transaction = jest.fn(async (work) => work(manager));
 const connectionRepo = { findOne: jest.fn(), manager: { transaction } };
 const credentialService = {
@@ -46,12 +46,15 @@ const service = () =>
         credentialService as any,
         queue,
     );
+const token = (auth: AmazonSyncAuthService) =>
+    auth.getSession("profile-1", "amazon-1").then((s) => s.accessToken);
 
 beforeEach(() => {
     jest.clearAllMocks();
     lockValues = new Map();
     connection = {
         id: 7,
+        profileUserId: "profile-1",
         sourceUserId: "amazon-1",
         authStatus: EConnectionAuthStatus.CONNECTED,
     };
@@ -76,9 +79,9 @@ beforeEach(() => {
     setPlayerProviderBudget({ run: (_provider, work) => work() });
 });
 
-describe("AmazonSyncAuthService.getAccessToken", () => {
+describe("AmazonSyncAuthService.getSession", () => {
     it("reuses a token that is valid for more than five minutes", async () => {
-        await expect(service().getAccessToken("amazon-1")).resolves.toBe("old");
+        await expect(token(service())).resolves.toBe("old");
         expect(post).not.toHaveBeenCalled();
     });
 
@@ -91,10 +94,7 @@ describe("AmazonSyncAuthService.getAccessToken", () => {
             } as any;
         });
         const auth = service();
-        const tokens = await Promise.all([
-            auth.getAccessToken("amazon-1"),
-            auth.getAccessToken("amazon-1"),
-        ]);
+        const tokens = await Promise.all([token(auth), token(auth)]);
         expect(tokens).toEqual(["new", "new"]);
         expect(post).toHaveBeenCalledTimes(1);
         expect(credentialService.saveCredentials).toHaveBeenCalledTimes(1);
@@ -118,7 +118,7 @@ describe("AmazonSyncAuthService.getAccessToken", () => {
                 expires_in: 3600,
             },
         } as any);
-        await expect(service().getAccessToken("amazon-1")).resolves.toBe("new");
+        await expect(token(service())).resolves.toBe("new");
         expect(credentialService.saveCredentials).toHaveBeenCalledWith(
             7,
             expect.objectContaining({
@@ -126,6 +126,7 @@ describe("AmazonSyncAuthService.getAccessToken", () => {
                 refreshToken: "refresh-2",
                 providerMetadata: { deviceSerial: serial },
             }),
+            manager,
         );
     });
 
@@ -134,10 +135,11 @@ describe("AmazonSyncAuthService.getAccessToken", () => {
         post.mockResolvedValueOnce({
             data: { access_token: "new", expires_in: 3600 },
         } as any);
-        await expect(service().getAccessToken("amazon-1")).resolves.toBe("new");
+        await expect(token(service())).resolves.toBe("new");
         expect(credentialService.saveCredentials).toHaveBeenCalledWith(
             7,
             expect.objectContaining({ refreshToken: "refresh" }),
+            manager,
         );
     });
 
@@ -156,9 +158,7 @@ describe("AmazonSyncAuthService.getAccessToken", () => {
                 expiresAt: inMinutes(60),
                 providerMetadata: { deviceSerial: serial },
             });
-        await expect(service().getAccessToken("amazon-1")).resolves.toBe(
-            "fresh",
-        );
+        await expect(token(service())).resolves.toBe("fresh");
         expect(post).not.toHaveBeenCalled();
         expect(credentialService.saveCredentials).not.toHaveBeenCalled();
     });
@@ -171,9 +171,9 @@ describe("AmazonSyncAuthService.getAccessToken", () => {
                 data: { access_token: "new", expires_in: 3600 },
             } as any;
         });
-        await expect(
-            service().getAccessToken("amazon-1"),
-        ).rejects.toMatchObject({ outcome: "unavailable" });
+        await expect(token(service())).rejects.toMatchObject({
+            outcome: "unavailable",
+        });
         expect(credentialService.saveCredentials).not.toHaveBeenCalled();
         expect(markReauthRequired).not.toHaveBeenCalled();
     });
@@ -184,10 +184,10 @@ describe("AmazonSyncAuthService.getAccessToken", () => {
             response: { status: 400, data: { error: "invalid_grant" } },
         });
         const auth = service();
-        await expect(auth.getAccessToken("amazon-1")).rejects.toMatchObject({
+        await expect(token(auth)).rejects.toMatchObject({
             outcome: "reauth_required",
         });
-        await expect(auth.getAccessToken("amazon-1")).rejects.toMatchObject({
+        await expect(token(auth)).rejects.toMatchObject({
             outcome: "reauth_required",
         });
         expect(transaction).toHaveBeenCalledTimes(1);
@@ -204,10 +204,10 @@ describe("AmazonSyncAuthService.getAccessToken", () => {
             },
         });
         const auth = service();
-        await expect(auth.getAccessToken("amazon-1")).rejects.toMatchObject({
+        await expect(token(auth)).rejects.toMatchObject({
             outcome: "reauth_required",
         });
-        await expect(auth.getAccessToken("amazon-1")).rejects.toMatchObject({
+        await expect(token(auth)).rejects.toMatchObject({
             outcome: "reauth_required",
         });
         expect(post).toHaveBeenCalledTimes(1);
@@ -222,9 +222,9 @@ describe("AmazonSyncAuthService.getAccessToken", () => {
     ])("treats a 400 %j rejection as terminal", async (data) => {
         stored.expiresAt = inMinutes(1);
         post.mockRejectedValueOnce({ response: { status: 400, data } });
-        await expect(
-            service().getAccessToken("amazon-1"),
-        ).rejects.toMatchObject({ outcome: "reauth_required" });
+        await expect(token(service())).rejects.toMatchObject({
+            outcome: "reauth_required",
+        });
         expect(transaction).toHaveBeenCalledTimes(1);
     });
 
@@ -235,10 +235,10 @@ describe("AmazonSyncAuthService.getAccessToken", () => {
             providerMetadata: { deviceSerial: serial },
         };
         const auth = service();
-        await expect(auth.getAccessToken("amazon-1")).rejects.toMatchObject({
+        await expect(token(auth)).rejects.toMatchObject({
             outcome: "reauth_required",
         });
-        await expect(auth.getAccessToken("amazon-1")).rejects.toMatchObject({
+        await expect(token(auth)).rejects.toMatchObject({
             outcome: "reauth_required",
         });
         expect(post).not.toHaveBeenCalled();
@@ -276,9 +276,7 @@ describe("AmazonSyncAuthService.getAccessToken", () => {
             stored.expiresAt = inMinutes(1);
             const before = { ...stored };
             post.mockRejectedValueOnce({ response: { status, data } });
-            await expect(
-                service().getAccessToken("amazon-1"),
-            ).rejects.toBeDefined();
+            await expect(token(service())).rejects.toBeDefined();
             expect(stored).toEqual(before);
             expect(markReauthRequired).not.toHaveBeenCalled();
             expect(credentialService.saveCredentials).not.toHaveBeenCalled();
@@ -291,9 +289,7 @@ describe("AmazonSyncAuthService.getAccessToken", () => {
             stored.expiresAt = inMinutes(1);
             const before = { ...stored };
             post.mockRejectedValueOnce({ response: { status } });
-            await expect(
-                service().getAccessToken("amazon-1"),
-            ).rejects.toBeDefined();
+            await expect(token(service())).rejects.toBeDefined();
             expect(stored).toEqual(before);
             expect(markReauthRequired).not.toHaveBeenCalled();
             expect(lockValues.size).toBe(0);
@@ -310,9 +306,7 @@ describe("AmazonSyncAuthService.getAccessToken", () => {
         stored.expiresAt = inMinutes(1);
         const before = { ...stored };
         post.mockResolvedValueOnce({ data } as any);
-        await expect(
-            service().getAccessToken("amazon-1"),
-        ).rejects.toBeDefined();
+        await expect(token(service())).rejects.toBeDefined();
         expect(stored).toEqual(before);
         expect(markReauthRequired).not.toHaveBeenCalled();
         expect(lockValues.size).toBe(0);
@@ -320,21 +314,72 @@ describe("AmazonSyncAuthService.getAccessToken", () => {
 
     it("fails with unavailable when no connection exists", async () => {
         connectionRepo.findOne.mockResolvedValueOnce(null);
-        await expect(
-            service().getAccessToken("amazon-1"),
-        ).rejects.toMatchObject({ outcome: "unavailable" });
+        await expect(token(service())).rejects.toMatchObject({
+            outcome: "unavailable",
+        });
     });
 });
 
-describe("AmazonSyncAuthService.getSerial", () => {
-    it("returns the encrypted provider metadata serial", async () => {
-        await expect(service().getSerial("amazon-1")).resolves.toBe(serial);
+describe("AmazonSyncAuthService connection ownership", () => {
+    it("looks up the connection by the synced profile, not by the Amazon account", async () => {
+        await token(service());
+        expect(connectionRepo.findOne).toHaveBeenCalledWith({
+            where: { type: "amazongames", profileUserId: "profile-1" },
+        });
+    });
+
+    it("fails when the profile's row now links another Amazon account", async () => {
+        connection.sourceUserId = "amazon-2";
+        await expect(token(service())).rejects.toMatchObject({
+            outcome: "unavailable",
+        });
+        expect(credentialService.getCredentials).not.toHaveBeenCalled();
+    });
+
+    it("keeps credentials saved by a reconnect during the refresh call", async () => {
+        stored.expiresAt = inMinutes(1);
+        post.mockImplementationOnce(async () => {
+            stored = {
+                ...stored,
+                accessToken: "reconnected",
+                refreshToken: "refresh-new",
+            };
+            return { data: { access_token: "new", expires_in: 3600 } } as any;
+        });
+        await expect(token(service())).rejects.toMatchObject({
+            outcome: "unavailable",
+        });
+        expect(credentialService.saveCredentials).not.toHaveBeenCalled();
+        expect(stored.refreshToken).toBe("refresh-new");
+    });
+
+    it("does not mark a reconnected row for reauthentication after the old grant is rejected", async () => {
+        stored.expiresAt = inMinutes(1);
+        post.mockImplementationOnce(async () => {
+            stored = { ...stored, refreshToken: "refresh-new" };
+            throw {
+                response: { status: 400, data: { error: "invalid_grant" } },
+            };
+        });
+        await expect(token(service())).rejects.toMatchObject({
+            outcome: "unavailable",
+        });
+        expect(markReauthRequired).not.toHaveBeenCalled();
+        expect(connection.authStatus).toBe(EConnectionAuthStatus.CONNECTED);
+    });
+});
+
+describe("AmazonSyncAuthService.getSession serial", () => {
+    it("returns the serial from the same credentials as the token", async () => {
+        await expect(
+            service().getSession("profile-1", "amazon-1"),
+        ).resolves.toEqual({ accessToken: "old", serial });
     });
 
     it("fails when the stored serial is missing", async () => {
         stored.providerMetadata = null;
-        await expect(service().getSerial("amazon-1")).rejects.toMatchObject({
-            outcome: "failed",
-        });
+        await expect(
+            service().getSession("profile-1", "amazon-1"),
+        ).rejects.toMatchObject({ outcome: "failed" });
     });
 });

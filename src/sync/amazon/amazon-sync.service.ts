@@ -62,10 +62,13 @@ export class AmazonSyncService {
 
     @PlayerLibrarySnapshot()
     public async getLibraryItems(
+        profileUserId: string,
         accountId: string,
     ): Promise<AmazonEntitlement[]> {
-        const accessToken = await this.authService.getAccessToken(accountId);
-        const serial = await this.authService.getSerial(accountId);
+        const { accessToken, serial } = await this.authService.getSession(
+            profileUserId,
+            accountId,
+        );
         const entitlements = new Map<string, AmazonEntitlement>();
         const cursors = new Set<string>();
         let cursor: string | undefined;

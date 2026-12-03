@@ -22,3 +22,9 @@ export interface AmazonEntitlementPage {
     entitlements: AmazonEntitlement[];
     nextToken?: string;
 }
+
+/** Access token and device serial read from the same stored credential generation. */
+export interface AmazonSession {
+    accessToken: string;
+    serial: string;
+}

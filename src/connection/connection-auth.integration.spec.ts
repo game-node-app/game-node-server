@@ -157,6 +157,9 @@ describe("connection auth on disposable MySQL and Redis", () => {
                 credentials,
             );
             await service.delete(connection.profileUserId, connection.id);
+            // mockRestore clears call history, so check the calls before it.
+            expect(post).not.toHaveBeenCalled();
+            expect(get).not.toHaveBeenCalled();
         } finally {
             post.mockRestore();
             get.mockRestore();
@@ -167,8 +170,6 @@ describe("connection auth on disposable MySQL and Redis", () => {
                 .findOneBy({ id: connection.id }),
         ).toBeNull();
         expect(await credentials.getCredentials(connection.id)).toBeNull();
-        expect(post).not.toHaveBeenCalled();
-        expect(get).not.toHaveBeenCalled();
     });
 
     it("changes and clears an existing collection without resetting sync or credentials", async () => {

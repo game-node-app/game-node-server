@@ -82,7 +82,7 @@ Add `amazongames` to notification provider DTO enums and the re-auth preview dis
 
 ## Risks / Trade-offs
 
-- [Unofficial, launcher-impersonating endpoints] → Keep all constants in `amazon-protocol.ts` with pinned evidence; gate rollout on a real-account smoke; a breaking change disables only this provider through registry removal.
+- [Unofficial, launcher-impersonating endpoints] → Keep all constants in `amazon-protocol.ts` with pinned evidence; gate rollout on a real-account smoke. A breaking change disables only this provider by reverting all of its wiring together: the `AMAZON_GAMES` entry in `ConnectionProviderRegistry`, the `registerAuthStrategy(AMAZON_GAMES, …)` call and the `AmazonConnectionAuthProvider` injection in `ConnectionsModule`, the `registerSyncHandlers(AMAZON_GAMES, …)` call in `ImporterService`, and `AMAZON_GAMES` in the importer and importer-watch viability lists. Both register calls throw for an unregistered type during module init, so removing only the registry entry stops the server from starting.
 - [Account-security perception and leftover devices] → Users sign in on amazon.com and see a registered launcher device, which stays after disconnecting (D4). Handoff copy must say GameNode registers a device and explain how to remove it on Amazon. Revisit if users report accumulated devices.
 - [Unknown identity field, ID format and non-game entitlements] → Task 1.1 captures redacted fixtures before code depends on them; no guessed identity, normalization or exclusion ships.
 - [Low `AmazonAdg` coverage in IGDB] → Unmapped titles enter curation with names so moderators/agents can map them; expect a higher unmapped ratio than Steam/GOG.
