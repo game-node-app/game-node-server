@@ -115,6 +115,7 @@ export class GameObtainedAchievementService {
                 "No GOG connection for achievement sync",
             );
         const achievements = await this.gogSyncService.getAchievements(
+            userId,
             connection.sourceUserId,
             externalGame.uid,
         );
@@ -259,6 +260,7 @@ export class GameObtainedAchievementService {
         const titleId = await this.xboxSyncService.getTitleIdByPFN(titlePFN);
 
         const achievements = await this.xboxSyncService.getObtainedAchievements(
+            userId,
             userConnection.sourceUserId,
             titleId,
         );

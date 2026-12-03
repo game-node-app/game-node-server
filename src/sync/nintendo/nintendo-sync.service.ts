@@ -30,9 +30,13 @@ export class NintendoSyncService {
     /** Visible Switch and Switch 2 entries of the account; an empty history is a valid result. */
     @PlayerLibrarySnapshot()
     public async getPlayHistory(
+        profileUserId: string,
         accountId: string,
     ): Promise<NintendoPlayEntry[]> {
-        const accessToken = await this.authService.getAccessToken(accountId);
+        const accessToken = await this.authService.getAccessToken(
+            profileUserId,
+            accountId,
+        );
         const data = await cancellableProviderCall(
             `nintendo:user:${accountId}`,
             async (signal) =>

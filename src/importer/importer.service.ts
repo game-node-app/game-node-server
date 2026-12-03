@@ -301,7 +301,10 @@ export class ImporterService {
             )
         ).sourceUserId;
 
-        const allGames = await this.xboxSyncService.getAllGames(sourceUserId);
+        const allGames = await this.xboxSyncService.getAllGames(
+            userId,
+            sourceUserId,
+        );
 
         const platformsMap =
             await this.gameRepositoryService.getGamePlatformsMap(
@@ -346,7 +349,10 @@ export class ImporterService {
             )
         ).sourceUserId;
 
-        const items = await this.epicSyncService.getLibraryItems(sourceUserId);
+        const items = await this.epicSyncService.getLibraryItems(
+            userId,
+            sourceUserId,
+        );
 
         return this.matchUnprocessed(
             userId,
@@ -379,7 +385,10 @@ export class ImporterService {
             )
         ).sourceUserId;
         const accountId = sourceUserId;
-        const ids = await this.gogSyncService.getLibraryItems(accountId);
+        const ids = await this.gogSyncService.getLibraryItems(
+            userId,
+            accountId,
+        );
         return this.matchUnprocessed(
             userId,
             includeMarked,
@@ -408,8 +417,10 @@ export class ImporterService {
             )
         ).sourceUserId;
 
-        const entries =
-            await this.nintendoSyncService.getPlayHistory(sourceUserId);
+        const entries = await this.nintendoSyncService.getPlayHistory(
+            userId,
+            sourceUserId,
+        );
         const byTitle = Map.groupBy(entries, (entry) => entry.titleId);
         return this.matchUnprocessed(
             userId,

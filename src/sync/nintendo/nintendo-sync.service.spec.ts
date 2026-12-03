@@ -27,7 +27,7 @@ beforeEach(() => {
 describe("NintendoSyncService.getPlayHistory", () => {
     it("normalizes an entry, upper-cases the title ID and sends the locale", async () => {
         respond({ playHistories: [entry()], hiddenTitleList: [] });
-        const result = await service.getPlayHistory("acct");
+        const result = await service.getPlayHistory("profile-1", "acct");
         expect(result).toEqual([
             {
                 titleId: "0100ABCDEF123000",
@@ -51,13 +51,17 @@ describe("NintendoSyncService.getPlayHistory", () => {
                 { ...entry(), platform: undefined, deviceType: "BEE" },
             ],
         });
-        expect((await service.getPlayHistory("acct"))[0].platform).toBe("BEE");
+        expect(
+            (await service.getPlayHistory("profile-1", "acct"))[0].platform,
+        ).toBe("BEE");
     });
 
     it("fails as incomplete on an invalid entry without logging values", async () => {
         const errors = jest.spyOn((service as any).logger, "error");
         respond({ playHistories: [entry({ titleId: "secret-value" })] });
-        await expect(service.getPlayHistory("acct")).rejects.toMatchObject({
+        await expect(
+            service.getPlayHistory("profile-1", "acct"),
+        ).rejects.toMatchObject({
             outcome: "incomplete",
         });
         expect(errors.mock.calls[0][0]).toContain("titleId");
@@ -66,14 +70,18 @@ describe("NintendoSyncService.getPlayHistory", () => {
 
     it("fails as incomplete without playHistories", async () => {
         respond({});
-        await expect(service.getPlayHistory("acct")).rejects.toMatchObject({
+        await expect(
+            service.getPlayHistory("profile-1", "acct"),
+        ).rejects.toMatchObject({
             outcome: "incomplete",
         });
     });
 
     it("returns [] for an empty history", async () => {
         respond({ playHistories: [], hiddenTitleList: [] });
-        await expect(service.getPlayHistory("acct")).resolves.toEqual([]);
+        await expect(
+            service.getPlayHistory("profile-1", "acct"),
+        ).resolves.toEqual([]);
     });
 
     it("drops hidden titles in string and object form", async () => {
@@ -88,12 +96,14 @@ describe("NintendoSyncService.getPlayHistory", () => {
                 { titleId: "0100000000000002" },
             ],
         });
-        const result = await service.getPlayHistory("acct");
+        const result = await service.getPlayHistory("profile-1", "acct");
         expect(result.map((e) => e.titleId)).toEqual(["0100000000000003"]);
     });
 
     it("skips other platforms without failing", async () => {
         respond({ playHistories: [entry({ platform: "XYZ" }), entry()] });
-        await expect(service.getPlayHistory("acct")).resolves.toHaveLength(1);
+        await expect(
+            service.getPlayHistory("profile-1", "acct"),
+        ).resolves.toHaveLength(1);
     });
 });

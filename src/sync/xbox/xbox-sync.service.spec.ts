@@ -21,8 +21,9 @@ beforeEach(() => {
 describe("Xbox credential separation between player and catalog methods", () => {
     it("getAllGames invokes getUserAuthCredentials with the target player XUID", async () => {
         request.mockResolvedValueOnce({ titles: [] } as any);
-        await service.getAllGames("player-xuid-1");
+        await service.getAllGames("profile-1", "player-xuid-1");
         expect(authService.getUserAuthCredentials).toHaveBeenCalledWith(
+            "profile-1",
             "player-xuid-1",
         );
         expect(authService.getCatalogAuthCredentials).not.toHaveBeenCalled();
@@ -32,8 +33,11 @@ describe("Xbox credential separation between player and catalog methods", () => 
         request.mockResolvedValueOnce({
             statlistscollection: [{ stats: [] }],
         } as any);
-        await service.getBatchMinutesPlayed("player-xuid-2", ["title-1"]);
+        await service.getBatchMinutesPlayed("profile-1", "player-xuid-2", [
+            "title-1",
+        ]);
         expect(authService.getUserAuthCredentials).toHaveBeenCalledWith(
+            "profile-1",
             "player-xuid-2",
         );
         expect(authService.getCatalogAuthCredentials).not.toHaveBeenCalled();
@@ -44,8 +48,13 @@ describe("Xbox credential separation between player and catalog methods", () => 
             achievements: [],
             pagingInfo: { continuationToken: null },
         } as any);
-        await service.getObtainedAchievements("player-xuid-3", "title-1");
+        await service.getObtainedAchievements(
+            "profile-1",
+            "player-xuid-3",
+            "title-1",
+        );
         expect(authService.getUserAuthCredentials).toHaveBeenCalledWith(
+            "profile-1",
             "player-xuid-3",
         );
         expect(authService.getCatalogAuthCredentials).not.toHaveBeenCalled();
@@ -88,6 +97,7 @@ describe("Xbox statistics batches", () => {
                     }) as any,
             );
             const result = await service.getBatchMinutesPlayed(
+                "profile-1",
                 "source-user",
                 titles,
             );
@@ -110,6 +120,7 @@ describe("Xbox empty and incomplete statistics", () => {
             statlistscollection: [{ stats: [{ titleid: "1000", value: "1" }] }],
         } as any);
         const result = await service.getBatchMinutesPlayed(
+            "profile-1",
             "source-user",
             Array.from({ length: 1001 }, (_, i) => String(i)),
         );
@@ -130,7 +141,9 @@ describe("Xbox empty and incomplete statistics", () => {
         async (response) => {
             request.mockResolvedValue(response as any);
             await expect(
-                service.getBatchMinutesPlayed("source-user", ["1"]),
+                service.getBatchMinutesPlayed("profile-1", "source-user", [
+                    "1",
+                ]),
             ).rejects.toThrow("Incomplete Xbox statistics response");
             expect(request).toHaveBeenCalledTimes(1);
         },
@@ -145,6 +158,7 @@ describe("Xbox empty and incomplete statistics", () => {
             .mockRejectedValueOnce(failure);
         await expect(
             service.getBatchMinutesPlayed(
+                "profile-1",
                 "source-user",
                 Array.from({ length: 1001 }, (_, i) => String(i)),
             ),
@@ -169,7 +183,7 @@ describe("Xbox complete achievement pages", () => {
             .mockResolvedValueOnce(page(["1"], "next") as any)
             .mockResolvedValueOnce(page(["2"], null) as any);
         await expect(
-            service.getObtainedAchievements("user", "title"),
+            service.getObtainedAchievements("profile-1", "user", "title"),
         ).resolves.toEqual([item("1"), item("2")]);
         expect(request.mock.calls.map(([config]) => config!.params)).toEqual([
             { titleId: "title", maxItems: 1000 },
@@ -180,7 +194,7 @@ describe("Xbox complete achievement pages", () => {
     it("accepts a confirmed empty result", async () => {
         request.mockResolvedValue(page([], null, 0) as any);
         await expect(
-            service.getObtainedAchievements("user", "title"),
+            service.getObtainedAchievements("profile-1", "user", "title"),
         ).resolves.toEqual([]);
     });
 
@@ -202,7 +216,7 @@ describe("Xbox complete achievement pages", () => {
                 .mockResolvedValueOnce(page(["1"], "next") as any)
                 .mockResolvedValueOnce(second as any);
             await expect(
-                service.getObtainedAchievements("user", "title"),
+                service.getObtainedAchievements("profile-1", "user", "title"),
             ).rejects.toThrow();
             expect(request).toHaveBeenCalledTimes(2);
             expect(set).not.toHaveBeenCalled();
@@ -214,7 +228,7 @@ describe("Xbox complete achievement pages", () => {
             .mockResolvedValueOnce(page(["1"], "next") as any)
             .mockRejectedValueOnce(new Error("page failed"));
         await expect(
-            service.getObtainedAchievements("user", "title"),
+            service.getObtainedAchievements("profile-1", "user", "title"),
         ).rejects.toThrow("page failed");
     });
 });
@@ -227,7 +241,9 @@ describe("Xbox TitleHub completeness", () => {
                 titleId: String(i),
             }));
             request.mockResolvedValue({ titles } as any);
-            await expect(service.getAllGames("user")).resolves.toEqual(titles);
+            await expect(
+                service.getAllGames("profile-1", "user"),
+            ).resolves.toEqual(titles);
             expect(request.mock.calls[0][0]!.params).toEqual({
                 maxItems: 5000,
             });
@@ -254,9 +270,9 @@ describe("Xbox TitleHub completeness", () => {
                 set,
             } as any);
             request.mockResolvedValue(response as any);
-            await expect(service.getAllGames("user")).rejects.toThrow(
-                "Incomplete Xbox TitleHub library response",
-            );
+            await expect(
+                service.getAllGames("profile-1", "user"),
+            ).rejects.toThrow("Incomplete Xbox TitleHub library response");
             expect(request).toHaveBeenCalledTimes(1);
             expect(set).not.toHaveBeenCalled();
         },
@@ -274,7 +290,7 @@ it("uses token exhaustion when Xbox cannot supply a total", async () => {
             pagingInfo: { continuationToken: null },
         } as any);
     await expect(
-        service.getObtainedAchievements("user", "title"),
+        service.getObtainedAchievements("profile-1", "user", "title"),
     ).resolves.toHaveLength(2);
 });
 
@@ -284,14 +300,14 @@ it("checks the documented Xbox totalItems field", async () => {
         pagingInfo: { continuationToken: null, totalItems: 1 },
     } as any);
     await expect(
-        service.getObtainedAchievements("user", "title"),
+        service.getObtainedAchievements("profile-1", "user", "title"),
     ).rejects.toThrow("Incomplete Xbox achievement total");
 });
 
 it("rejects missing Xbox continuation metadata", async () => {
     request.mockResolvedValue({ achievements: [], pagingInfo: {} } as any);
     await expect(
-        service.getObtainedAchievements("user", "title"),
+        service.getObtainedAchievements("profile-1", "user", "title"),
     ).rejects.toThrow("Incomplete Xbox achievement response");
 });
 
@@ -305,7 +321,7 @@ it("bounds Xbox pages even when every token and identity is new", async () => {
         } as any;
     });
     await expect(
-        service.getObtainedAchievements("user", "title"),
+        service.getObtainedAchievements("profile-1", "user", "title"),
     ).rejects.toThrow("page limit exceeded");
     expect(request).toHaveBeenCalledTimes(1000);
 });

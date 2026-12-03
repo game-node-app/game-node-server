@@ -64,7 +64,9 @@ beforeEach(() => {
 
 describe("GogSyncAuthService.getAccessToken", () => {
     it("reuses a token that is valid for more than five minutes", async () => {
-        await expect(service().getAccessToken("123")).resolves.toBe("old");
+        await expect(
+            service().getAccessToken("profile-1", "123"),
+        ).resolves.toBe("old");
         expect(get).not.toHaveBeenCalled();
     });
 
@@ -83,8 +85,8 @@ describe("GogSyncAuthService.getAccessToken", () => {
         });
         const auth = service();
         const tokens = await Promise.all([
-            auth.getAccessToken("123"),
-            auth.getAccessToken("123"),
+            auth.getAccessToken("profile-1", "123"),
+            auth.getAccessToken("profile-1", "123"),
         ]);
         expect(tokens).toEqual(["new", "new"]);
         expect(get).toHaveBeenCalledTimes(1);
@@ -104,7 +106,9 @@ describe("GogSyncAuthService.getAccessToken", () => {
                 },
             },
         });
-        await expect(service().getAccessToken("123")).rejects.toMatchObject({
+        await expect(
+            service().getAccessToken("profile-1", "123"),
+        ).rejects.toMatchObject({
             outcome: "reauth_required",
         });
         expect(transaction).toHaveBeenCalledTimes(1);
@@ -113,7 +117,9 @@ describe("GogSyncAuthService.getAccessToken", () => {
 
     it("sets reauth_required when no refresh token is stored", async () => {
         stored = { accessToken: "old", expiresAt: inMinutes(1) };
-        await expect(service().getAccessToken("123")).rejects.toMatchObject({
+        await expect(
+            service().getAccessToken("profile-1", "123"),
+        ).rejects.toMatchObject({
             outcome: "reauth_required",
         });
         expect(get).not.toHaveBeenCalled();
@@ -123,7 +129,9 @@ describe("GogSyncAuthService.getAccessToken", () => {
 
     it("fails fast for a connection that already needs reauth", async () => {
         connection.authStatus = EConnectionAuthStatus.REAUTH_REQUIRED;
-        await expect(service().getAccessToken("123")).rejects.toMatchObject({
+        await expect(
+            service().getAccessToken("profile-1", "123"),
+        ).rejects.toMatchObject({
             outcome: "reauth_required",
         });
         expect(transaction).not.toHaveBeenCalled();
@@ -135,7 +143,9 @@ it("retains the current grant when refresh omits a replacement", async () => {
     get.mockResolvedValueOnce({
         data: { access_token: "new", expires_in: 3600 },
     });
-    await expect(service().getAccessToken("123")).resolves.toBe("new");
+    await expect(service().getAccessToken("profile-1", "123")).resolves.toBe(
+        "new",
+    );
     expect(stored.refreshToken).toBe("refresh");
 });
 
@@ -145,7 +155,9 @@ it.each([429, 500])(
         stored.expiresAt = inMinutes(1);
         const before = { ...stored };
         get.mockRejectedValueOnce({ response: { status } });
-        await expect(service().getAccessToken("123")).rejects.toBeDefined();
+        await expect(
+            service().getAccessToken("profile-1", "123"),
+        ).rejects.toBeDefined();
         expect(stored).toEqual(before);
         expect(markReauthRequired).not.toHaveBeenCalled();
         expect(lockValues.size).toBe(0);
@@ -167,7 +179,9 @@ it.each(["mismatch", "lock-lost", "malformed", "reconnected"])(
                 },
             };
         });
-        await expect(service().getAccessToken("123")).rejects.toBeDefined();
+        await expect(
+            service().getAccessToken("profile-1", "123"),
+        ).rejects.toBeDefined();
         expect(credentialService.saveCredentials).not.toHaveBeenCalled();
         expect(markReauthRequired).not.toHaveBeenCalled();
     },
@@ -175,7 +189,9 @@ it.each(["mismatch", "lock-lost", "malformed", "reconnected"])(
 
 it("marks missing credentials for reauthentication under the lock", async () => {
     stored = null;
-    await expect(service().getAccessToken("123")).rejects.toMatchObject({
+    await expect(
+        service().getAccessToken("profile-1", "123"),
+    ).rejects.toMatchObject({
         outcome: "reauth_required",
     });
     expect(markReauthRequired).toHaveBeenCalledTimes(1);
@@ -189,7 +205,7 @@ it("reports catalogue unavailable when no connected account is usable", async ()
         credentialService as any,
         queue,
     );
-    await expect(auth.getCatalogueAccountId()).rejects.toMatchObject({
+    await expect(auth.getCatalogueConnection()).rejects.toMatchObject({
         outcome: "unavailable",
     });
 });

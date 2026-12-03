@@ -23,8 +23,16 @@ export class EpicSyncService {
 
     constructor(private readonly authService: EpicSyncAuthService) {}
 
-    private async get<T>(accountId: string, url: string, params?: object) {
-        const accessToken = await this.authService.getAccessToken(accountId);
+    private async get<T>(
+        profileUserId: string,
+        accountId: string,
+        url: string,
+        params?: object,
+    ) {
+        const accessToken = await this.authService.getAccessToken(
+            profileUserId,
+            accountId,
+        );
         return cancellableProviderCall(
             `epicgames:user:${accountId}`,
             async (signal) =>
@@ -42,6 +50,7 @@ export class EpicSyncService {
     /** Returns every library item of the account, across all cursor pages, minus Unreal Engine assets. */
     @PlayerLibrarySnapshot()
     public async getLibraryItems(
+        profileUserId: string,
         accountId: string,
     ): Promise<EpicLibraryItem[]> {
         const items: EpicLibraryItem[] = [];
@@ -50,7 +59,7 @@ export class EpicSyncService {
             const page = await this.get<{
                 records?: EpicLibraryItem[];
                 responseMetadata?: { nextCursor?: string };
-            }>(accountId, `${LIBRARY_API}/items`, {
+            }>(profileUserId, accountId, `${LIBRARY_API}/items`, {
                 includeMetadata: true,
                 cursor,
             });
@@ -78,8 +87,12 @@ export class EpicSyncService {
     }
 
     /** Total playtime per app, in seconds. */
-    public async getPlaytime(accountId: string): Promise<EpicPlaytimeEntry[]> {
+    public async getPlaytime(
+        profileUserId: string,
+        accountId: string,
+    ): Promise<EpicPlaytimeEntry[]> {
         const entries = await this.get<EpicPlaytimeEntry[]>(
+            profileUserId,
             accountId,
             `${LIBRARY_API}/playtime/account/${encodeURIComponent(accountId)}/all`,
         );
@@ -97,6 +110,7 @@ export class EpicSyncService {
      * Prefers the item that is not an add-on. Failures are logged and return undefined.
      */
     public async getCatalogTitle(
+        profileUserId: string,
         accountId: string,
         namespace: string,
         catalogItemIds: string[],
@@ -112,6 +126,7 @@ export class EpicSyncService {
             const items = await this.get<
                 Record<string, { title?: string; mainGameItem?: unknown }>
             >(
+                profileUserId,
                 accountId,
                 `${CATALOG_API}/${encodeURIComponent(namespace)}/bulk/items`,
                 params,
