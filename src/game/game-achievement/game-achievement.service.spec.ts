@@ -287,8 +287,8 @@ describe("GOG catalogue account context", () => {
         });
         await service.findAllByExternalGameIdForSync(5, "two");
         expect(gog.getAchievements.mock.calls).toEqual([
-            ["123", "100"],
-            ["456", "100"],
+            ["one", "123", "100"],
+            ["two", "456", "100"],
         ]);
         expect(gog.getCatalogueAchievements).not.toHaveBeenCalled();
     });

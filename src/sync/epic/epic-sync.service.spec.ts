@@ -31,7 +31,7 @@ describe("EpicSyncService", () => {
             data: { records: [record("other", "b")], responseMetadata: {} },
         });
 
-        const items = await service.getLibraryItems("acct-1");
+        const items = await service.getLibraryItems("profile-1", "acct-1");
 
         expect(items.map((i) => i.appName)).toEqual(["a", "b"]);
         expect(get).toHaveBeenCalledTimes(2);
@@ -49,7 +49,9 @@ describe("EpicSyncService", () => {
         get.mockResolvedValue({
             data: { records: [], responseMetadata: { nextCursor: "same" } },
         });
-        await expect(service.getLibraryItems("acct-1")).rejects.toMatchObject({
+        await expect(
+            service.getLibraryItems("profile-1", "acct-1"),
+        ).rejects.toMatchObject({
             outcome: "incomplete",
         });
     });
@@ -58,9 +60,9 @@ describe("EpicSyncService", () => {
         get.mockResolvedValueOnce({
             data: [{ artifactId: "a", totalTime: 7200 }],
         });
-        await expect(service.getPlaytime("acct-2")).resolves.toEqual([
-            { artifactId: "a", totalTime: 7200 },
-        ]);
+        await expect(
+            service.getPlaytime("profile-1", "acct-2"),
+        ).resolves.toEqual([{ artifactId: "a", totalTime: 7200 }]);
         expect(get.mock.calls[0][0]).toContain("/playtime/account/acct-2/all");
         expect(budgetRun.mock.calls[0][0]).toBe("epicgames:user:acct-2");
     });
@@ -76,7 +78,10 @@ describe("EpicSyncService", () => {
             },
         });
         await expect(
-            service.getCatalogTitle("acct-1", "ns", ["dlc", "base"]),
+            service.getCatalogTitle("profile-1", "acct-1", "ns", [
+                "dlc",
+                "base",
+            ]),
         ).resolves.toBe("Game");
         expect(get.mock.calls[0][0]).toContain("/ns/bulk/items");
         expect(String(get.mock.calls[0][1]?.params)).toContain(
@@ -87,7 +92,7 @@ describe("EpicSyncService", () => {
     it("returns no title when the catalog lookup fails", async () => {
         get.mockRejectedValueOnce(new Error("503"));
         await expect(
-            service.getCatalogTitle("acct-1", "ns", ["a"]),
+            service.getCatalogTitle("profile-1", "acct-1", "ns", ["a"]),
         ).resolves.toBeUndefined();
     });
 });

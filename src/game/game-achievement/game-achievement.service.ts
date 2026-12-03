@@ -254,6 +254,7 @@ export class GameAchievementService {
                             "No GOG connection for achievement sync",
                         );
                     achievements = await this.gogSyncService.getAchievements(
+                        userId,
                         connection.sourceUserId,
                         externalGame.uid,
                     );

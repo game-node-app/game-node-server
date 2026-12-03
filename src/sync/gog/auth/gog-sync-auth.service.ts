@@ -16,6 +16,7 @@ import { PLAYER_PROVIDER_BUDGET_QUEUE } from "../../player-provider-budget.servi
 import { UserConnection } from "../../../connection/entity/user-connection.entity";
 import { ConnectionCredentialService } from "../../../connection/connection-credential.service";
 import { markReauthRequired } from "../../../connection/mark-reauth-required";
+import { findProfileConnection } from "../../../connection/find-profile-connection";
 import {
     EConnectionAuthStatus,
     EConnectionType,
@@ -34,7 +35,8 @@ export class GogSyncAuthService {
         private readonly queue: Queue,
     ) {}
 
-    public async getCatalogueAccountId(): Promise<string> {
+    /** Any connection whose token currently works, for account-independent catalogue reads. */
+    public async getCatalogueConnection(): Promise<UserConnection> {
         const connections = await this.connectionRepository.find({
             where: {
                 type: EConnectionType.GOG,
@@ -43,8 +45,11 @@ export class GogSyncAuthService {
         });
         for (const connection of connections) {
             try {
-                await this.getAccessToken(connection.sourceUserId);
-                return connection.sourceUserId;
+                await this.getAccessToken(
+                    connection.profileUserId,
+                    connection.sourceUserId,
+                );
+                return connection;
             } catch {
                 /* Try another connected account without exposing credentials. */
             }
@@ -62,13 +67,16 @@ export class GogSyncAuthService {
         );
     }
 
-    public async getAccessToken(accountId: string): Promise<string> {
-        const connection = await this.connectionRepository.findOne({
-            where: {
-                type: EConnectionType.GOG,
-                sourceUserId: accountId,
-            },
-        });
+    public async getAccessToken(
+        profileUserId: string,
+        accountId: string,
+    ): Promise<string> {
+        const connection = await findProfileConnection(
+            this.connectionRepository,
+            EConnectionType.GOG,
+            profileUserId,
+            accountId,
+        );
         if (!connection) {
             throw new ProviderSyncError(
                 "unavailable",
