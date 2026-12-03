@@ -27,6 +27,8 @@ const periodDays: Record<string, number> = {
     year: 365,
 };
 const preparedPeriods = ["day", "week", "month", "quarter", "half_year", "year", "all"];
+// Month-or-longer windows barely move in 6 h, so the scheduler refreshes them once a day.
+const shortPeriods = ["day", "week"];
 // Game order after score: combined IGDB rating count (falling back to critic count), newest release (unknown last), then native ID as the unique tie-breaker.
 const gameTieBreak = "COALESCE(g.totalRatingCount, g.aggregatedRatingCount, 0) DESC, g.firstReleaseDate DESC, g.id ASC";
 // Review scores only need review targets; without this every score part aggregates all ~470k game metric rows.
@@ -45,13 +47,15 @@ function safeCount(value: unknown): number {
 export class StatisticsRankingService {
     constructor(private readonly dataSource: DataSource) {}
 
-    async refreshCommonScores(): Promise<void> {
+    /** @param includeLongPeriods false refreshes only the day and week keys */
+    async refreshCommonScores(includeLongPeriods = true): Promise<void> {
+        const periods = includeLongPeriods ? preparedPeriods : shortPeriods;
         const gameKeys: Array<{ sourceType: StatisticsSourceType.GAME; mode: string; period: string }> = [
-            ...preparedPeriods.map((period) => ({ sourceType: StatisticsSourceType.GAME as const, mode: "popular", period })),
+            ...periods.map((period) => ({ sourceType: StatisticsSourceType.GAME as const, mode: "popular", period })),
             { sourceType: StatisticsSourceType.GAME, mode: "recent", period: "week" },
         ];
         const reviewKeys: Array<{ sourceType: StatisticsSourceType.REVIEW; mode: string; period: string }> = [
-            ...preparedPeriods.map((period) => ({ sourceType: StatisticsSourceType.REVIEW as const, mode: "popular", period })),
+            ...periods.map((period) => ({ sourceType: StatisticsSourceType.REVIEW as const, mode: "popular", period })),
             { sourceType: StatisticsSourceType.REVIEW, mode: "recent", period: "week" },
         ];
         for (let i = 0; i < gameKeys.length; i += 4) {
@@ -80,20 +84,28 @@ export class StatisticsRankingService {
         const sourceWhere = positiveOnly ? `score.score > 0 AND ${source.where}` : source.where;
         // A filter only removes games, so one stored position orders every filtered game read through an index.
         const position = positiveOnly ? `ROW_NUMBER() OVER (ORDER BY score.score DESC, ${gameTieBreak})` : "NULL";
+        // Read, then write: as one INSERT ... SELECT the review keys took 1.5-2.6 s for a SELECT that runs in 12 ms.
+        // A plain SELECT is a non-locking read, so source rows (views, likes, IGDB sync) are never share-locked.
+        const rows: { targetId: number | string; score: number | string; position: number | string | null }[] =
+            await this.dataSource.query(
+                `SELECT t.id AS targetId, COALESCE(score.score, 0) AS score, ${position} AS position
+                ${sourceFrom}
+                WHERE ${sourceWhere}`,
+                [...score.parameters, ...source.parameters],
+            );
         let attempts = 0;
         while (attempts < 3) {
             try {
-                // READ COMMITTED: under REPEATABLE READ, INSERT ... SELECT share-locks every scanned source row
-                // (game, statistics_target, metric_*, statistics_event), stalling view/like writes and the IGDB sync.
+                // Rows and the stale-row delete commit together, so a read sees one computedAt per key.
                 await this.dataSource.transaction("READ COMMITTED", async (tx) => {
-                    await tx.query(
-                        `INSERT INTO ranking_score (rankingKey, targetId, score, position, definitionVersion, computedAt)
-                        SELECT ?, t.id, COALESCE(score.score, 0), ${position}, ?, ?
-                        ${sourceFrom}
-                        WHERE ${sourceWhere}
-                        ON DUPLICATE KEY UPDATE score = VALUES(score), position = VALUES(position), definitionVersion = VALUES(definitionVersion), computedAt = VALUES(computedAt)`,
-                        [key, definitionVersion, asOf, ...score.parameters, ...source.parameters],
-                    );
+                    for (let i = 0; i < rows.length; i += 1000) {
+                        await tx.query(
+                            `INSERT INTO ranking_score (rankingKey, targetId, score, position, definitionVersion, computedAt)
+                            VALUES ?
+                            ON DUPLICATE KEY UPDATE score = VALUES(score), position = VALUES(position), definitionVersion = VALUES(definitionVersion), computedAt = VALUES(computedAt)`,
+                            [rows.slice(i, i + 1000).map((row) => [key, row.targetId, row.score, row.position, definitionVersion, asOf])],
+                        );
+                    }
                     await tx.query("DELETE FROM ranking_score WHERE rankingKey = ? AND computedAt < ?", [key, asOf]);
                 });
                 break;
