@@ -4,13 +4,7 @@ import { GameAchievementSyncQueueService } from "./sync/game-achievement-sync-qu
 import { playerSyncWrite } from "../../sync/player-sync-attempt";
 import { InjectRepository } from "@nestjs/typeorm";
 import { ObtainedGameAchievement } from "./entity/obtained-game-achievement.entity";
-import {
-    EntityManager,
-    FindOptionsRelations,
-    In,
-    Not,
-    Repository,
-} from "typeorm";
+import { EntityManager, FindOptionsRelations, Repository } from "typeorm";
 import { ExternalGameService } from "../external-game/external-game.service";
 import { SteamSyncService } from "../../sync/steam/steam-sync.service";
 import { PsnSyncService } from "../../sync/psn/psn-sync.service";
@@ -415,37 +409,86 @@ export class GameObtainedAchievementService {
         userId: string,
         dto: FindObtainedGameAchievementsRequestDto,
         hiddenGameIds: number[] = [],
+        includeCount = true,
     ): Promise<TPaginationData<GameObtainedAchievementDto>> {
         if (userId == null) {
             return [[], 0];
         }
 
         const baseOptions = buildBaseFindOptions(dto);
+        // Lean projection with offset/limit (externalGame is many-to-one): skips TypeORM's
+        // DISTINCTROW page wrapper, full game_external_game text columns, and entity hydration.
+        const baseQb = this.obtainedAchievementRepository
+            .createQueryBuilder("oga")
+            .innerJoin("oga.externalGame", "eg")
+            .where("oga.profileUserId = :userId", { userId });
 
-        const [itens, count] =
-            await this.obtainedAchievementRepository.findAndCount({
-                ...baseOptions,
-                where: {
-                    profileUserId: userId,
-                    ...(hiddenGameIds.length > 0 && {
-                        externalGame: { gameId: Not(In(hiddenGameIds)) },
-                    }),
-                },
-                order: {
-                    obtainedAt: "DESC",
-                    ...baseOptions.order,
-                },
-                relations: this.relations,
+        if (hiddenGameIds.length > 0) {
+            baseQb.andWhere("eg.gameId NOT IN (:...hiddenGameIds)", {
+                hiddenGameIds,
             });
+        }
 
-        const itensDto = itens.map((item): GameObtainedAchievementDto => {
+        const rowsQb = baseQb
+            .clone()
+            .select("oga.externalGameId", "externalGameId")
+            .addSelect("oga.externalAchievementId", "externalAchievementId")
+            .addSelect("oga.obtainedAt", "obtainedAt")
+            .addSelect("eg.category", "source")
+            .addSelect("eg.gameId", "gameId")
+            .offset(baseOptions.skip)
+            .limit(baseOptions.take);
+
+        const allowedOrderColumns = new Set([
+            "obtainedAt",
+            "createdAt",
+            "updatedAt",
+            "id",
+            "externalGameId",
+            "externalAchievementId",
+        ]);
+        const orderEntries: Record<string, "ASC" | "DESC"> = {
+            obtainedAt: "DESC",
+        };
+        if (baseOptions.order) {
+            for (const [col, dir] of Object.entries(baseOptions.order)) {
+                if (
+                    allowedOrderColumns.has(col) &&
+                    typeof dir === "string" &&
+                    (dir.toUpperCase() === "ASC" || dir.toUpperCase() === "DESC")
+                ) {
+                    orderEntries[col] = dir.toUpperCase() as "ASC" | "DESC";
+                }
+            }
+        }
+        for (const [col, dir] of Object.entries(orderEntries)) {
+            rowsQb.addOrderBy(`oga.${col}`, dir);
+        }
+
+        const [rawRows, count] = await Promise.all([
+            rowsQb.getRawMany<{
+                externalGameId: number | string;
+                externalAchievementId: string;
+                obtainedAt: Date | string | null;
+                source: number | string;
+                gameId: number | string;
+            }>(),
+            includeCount ? baseQb.getCount() : Promise.resolve(0),
+        ]);
+
+        const itensDto = rawRows.map((item): GameObtainedAchievementDto => {
             return {
-                externalGameId: item.externalGameId,
+                externalGameId: Number(item.externalGameId),
                 externalId: item.externalAchievementId,
-                obtainedAt: item.obtainedAt,
+                obtainedAt:
+                    item.obtainedAt instanceof Date
+                        ? item.obtainedAt
+                        : item.obtainedAt != null
+                          ? new Date(item.obtainedAt)
+                          : null,
                 isObtained: true,
-                source: item.externalGame.category!,
-                gameId: item.externalGame.gameId,
+                source: Number(item.source) as EGameExternalGameCategory,
+                gameId: Number(item.gameId),
             };
         });
 

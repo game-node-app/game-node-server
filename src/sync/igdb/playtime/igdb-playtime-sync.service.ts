@@ -6,7 +6,7 @@ import { IgdbAuthService } from "../auth/igdb-auth.service";
 import { IGDBTimeToBeatPlaytime } from "../igdb.types";
 import { Cacheable } from "../../../utils/cacheable";
 import { Cache } from "@nestjs/cache-manager";
-import { minutes } from "@nestjs/throttler";
+import { hours } from "@nestjs/throttler";
 
 /** IGDB caps `/v4/game_time_to_beats` at 500 rows per request (its default is only 10). */
 const TTB_MAX_IDS_PER_REQUEST = 500;
@@ -24,7 +24,7 @@ export class IgdbPlaytimeSyncService {
         private readonly budget: IgdbOutboundBudgetService,
     ) {}
 
-    @Cacheable(IgdbPlaytimeSyncService.name, minutes(30))
+    @Cacheable(IgdbPlaytimeSyncService.name, hours(6))
     public async getTimesToBeat(
         gameIds: number[],
     ): Promise<IGDBTimeToBeatPlaytime[]> {

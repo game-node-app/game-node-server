@@ -25,6 +25,9 @@ export class GameTimeToBeat {
     })
     game: Game;
 
+    @Column({ type: "bigint", nullable: true, default: null })
+    igdbId: number | null;
+
     @Column({ type: "int", unsigned: true, nullable: true, default: null })
     hastilySeconds: number | null;
 
@@ -36,6 +39,12 @@ export class GameTimeToBeat {
 
     @Column({ type: "int", unsigned: true, default: 0 })
     submitCount: number;
+
+    @Column({ type: "datetime", nullable: true, default: null })
+    igdbCreatedAt: Date | null;
+
+    @Column({ type: "datetime", nullable: true, default: null })
+    igdbUpdatedAt: Date | null;
 
     @Column({ type: "datetime" })
     fetchedAt: Date;

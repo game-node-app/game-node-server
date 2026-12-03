@@ -1806,6 +1806,21 @@ describe("GuildBoardService (integration)", () => {
             "SELECT COUNT(*) AS total FROM game_time_to_beat",
         );
         expect(Number(total)).toBe(85);
+
+        // Negative rows are stale after one day, so the sweep warms them again.
+        getTimesToBeat.mockReset();
+        getTimesToBeat.mockResolvedValue([]);
+        const refreshed = await scheduler.prefetchTimeToBeatForActiveMembers(
+            new Date(WEDNESDAY.getTime() + 2 * DAY_MS),
+        );
+        expect(refreshed).toBe(80);
+        expect(getTimesToBeat).toHaveBeenCalledTimes(2);
+        expect(getTimesToBeat.mock.calls[0][0]).toEqual(
+            activeGameIds.slice(1, 41),
+        );
+        expect(getTimesToBeat.mock.calls[1][0]).toEqual(
+            activeGameIds.slice(41, 81),
+        );
     });
 
     it("makes the TTB prefetch tick swallow unexpected sweep errors", async () => {

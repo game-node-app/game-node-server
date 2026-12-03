@@ -53,12 +53,39 @@ describe("persisted obtained reads", () => {
             throw new Error("read reached provider");
         }),
     };
+    const andWhere = jest.fn();
+    const getCount = jest.fn(async () => 1);
+    const getRawMany = jest.fn(async () => [
+        {
+            externalGameId: 10,
+            externalAchievementId: row.externalAchievementId,
+            obtainedAt: row.obtainedAt,
+            source: externalGame.category,
+            gameId: externalGame.gameId,
+        },
+    ]);
+    const makeQb = () => {
+        const qb: any = {
+            innerJoin: () => qb,
+            where: () => qb,
+            andWhere: (...args: any[]) => {
+                andWhere(...args);
+                return qb;
+            },
+            clone: () => qb,
+            select: () => qb,
+            addSelect: () => qb,
+            offset: () => qb,
+            limit: () => qb,
+            addOrderBy: () => qb,
+            getRawMany,
+            getCount,
+        };
+        return qb;
+    };
     const repository = {
         findBy: jest.fn().mockResolvedValue([row]),
-        findAndCount: jest.fn(async () => [
-            [{ ...row, externalGameId: 10, externalGame }],
-            1,
-        ]),
+        createQueryBuilder: jest.fn(() => makeQb()),
         save: jest.fn(),
     };
     // The owner's library: its ceiling and the game ids of entries above "public".
@@ -157,7 +184,10 @@ describe("persisted obtained reads", () => {
         viewer = "owner";
         library.visibility = LibraryVisibility.Public;
         library.privateGameIds = [];
-        repository.findAndCount.mockClear();
+        repository.createQueryBuilder.mockClear();
+        andWhere.mockClear();
+        getCount.mockClear();
+        getRawMany.mockClear();
         admitted = false;
         queue.add.mockClear();
         state.claim.mockClear();
@@ -298,7 +328,7 @@ describe("persisted obtained reads", () => {
                     });
                 }
             }
-            expect(repository.findAndCount).not.toHaveBeenCalled();
+            expect(repository.createQueryBuilder).not.toHaveBeenCalled();
 
             viewer = "owner";
             for (const path of userReads) {
@@ -310,6 +340,19 @@ describe("persisted obtained reads", () => {
             }
         });
 
+        it("skips count query when includeCount is false", async () => {
+            const [items, count] = await obtained.findAllObtainedByUserId(
+                "owner",
+                { limit: 10 },
+                [],
+                false,
+            );
+            expect(items).toHaveLength(1);
+            expect(count).toBe(0);
+            expect(getRawMany).toHaveBeenCalledTimes(1);
+            expect(getCount).not.toHaveBeenCalled();
+        });
+
         it("hides achievements of a game whose entry the viewer may not see", async () => {
             library.privateGameIds = [7];
             viewer = "other";
@@ -317,13 +360,10 @@ describe("persisted obtained reads", () => {
                 const response = await read(path);
                 if (path.endsWith("/obtained/all")) {
                     // The page query itself excludes the hidden game.
-                    expect(
-                        (repository.findAndCount.mock.calls as any[][])[0][0]
-                            .where,
-                    ).toEqual({
-                        profileUserId: "owner",
-                        externalGame: { gameId: expect.anything() },
-                    });
+                    expect(andWhere).toHaveBeenCalledWith(
+                        "eg.gameId NOT IN (:...hiddenGameIds)",
+                        { hiddenGameIds: [7] },
+                    );
                     continue;
                 }
                 expect({ path, empty: isEmpty(response) }).toEqual({

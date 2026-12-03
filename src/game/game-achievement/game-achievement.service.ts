@@ -101,14 +101,15 @@ export class GameAchievementService {
         externalGameIds: number[],
     ): Promise<Map<number, GameAchievementDto[]>> {
         const result = new Map<number, GameAchievementDto[]>();
-        if (externalGameIds.length === 0) return result;
+        const ids = [...new Set(externalGameIds)];
+        if (ids.length === 0) return result;
         const stored = await this.catalogRepository.findBy({
-            externalGameId: In(externalGameIds),
+            externalGameId: In(ids),
         });
         for (const catalog of stored)
             result.set(catalog.externalGameId, this.served(catalog));
 
-        const missing = externalGameIds.filter((id) => !result.has(id));
+        const missing = ids.filter((id) => !result.has(id));
         for (let i = 0; i < missing.length; i += CATALOG_FETCH_BATCH_SIZE) {
             const batch = missing.slice(i, i + CATALOG_FETCH_BATCH_SIZE);
             const fetched = await Promise.allSettled(
@@ -515,17 +516,17 @@ export class GameAchievementService {
             return [];
         }
 
+        const achievementsByExternalGameId =
+            await this.findAllByExternalGameIds(
+                enabledExternalGames.map((externalGame) => externalGame.id),
+            );
         const results: GameAchievementDto[] = [];
-
-        const promises = await Promise.allSettled(
-            enabledExternalGames.map((externalGame) =>
-                this.findAllByExternalGameId(externalGame.id),
-            ),
-        );
-
-        for (const promise of promises) {
-            if (promise.status === "fulfilled") {
-                results.push(...promise.value);
+        for (const externalGame of enabledExternalGames) {
+            const achievements = achievementsByExternalGameId.get(
+                externalGame.id,
+            );
+            if (achievements) {
+                results.push(...achievements);
             }
         }
 

@@ -7,6 +7,7 @@ import { Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import {
     DeepPartial,
+    EntityNotFoundError,
     FindOptionsRelations,
     FindOptionsSelect,
     In,
@@ -163,12 +164,13 @@ export class GameRepositoryCreateService {
             checksumHasChanged ||
             context.reconcileRelations;
 
+        const isNew = existing == undefined;
         if (shouldReconcileRelations) {
             if (this.shouldProfileSync)
                 this.logger.log(
                     `Processing relationships for game ${game.id} - ${game.name}`,
                 );
-            await this.processRelationships(game, context);
+            await this.processRelationships(game, context, isNew);
         } else {
             if (this.shouldProfileSync)
                 this.logger.log(
@@ -176,7 +178,7 @@ export class GameRepositoryCreateService {
                 );
         }
 
-        await this.upsertEditionOptions(game, context);
+        await this.upsertEditionOptions(game, context, isNew);
 
         // Upserts always attach a target with its metric row; only pre-existing target-less rows need repair.
         if (!existing?.statisticsTargetId)
@@ -200,6 +202,7 @@ export class GameRepositoryCreateService {
     private async processRelationships(
         incoming: IGDBPartialGame,
         context: GameImportContext,
+        isNew = false,
     ) {
         const startedAt = this.getProfilingStart();
         const processCover = incoming.cover !== undefined;
@@ -347,32 +350,39 @@ export class GameRepositoryCreateService {
         }
 
         const gameRepository = context.manager.getRepository(Game);
-        const existing = await this.leaf(context, () =>
-            gameRepository.findOneOrFail({
-                where: { id: incoming.id },
-                select: { id: true },
-            }),
-        );
-        // A query-strategy relation loader fans out internally. Read one joined
-        // branch per permit so every actual query respects the shared limit.
-        await settleOperations(
-            Object.keys(relations).map((key) =>
-                this.leaf(context, async () => {
-                    const branch = await gameRepository.findOneOrFail({
-                        where: { id: incoming.id },
-                        relations: {
-                            [key]: (relations as Record<string, any>)[key],
-                        },
-                        select: {
-                            id: true,
-                            [key]: (select as Record<string, any>)[key],
-                        },
-                        relationLoadStrategy: "join",
-                    });
-                    (existing as any)[key] = (branch as any)[key];
-                }),
-            ),
-        );
+        const existing = { id: incoming.id } as Game;
+        const relationKeys = Object.keys(relations);
+        if (isNew) {
+            for (const key of relationKeys) {
+                (existing as any)[key] = key === "cover" ? null : [];
+            }
+        } else if (relationKeys.length > 0) {
+            // Use find() without take:1 (unlike findOneOrFail): PK lookup matches at most one game
+            // and skips TypeORM's extra SELECT DISTINCTROW subquery on every to-many join.
+            await settleOperations(
+                relationKeys.map((key) =>
+                    this.leaf(context, async () => {
+                        const [branch] = await gameRepository.find({
+                            where: { id: incoming.id },
+                            relations: {
+                                [key]: (relations as Record<string, any>)[key],
+                            },
+                            select: {
+                                id: true,
+                                [key]: (select as Record<string, any>)[key],
+                            },
+                            relationLoadStrategy: "join",
+                        });
+                        if (!branch) {
+                            throw new EntityNotFoundError(Game, {
+                                id: incoming.id,
+                            });
+                        }
+                        (existing as any)[key] = (branch as any)[key];
+                    }),
+                ),
+            );
+        }
 
         const relationsPromises: Promise<void>[] = [];
         if (processCover) {
@@ -1033,6 +1043,7 @@ export class GameRepositoryCreateService {
     private async upsertEditionOptions(
         incoming: IGDBPartialGame,
         context: GameImportContext,
+        isNew = false,
     ) {
         const gameRepository = context.manager.getRepository(Game);
         const cover = incoming.cover;
@@ -1064,7 +1075,7 @@ export class GameRepositoryCreateService {
                     igdbId: parent.id,
                     label: parent.name,
                 });
-        } else if (cover) {
+        } else if (cover && !isNew) {
             const isBase = await this.leaf(context, () =>
                 gameRepository.existsBy({ versionParentId: incoming.id }),
             );

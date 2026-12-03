@@ -1,6 +1,7 @@
 import { InvalidGameEntryError } from "../../../game/game-repository/create/game-import-context";
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { DataSource, In, QueryFailedError } from "typeorm";
+import { Game } from "../../../game/game-repository/entities/game.entity";
 import { GameCompany } from "../../../game/game-repository/entities/game-company.entity";
 import { GameCompanyLogo } from "../../../game/game-repository/entities/game-company-logo.entity";
 import { normalizeIgdbGame } from "../utils/game-conversor-utils";
@@ -180,8 +181,64 @@ export class IgdbRefreshService {
         signal?.throwIfAborted();
         if (entry.route === "game") {
             if (entry.endpoint === "games" && expanded) {
+                // Skip rows already applied from an earlier overlapping delta window.
+                const storedById = new Map<
+                    number,
+                    Pick<
+                        Game,
+                        "id" | "checksum" | "igdbUpdatedAt" | "statisticsTargetId"
+                    >
+                >();
+                if (!force && rows.length > 0) {
+                    const rowIds = [
+                        ...new Set(
+                            rows
+                                .map((row) => row.id)
+                                .filter(
+                                    (id) => Number.isSafeInteger(id) && id > 0,
+                                ),
+                        ),
+                    ];
+                    if (rowIds.length > 0) {
+                        const existing = await this.source
+                            .getRepository(Game)
+                            .find({
+                                where: { id: In(rowIds) },
+                                select: {
+                                    id: true,
+                                    checksum: true,
+                                    igdbUpdatedAt: true,
+                                    statisticsTargetId: true,
+                                },
+                            });
+                        for (const game of existing) {
+                            storedById.set(Number(game.id), game);
+                        }
+                    }
+                }
                 for (const row of rows) {
                     signal?.throwIfAborted();
+                    const stored = storedById.get(row.id);
+                    const incomingUpdatedAt =
+                        typeof row.updated_at === "number" &&
+                        Number.isFinite(row.updated_at)
+                            ? row.updated_at * 1000
+                            : row.updated_at instanceof Date
+                              ? row.updated_at.getTime()
+                              : null;
+                    if (
+                        !force &&
+                        stored &&
+                        stored.statisticsTargetId != null &&
+                        typeof row.checksum === "string" &&
+                        row.checksum.length > 0 &&
+                        stored.checksum === row.checksum &&
+                        incomingUpdatedAt !== null &&
+                        stored.igdbUpdatedAt instanceof Date &&
+                        stored.igdbUpdatedAt.getTime() >= incomingUpdatedAt
+                    ) {
+                        continue;
+                    }
                     await this.persist(row, guard, limiter, force);
                 }
                 return;

@@ -8,7 +8,6 @@ import { LevelModule } from "../level/level.module";
 import { PlaytimeModule } from "../playtime/playtime.module";
 import { Profile } from "../profile/entities/profile.entity";
 import { RecapModule } from "../recap/recap.module";
-import { IgdbSyncModule } from "../sync/igdb/igdb-sync.module";
 import { GUILD_ENTITIES } from "./entities";
 import { GuildAccessGuard } from "./guild-access.guard";
 import { GuildAccessService } from "./guild-access.service";
@@ -32,7 +31,7 @@ import { GuildRankProgressionService } from "./guild-rank-progression.service";
 import { GuildRewardsService } from "./guild-rewards.service";
 import { GuildSealsService } from "./guild-seals.service";
 import { GuildScheduler } from "./guild.scheduler";
-import { GuildTimeToBeatService } from "./guild-time-to-beat.service";
+import { GuildTimeToBeatModule } from "./guild-time-to-beat.module";
 import { LinaReceptionService } from "./lina-reception.service";
 
 @Module({
@@ -44,7 +43,7 @@ import { LinaReceptionService } from "./lina-reception.service";
         ]),
         BullModule.registerQueue({ name: GUILD_QUEUE_NAME }),
         GuildQueueModule,
-        IgdbSyncModule,
+        GuildTimeToBeatModule,
         RecapModule,
         BillingModule,
         LevelModule,
@@ -57,7 +56,6 @@ import { LinaReceptionService } from "./lina-reception.service";
         GuildAccessGuard,
         GuildProfileService,
         LinaReceptionService,
-        GuildTimeToBeatService,
         GuildProceduralBoardService,
         GuildBoardService,
         GuildSealsService,

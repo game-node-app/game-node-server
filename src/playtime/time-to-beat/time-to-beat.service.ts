@@ -1,30 +1,28 @@
 import { HttpException, HttpStatus, Injectable } from "@nestjs/common";
-import { IgdbPlaytimeSyncService } from "../../sync/igdb/playtime/igdb-playtime-sync.service";
 import { GameTimeToBeatDto } from "../dto/find-game-playtime.dto";
-import { IGDBTimeToBeatPlaytime } from "../../sync/igdb/igdb.types";
-import dayjs from "dayjs";
+import { GameTimeToBeat } from "../../guild/entities/game-time-to-beat.entity";
+import {
+    GuildTimeToBeatService,
+    isNegativeTtbRow,
+} from "../../guild/guild-time-to-beat.service";
 
-const toDto = (source: IGDBTimeToBeatPlaytime): GameTimeToBeatDto => ({
-    createdAt: dayjs(source.created_at * 1000).toDate(),
-    updatedAt: dayjs(source.updated_at * 1000).toDate(),
-    completionist: source.completely,
-    mainPlusSides: source.normally,
-    main: source.hastily,
-    gameId: source.game_id,
-    submitCount: source.count,
-    id: source.id,
+const rowToDto = (row: GameTimeToBeat): GameTimeToBeatDto => ({
+    id: Number(row.igdbId),
+    gameId: Number(row.gameId),
+    main: row.hastilySeconds ?? (undefined as unknown as number),
+    mainPlusSides: row.normallySeconds ?? (undefined as unknown as number),
+    completionist: row.completelySeconds ?? (undefined as unknown as number),
+    submitCount: row.submitCount,
+    createdAt: row.igdbCreatedAt ?? row.fetchedAt,
+    updatedAt: row.igdbUpdatedAt ?? row.fetchedAt,
 });
 
 @Injectable()
 export class TimeToBeatService {
-    constructor(
-        private readonly igdbPlaytimeSyncService: IgdbPlaytimeSyncService,
-    ) {}
+    constructor(private readonly timeToBeatCache: GuildTimeToBeatService) {}
 
     public async findOneForGameId(gameId: number): Promise<GameTimeToBeatDto> {
-        const playtimes = await this.igdbPlaytimeSyncService.getTimesToBeat([
-            gameId,
-        ]);
+        const playtimes = await this.findAllForGameIds([Number(gameId)]);
         if (playtimes.length === 0) {
             throw new HttpException(
                 "No TTB found for game.",
@@ -32,14 +30,29 @@ export class TimeToBeatService {
             );
         }
 
-        return toDto(playtimes[0]);
+        return playtimes[0];
     }
 
     public async findAllForGameIds(
         gameIds: number[],
     ): Promise<GameTimeToBeatDto[]> {
-        const playtimes =
-            await this.igdbPlaytimeSyncService.getTimesToBeat(gameIds);
-        return playtimes.map(toDto);
+        const ids = [
+            ...new Set(
+                gameIds
+                    .map((id) => Number(id))
+                    .filter((id) => Number.isInteger(id) && id > 0),
+            ),
+        ];
+        if (ids.length === 0) return [];
+
+        const rows = await this.timeToBeatCache.getForGameIds(ids, new Date(), {
+            maxBatch: ids.length,
+            fallbackOnError: false,
+        });
+
+        return ids.flatMap((id) => {
+            const row = rows.get(id);
+            return row && !isNegativeTtbRow(row) ? [rowToDto(row)] : [];
+        });
     }
 }
