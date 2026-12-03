@@ -644,7 +644,7 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
         const scheduleInitOutput = execInSearchManticore([
             "/bin/bash",
             "-c",
-            'CREATE_PLAIN_TABLES="games;users;games:0 3 * * *;users:0 * * * *" /etc/manticoresearch/entrypoint.sh true',
+            'CREATE_PLAIN_TABLES="games;users;games:30 3 * * *;users:0 * * * *" /etc/manticoresearch/entrypoint.sh true',
         ]);
         expect(scheduleInitOutput).toContain(
             "Completed index build for: games users",
@@ -658,7 +658,7 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
         ]);
         expect(installedCrontab).toContain("TZ=UTC");
         expect(installedCrontab).toContain(
-            "0 3 * * * /bin/bash /etc/manticoresearch/reindex.sh games >> /proc/1/fd/1 2>&1",
+            "30 3 * * * /bin/bash /etc/manticoresearch/reindex.sh games >> /proc/1/fd/1 2>&1",
         );
         expect(installedCrontab).toContain(
             "0 * * * * /bin/bash /etc/manticoresearch/reindex.sh users >> /proc/1/fd/1 2>&1",

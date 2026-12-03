@@ -61,7 +61,7 @@ services:
       DB_USER: gamenode
       DB_PASS: gamenode
       DB_DATABASE: gamenode
-      CREATE_PLAIN_TABLES: "games:0 3 * * *;users:0 * * * *;games;users"
+      CREATE_PLAIN_TABLES: "games:30 3 * * *;users:0 * * * *;games;users"
     entrypoint: ["/bin/bash", "/etc/manticoresearch/entrypoint.sh"]
     command: ["searchd", "--nodetach"]
     restart: no
