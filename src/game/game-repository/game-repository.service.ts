@@ -485,9 +485,11 @@ export class GameRepositoryService {
             this.logger.warn(`Collection cache read failed: ${error}`);
         }
 
-        const query = this.gameRepository
+        // Page and count on game alone: with the platforms join TypeORM wraps the page in a DISTINCT
+        // over every matching game x platform row (78 ms vs 0.2 ms on prod), then loads relations for the page.
+        const page = this.gameRepository
             .createQueryBuilder("game")
-            .select(COLLECTION_GAME_FIELDS)
+            .select("game.id")
             .where(
                 "NOT EXISTS (SELECT 1 FROM game_themes_game_theme mature WHERE mature.gameId = game.id AND mature.gameThemeId = :matureThemeId)",
                 { matureThemeId: MATURE_THEME_ID },
@@ -497,12 +499,19 @@ export class GameRepositoryService {
             })
             .andWhere("game.firstReleaseDate >= :from", { from })
             .orderBy("game.firstReleaseDate", "ASC")
-            .skip(skip)
-            .take(take);
+            .offset(skip)
+            .limit(take);
 
         if (to) {
-            query.andWhere("game.firstReleaseDate <= :to", { to });
+            page.andWhere("game.firstReleaseDate <= :to", { to });
         }
+
+        const [pageGames, count] = await page.getManyAndCount();
+        const ids = pageGames.map((game) => game.id);
+        const query = this.gameRepository
+            .createQueryBuilder("game")
+            .select(COLLECTION_GAME_FIELDS)
+            .whereInIds(ids);
 
         for (const [relation, value] of Object.entries(relations)) {
             if (!value) continue;
@@ -521,7 +530,13 @@ export class GameRepositoryService {
             }
         }
 
-        const result = await query.getManyAndCount();
+        const games = ids.length > 0 ? await query.getMany() : [];
+        const byId = new Map(games.map((game) => [game.id, game]));
+        // Keeps the page order; a game deleted between the two reads is dropped.
+        const result: TPaginationData<Game> = [
+            ids.flatMap((id) => byId.get(id) ?? []),
+            count,
+        ];
 
         this.cacheManager.set(cacheKey, result, minutes(15)).catch((error) => {
             this.logger.warn(`Collection cache write failed: ${error}`);

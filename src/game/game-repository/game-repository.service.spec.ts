@@ -65,12 +65,15 @@ function collectionFixture(result: [Game[], number] = [[], 0]) {
         "addSelect",
         "leftJoinAndSelect",
         "orderBy",
-        "skip",
-        "take",
+        "offset",
+        "limit",
+        "whereInIds",
     ]) {
         query[method] = jest.fn(() => query);
     }
+    // One mock serves both builders: the id page + count, then the hydrated page.
     query.getManyAndCount = jest.fn(async () => result);
+    query.getMany = jest.fn(async () => result[0]);
 
     const gameRepository = { createQueryBuilder: jest.fn(() => query) };
     const cache = cacheStub();
@@ -331,8 +334,8 @@ describe("GameRepositoryService.findGamesByCollectionType", () => {
             }),
         );
 
-        expect(query.skip).toHaveBeenCalledWith(10);
-        expect(query.take).toHaveBeenCalledWith(5);
+        expect(query.offset).toHaveBeenCalledWith(10);
+        expect(query.limit).toHaveBeenCalledWith(5);
         expect(cache.set).toHaveBeenCalledWith(
             expect.stringContaining(
                 "game-repo:collection:v1:recently_released:2025-03-01:2025-03-31:fixed:10:5",
@@ -340,6 +343,23 @@ describe("GameRepositoryService.findGamesByCollectionType", () => {
             [[game(1)], 1],
             minutes(15),
         );
+    });
+
+    it("pages and counts without joins, then hydrates the page in page order", async () => {
+        const { service, query } = collectionFixture([[game(2), game(1), game(3)], 7]);
+        query.getMany.mockResolvedValueOnce([game(1), game(2)]);
+
+        const [items, count] = await service.findGamesByCollectionType(
+            collectionDto({ relations: { cover: true, platforms: true } }),
+        );
+
+        expect(query.leftJoin.mock.invocationCallOrder[0]).toBeGreaterThan(
+            query.getManyAndCount.mock.invocationCallOrder[0],
+        );
+        expect(query.whereInIds).toHaveBeenCalledWith([2, 1, 3]);
+        // Game 3 vanished between the two reads, so it is dropped.
+        expect(items.map((item) => item.id)).toEqual([2, 1]);
+        expect(count).toBe(7);
     });
 
     it("falls back to the database when the cache read fails", async () => {
