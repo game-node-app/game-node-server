@@ -5,7 +5,12 @@ import {
 import { settleOperations } from "../../../sync/igdb/catalog/async-leaf-limiter";
 import { Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { DeepPartial, FindOptionsRelations, FindOptionsSelect } from "typeorm";
+import {
+    DeepPartial,
+    FindOptionsRelations,
+    FindOptionsSelect,
+    In,
+} from "typeorm";
 import { Game } from "../entities/game.entity";
 import { GameExternalGame } from "../../external-game/entity/game-external-game.entity";
 import { GameCompany } from "../entities/game-company.entity";
@@ -173,9 +178,11 @@ export class GameRepositoryCreateService {
 
         await this.upsertEditionOptions(game, context);
 
-        await this.leaf(context, () =>
-            context.ensureStatistics(context.manager, game.id),
-        );
+        // Upserts always attach a target with its metric row; only pre-existing target-less rows need repair.
+        if (!existing?.statisticsTargetId)
+            await this.leaf(context, () =>
+                context.ensureStatistics(context.manager, game.id),
+            );
         this.logProfilingDuration("createOrUpdate", startedAt, {
             gameId: game.id,
             checksumHasChanged,
@@ -548,7 +555,7 @@ export class GameRepositoryCreateService {
         if (incomingData == undefined) {
             return;
         }
-        if (target === Game) {
+        if (target === Game && incomingData.length) {
             for (const reference of incomingData) {
                 const entry = reference as {
                     id?: number;
@@ -568,48 +575,54 @@ export class GameRepositoryCreateService {
                     throw new InvalidGameEntryError(entry.id);
                 }
             }
-            for (const reference of incomingData) {
-                const entry = reference as {
-                    id: number;
-                    name: string;
-                    slug: string;
-                };
+            const references = incomingData as unknown as {
+                id: number;
+                name: string;
+                slug: string;
+            }[];
+            // Existence only: locking referenced rows serialized unrelated imports and caused deadlocks.
+            const stored = new Set(
+                (
+                    await this.leaf(context, () =>
+                        repository.find({
+                            where: {
+                                id: In(references.map((entry) => entry.id)),
+                            },
+                            select: { id: true },
+                        }),
+                    )
+                ).map((row) => row.id),
+            );
+            for (const entry of references) {
+                if (stored.has(entry.id)) continue;
+                stored.add(entry.id);
                 await this.leaf(context, async () => {
-                    const stored = await repository.findOne({
-                        where: { id: entry.id },
-                        select: { id: true },
-                        lock: { mode: "pessimistic_write" },
-                    });
-                    if (!stored) {
-                        const statisticsTargetId = await createStatisticsTarget(
-                            context.manager,
-                            StatisticsSourceType.GAME,
-                        );
-                        const inserted = await repository
-                            .createQueryBuilder()
-                            .insert()
-                            .values({
-                                id: entry.id,
-                                name: entry.name,
-                                slug: entry.slug,
-                                checksum: null as unknown as string,
-                                statisticsTargetId,
-                            } as any)
-                            .orIgnore()
-                            .execute();
-                        if (Number(inserted.raw.affectedRows) === 0) {
-                            await context.manager.delete(MetricTotal, {
-                                targetId: statisticsTargetId,
-                            });
-                            await context.manager.delete(StatisticsTarget, {
-                                id: statisticsTargetId,
-                            });
-                        }
+                    const statisticsTargetId = await createStatisticsTarget(
+                        context.manager,
+                        StatisticsSourceType.GAME,
+                    );
+                    const inserted = await repository
+                        .createQueryBuilder()
+                        .insert()
+                        .values({
+                            id: entry.id,
+                            name: entry.name,
+                            slug: entry.slug,
+                            checksum: null as unknown as string,
+                            statisticsTargetId,
+                        } as any)
+                        .orIgnore()
+                        .execute();
+                    // A concurrent import inserted it first; drop the unused target.
+                    if (Number(inserted.raw.affectedRows) === 0) {
+                        await context.manager.delete(MetricTotal, {
+                            targetId: statisticsTargetId,
+                        });
+                        await context.manager.delete(StatisticsTarget, {
+                            id: statisticsTargetId,
+                        });
                     }
                 });
-                await this.leaf(context, () =>
-                    context.ensureStatistics(context.manager, entry.id),
-                );
             }
         }
         if (

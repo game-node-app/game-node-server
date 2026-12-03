@@ -25,10 +25,8 @@ export class IgdbCatalogImportService {
         await this.state.gameTransaction(owner, async (manager) => {
             await this.games.createOrUpdate(game, {
                 manager,
-                ownershipGuard: (transaction) =>
-                    typeof owner === "function"
-                        ? owner(transaction)
-                        : this.state.assertOwnership(transaction, owner),
+                // gameTransaction already asserted ownership in this transaction and holds that lock until commit.
+                ownershipGuard: async () => undefined,
                 limiter,
                 forceReconciliation,
                 reconcileRelations: true,
