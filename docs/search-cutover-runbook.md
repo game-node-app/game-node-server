@@ -116,7 +116,7 @@ fail, leave traffic on the existing search pair and use the rollback steps below
 > - **Production actions NOT executed during code implementation** (require operator execution in the target deployment environment):
 >   - Provisioning the production `manticore` service against the Coolify-managed MySQL
 >   - Switching external DNS / reverse-proxy upstreams for the active production search hostname
->   - Observing live production `03:00 UTC` (`games`) and hourly `:00 UTC` (`users`) scheduled refreshes
+>   - Observing live production `03:30 UTC` (`games`) and hourly `:00 UTC` (`users`) scheduled refreshes
 >   - Stopping or decommissioning the running production Go `game-node-search` replicas and retaining/removing rollback volumes
 
 ---
@@ -311,9 +311,9 @@ Do **not** stop the legacy Go deployment immediately upon routing traffic. Compl
      docker compose -f docker-compose.prod.yml exec manticore crontab -u manticore -l
      ```
      Expected entries:
-     - `0 3 * * * /bin/bash /etc/manticoresearch/reindex.sh games >> /proc/1/fd/1 2>&1`
+     - `30 3 * * * /bin/bash /etc/manticoresearch/reindex.sh games >> /proc/1/fd/1 2>&1`
      - `0 * * * * /bin/bash /etc/manticoresearch/reindex.sh users >> /proc/1/fd/1 2>&1`
-   - Observe at least one hourly `users` build (`:00 UTC`) and one daily `games` build (`03:00 UTC`) completing in `docker compose -f docker-compose.prod.yml logs manticore` with:
+   - Observe at least one hourly `users` build (`:00 UTC`) and one daily `games` build (`03:30 UTC`) completing in `docker compose -f docker-compose.prod.yml logs manticore` with:
      `[manticore-reindex] Completed index build for: users` and `[manticore-reindex] Completed index build for: games`.
 3. **Retire Go API replicas and old indexing owner**:
    - Once compatibility, combined load, and scheduled refreshes are accepted, stop the legacy `game-node-search` Go containers and its legacy Manticore container so it no longer queries MySQL on schedule.

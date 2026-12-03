@@ -137,7 +137,7 @@ describe("Manticore 29.9.0 config, template rendering, and Compose definitions (
         expect(devManticore).toBeDefined();
         expect(devManticore.image).toBe("manticoresearch/manticore:29.9.0");
         expect(devManticore.environment.CREATE_PLAIN_TABLES).toBe(
-            "games:0 3 * * *;users:0 * * * *;games;users",
+            "games:30 3 * * *;users:0 * * * *;games;users",
         );
         expect(devManticore.environment.TZ).toBe("UTC");
         expect(devManticore.ports).toEqual(
