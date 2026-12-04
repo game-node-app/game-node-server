@@ -44,7 +44,7 @@ export class PlayerConnectionSync {
     nextEligibleAt: Date;
 
     @Column({ type: "json" })
-    stages: Record<PlayerSyncStage, PlayerStageState>;
+    stages: Partial<Record<PlayerSyncStage, PlayerStageState>>;
 
     @Column({ type: "varchar", length: 16, default: "unknown" })
     outcome: PlayerSyncOutcome = "unknown";

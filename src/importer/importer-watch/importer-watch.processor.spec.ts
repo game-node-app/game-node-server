@@ -257,6 +257,7 @@ test("1,001 candidates use one full-list scan and bounded pages while new user c
         {} as any,
         {} as any,
         {} as any,
+        {} as any,
     );
     importer.isProcessedOrIgnored = fixture.importer.isProcessedOrIgnored;
     importer.markProcessed = fixture.importer.markProcessed;
@@ -317,6 +318,22 @@ test("GOG automatic imports use the configured collection and processed lifecycl
     expect(fixture.processed).toEqual(new Set([1, 2]));
     expect(fixture.notifications[0]).toMatchObject({
         source: EImporterSource.GOG,
+        autoImportedCount: 2,
+    });
+});
+
+test("Amazon Games automatic imports use the configured collection and processed lifecycle", async () => {
+    const fixture = recoveryFixture();
+    await expect(
+        fixture.processor.run({
+            userId: "user",
+            source: EImporterSource.AMAZON_GAMES,
+        }),
+    ).resolves.toBe("complete");
+    expect(fixture.createForImport).toHaveBeenCalledTimes(2);
+    expect(fixture.processed).toEqual(new Set([1, 2]));
+    expect(fixture.notifications[0]).toMatchObject({
+        source: EImporterSource.AMAZON_GAMES,
         autoImportedCount: 2,
     });
 });

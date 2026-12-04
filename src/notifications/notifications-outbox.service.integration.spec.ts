@@ -99,7 +99,7 @@ describe("NotificationsOutboxService appendNotificationIntent", () => {
         },
     );
 
-    it.each(["epicgames", "xbox", "gog"])(
+    it.each(["epicgames", "xbox", "gog", "amazongames"])(
         "accepts a %s reauth intent",
         (provider) => {
             expect(() =>

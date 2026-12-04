@@ -34,6 +34,7 @@ const mappingCategory = z.enum([
     "EpicGamesNamespace",
     "NintendoTitleId",
     "Gog",
+    "AmazonAdg",
 ]);
 
 /**

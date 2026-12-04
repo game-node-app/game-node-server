@@ -3,7 +3,11 @@ import { ConnectionAuthStateService } from "./connection-auth-state.service";
 import { EConnectionType } from "./connections.constants";
 import { HttpException, HttpStatus } from "@nestjs/common";
 
-const providers = [EConnectionType.STEAM, EConnectionType.GOG];
+const providers = [
+    EConnectionType.STEAM,
+    EConnectionType.GOG,
+    EConnectionType.AMAZON_GAMES,
+];
 describe.each(providers)("ConnectionAuthStateService %s", (provider) => {
     let redis: { set: jest.Mock; eval: jest.Mock };
     let values: Map<string, string>;

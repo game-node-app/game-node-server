@@ -3,6 +3,8 @@ import { PLAYER_DATA_JOB } from "./player-data.constants";
 import { playerOwner, playerStateFixture } from "./player-sync.fixture";
 import { PlayerSyncOwnershipLost } from "./player-sync-state.service";
 import { SteamSyncService } from "../steam/steam-sync.service";
+import { EConnectionType } from "../../connection/connections.constants";
+import { UserPlaytimeSource } from "../../playtime/playtime.constants";
 
 function fixture() {
     const state = playerStateFixture();
@@ -113,4 +115,44 @@ test("stages reuse one complete library and a failed stage retries independently
     });
     expect(importer.run).toHaveBeenCalledTimes(1);
     expect(state.finish).toHaveBeenCalledTimes(1);
+});
+
+test("a discovery-only provider completes without calling playtime", async () => {
+    const { state, playtime, importer, processor, job } = fixture();
+    job.data.owner = playerOwner("user", EConnectionType.NINTENDO);
+    job.data.source = EConnectionType.NINTENDO;
+    state.dueStages.mockResolvedValue(["discovery"]);
+    importer.run.mockResolvedValue("empty");
+    await expect(processor.process(job)).resolves.toEqual({
+        outcome: "complete",
+        stages: ["discovery"],
+    });
+    expect(playtime.updateSteamPlaytimeInfo).not.toHaveBeenCalled();
+    expect(state.completeStage).toHaveBeenCalledWith(
+        job.data.owner,
+        "discovery",
+        "empty",
+    );
+    expect(state.finish).toHaveBeenCalledWith(job.data.owner);
+});
+
+test("accepts a job already queued with the old playtime-source payload", async () => {
+    const { state, processor, job } = fixture();
+    job.data.owner = playerOwner("user", EConnectionType.NINTENDO);
+    job.data.source = UserPlaytimeSource.NSWITCH;
+    state.dueStages.mockResolvedValue(["discovery"]);
+    await expect(processor.process(job)).resolves.toMatchObject({
+        outcome: "complete",
+    });
+});
+
+test.each([
+    ["a different provider source", { source: UserPlaytimeSource.PSN }],
+    ["a different owner user", { userId: "someone-else" }],
+])("rejects a payload with %s", async (_name, data) => {
+    const { state, processor, job } = fixture();
+    await expect(
+        processor.process({ ...job, data: { ...job.data, ...data } }),
+    ).rejects.toThrow("Invalid player refresh payload");
+    expect(state.runOwned).not.toHaveBeenCalled();
 });

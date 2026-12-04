@@ -17,8 +17,10 @@ import {
     EConnectionAuthStatus,
     EConnectionType,
 } from "../../connection/connections.constants";
+import { ConnectionProviderRegistry } from "../../connection/connection-provider.registry";
 import {
     PlayerConnectionSync,
+    PlayerStageState,
     PlayerSyncOutcome,
     PlayerSyncStage,
 } from "./entity/player-connection-sync.entity";
@@ -51,7 +53,19 @@ const successful = (outcome: PlayerSyncOutcome) =>
 
 @Injectable()
 export class PlayerSyncStateService {
-    constructor(private readonly source: DataSource) {}
+    constructor(
+        private readonly source: DataSource,
+        private readonly registry: ConnectionProviderRegistry = new ConnectionProviderRegistry(),
+    ) {}
+
+    /** Only stages the provider declares exist; persisted extras stay inert. */
+    private declaredStages(source: EConnectionType): PlayerSyncStage[] {
+        const provider = this.registry.get(source);
+        return [
+            ...(provider.isPlaytimeImportViable ? (["playtime"] as const) : []),
+            ...(provider.isImporterWatchViable ? (["discovery"] as const) : []),
+        ];
+    }
 
     private async now(manager: EntityManager): Promise<Date> {
         const [row]: { nowMs: string }[] = await manager.query(
@@ -175,42 +189,43 @@ export class PlayerSyncStateService {
         dueAt: Date,
         reset = false,
     ) {
-        return runInTransaction(
-            async () => {
-                const manager = this.source.manager;
-                await this.connection(manager, connectionId, sourceUserId);
-                const repo = manager.getRepository(PlayerConnectionSync);
-                const existing = await repo.findOneBy({ connectionId });
-                if (existing?.sourceUserId === sourceUserId && !reset)
-                    return existing;
-                await manager.delete(
-                    PlayerGameSync,
-                    existing
-                        ? { connectionId }
-                        : { connectionId, sourceUserId: Not(sourceUserId) },
-                );
-                if (existing) await repo.delete({ connectionId });
-                return repo.save(
-                    repo.create({
-                        connectionId,
-                        sourceUserId,
-                        nextEligibleAt: dueAt,
-                        stages: {
-                            playtime: {
+        return runInTransaction(async () => {
+            const manager = this.source.manager;
+            const connection = await this.connection(
+                manager,
+                connectionId,
+                sourceUserId,
+            );
+            const repo = manager.getRepository(PlayerConnectionSync);
+            const existing = await repo.findOneBy({ connectionId });
+            if (existing?.sourceUserId === sourceUserId && !reset)
+                return existing;
+            await manager.delete(
+                PlayerGameSync,
+                existing
+                    ? { connectionId }
+                    : { connectionId, sourceUserId: Not(sourceUserId) },
+            );
+            if (existing) await repo.delete({ connectionId });
+            const due = dueAt.toISOString();
+            return repo.save(
+                repo.create({
+                    connectionId,
+                    sourceUserId,
+                    nextEligibleAt: dueAt,
+                    stages: Object.fromEntries(
+                        this.declaredStages(connection.type).map((stage) => [
+                            stage,
+                            {
                                 outcome: "unknown",
                                 lastSucceededAt: null,
-                                nextEligibleAt: dueAt.toISOString(),
+                                nextEligibleAt: due,
                             },
-                            discovery: {
-                                outcome: "unknown",
-                                lastSucceededAt: null,
-                                nextEligibleAt: dueAt.toISOString(),
-                            },
-                        },
-                    }),
-                );
-            },
-        );
+                        ]),
+                    ),
+                }),
+            );
+        });
     }
 
     async initializeExisting(connectionId: number, sourceUserId: string) {
@@ -329,6 +344,11 @@ export class PlayerSyncStateService {
                 state.retryAt?.getTime() ?? 0,
             ),
         );
+        const stages: Partial<Record<PlayerSyncStage, PlayerStageState>> = {};
+        for (const stage of this.declaredStages(source)) {
+            const current = state.stages[stage];
+            if (current) stages[stage] = current;
+        }
         return {
             source,
             status: pending
@@ -342,7 +362,7 @@ export class PlayerSyncStateService {
             lastSucceededAt: state.lastSucceededAt,
             nextEligibleAt,
             pending,
-            stages: state.stages,
+            stages,
         };
     }
 
@@ -350,11 +370,13 @@ export class PlayerSyncStateService {
         return this.ownedTransaction(owner, async (_manager, state, now) => {
             if (!(state instanceof PlayerConnectionSync))
                 throw new Error("A full refresh owner is required");
-            return (Object.keys(state.stages) as PlayerSyncStage[]).filter(
-                (stage) =>
-                    Date.parse(state.stages[stage].nextEligibleAt) <=
-                    now.getTime(),
-            );
+            return this.declaredStages(owner.source).filter((stage) => {
+                const current = state.stages[stage];
+                return (
+                    !current ||
+                    Date.parse(current.nextEligibleAt) <= now.getTime()
+                );
+            });
         });
     }
 
@@ -366,7 +388,9 @@ export class PlayerSyncStateService {
         return this.ownedTransaction(owner, async (_manager, state) => {
             if (!(state instanceof PlayerConnectionSync))
                 throw new Error("A full refresh owner is required");
-            state.stages[stage].outcome = error.outcome;
+            if (!this.declaredStages(owner.source).includes(stage)) return;
+            const current = state.stages[stage];
+            if (current) current.outcome = error.outcome;
             state.outcome = error.outcome;
         });
     }
@@ -498,19 +522,17 @@ export class PlayerSyncStateService {
         ) => Promise<T>,
     ): Promise<T> {
         assertPlayerSyncActive();
-        return runInTransaction(
-            async () => {
-                const manager = this.source.manager;
-                const { state, now } = await this.lockedOwner(manager, owner);
-                const leaseExpiresAt = state.leaseExpiresAt!;
-                const result = await work(manager, state, now);
-                assertPlayerSyncActive();
-                if (leaseExpiresAt <= (await this.now(manager)))
-                    throw new PlayerSyncOwnershipLost();
-                await manager.save(state);
-                return result;
-            },
-        );
+        return runInTransaction(async () => {
+            const manager = this.source.manager;
+            const { state, now } = await this.lockedOwner(manager, owner);
+            const leaseExpiresAt = state.leaseExpiresAt!;
+            const result = await work(manager, state, now);
+            assertPlayerSyncActive();
+            if (leaseExpiresAt <= (await this.now(manager)))
+                throw new PlayerSyncOwnershipLost();
+            await manager.save(state);
+            return result;
+        });
     }
 
     async start(owner: PlayerSyncOwner) {
@@ -610,6 +632,7 @@ export class PlayerSyncStateService {
         return this.ownedTransaction(owner, async (_manager, state, now) => {
             if (!(state instanceof PlayerConnectionSync))
                 throw new Error("A full refresh owner is required");
+            if (!this.declaredStages(owner.source).includes(stage)) return;
             state.stages[stage] = {
                 outcome,
                 lastSucceededAt: now.toISOString(),
@@ -648,7 +671,11 @@ export class PlayerSyncStateService {
                     );
                 }
             } else if (state instanceof PlayerConnectionSync) {
-                const stages = Object.values(state.stages);
+                const declared = this.declaredStages(owner.source);
+                const stages = declared.flatMap((stage) => {
+                    const current = state.stages[stage];
+                    return current ? [current] : [];
+                });
                 state.nextEligibleAt = new Date(
                     Math.min(
                         ...stages.map((stage) =>
@@ -661,7 +688,7 @@ export class PlayerSyncStateService {
                     state.nextEligibleAt = new Date(
                         now.getTime() + PLAYER_REFRESH_INTERVAL_MS,
                     );
-                    for (const stage of Object.values(state.stages))
+                    for (const stage of stages)
                         stage.nextEligibleAt =
                             state.nextEligibleAt.toISOString();
                     state.outcome = stages.every(

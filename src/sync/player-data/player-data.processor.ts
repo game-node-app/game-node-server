@@ -33,16 +33,18 @@ export class PlayerDataProcessor extends WorkerHostProcessor {
 
     @PlayerSyncAttempt()
     async process(job: Job<PlayerDataJob>) {
+        const owner = job.data.owner;
+        const source = job.data.source;
         if (
             job.name !== PLAYER_DATA_JOB ||
-            !job.data.owner ||
-            job.data.owner.externalGameId != null ||
-            job.data.owner.userId !== job.data.userId ||
-            connectionToPlaytimeImportSource(job.data.owner.source) !==
-                job.data.source
+            !owner ||
+            owner.externalGameId != null ||
+            owner.userId !== job.data.userId ||
+            // Old queued jobs carry the playtime source; new ones the connection type.
+            (source !== owner.source &&
+                source !== connectionToPlaytimeImportSource(owner.source))
         )
             throw new UnrecoverableError("Invalid player refresh payload");
-        const owner = job.data.owner;
         try {
             return await this.state.runOwned(owner, async () => {
                 const stages = await this.state.dueStages(owner);
