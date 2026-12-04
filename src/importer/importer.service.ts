@@ -33,6 +33,7 @@ import { GameExternalGame } from "../game/external-game/entity/game-external-gam
 import { XboxSyncService } from "../sync/xbox/xbox-sync.service";
 import { EpicSyncService } from "../sync/epic/epic-sync.service";
 import { GogSyncService } from "../sync/gog/gog-sync.service";
+import { AmazonSyncService } from "../sync/amazon/amazon-sync.service";
 import { NintendoSyncService } from "../sync/nintendo/nintendo-sync.service";
 import { NINTENDO_PLATFORM_IDS } from "../sync/nintendo/nintendo-sync.types";
 import { toMap } from "../utils/toMap";
@@ -70,6 +71,7 @@ export class ImporterService {
         private readonly epicSyncService: EpicSyncService,
         private readonly nintendoSyncService: NintendoSyncService,
         private readonly gogSyncService: GogSyncService,
+        private readonly amazonSyncService: AmazonSyncService,
     ) {
         providerRegistry.registerSyncHandlers(EConnectionType.STEAM, {
             fetchLibraryGames: (userId, includeMarked, sourceUserId) =>
@@ -114,6 +116,14 @@ export class ImporterService {
         providerRegistry.registerSyncHandlers(EConnectionType.NINTENDO, {
             fetchLibraryGames: (userId, includeMarked, sourceUserId) =>
                 this.findUnprocessedNintendoEntries(
+                    userId,
+                    includeMarked,
+                    sourceUserId,
+                ),
+        });
+        providerRegistry.registerSyncHandlers(EConnectionType.AMAZON_GAMES, {
+            fetchLibraryGames: (userId, includeMarked, sourceUserId) =>
+                this.findUnprocessedAmazonEntries(
                     userId,
                     includeMarked,
                     sourceUserId,
@@ -446,6 +456,41 @@ export class ImporterService {
                     [...byTitle].map(([id, items]) => [
                         id,
                         items.find((item) => item.titleName)?.titleName,
+                    ]),
+                ),
+            ),
+        );
+    }
+
+    private async findUnprocessedAmazonEntries(
+        userId: string,
+        includeMarked = false,
+        sourceUserId?: string,
+    ) {
+        sourceUserId ??= (
+            await this.connectionsService.findOneByUserIdAndTypeOrFail(
+                userId,
+                EConnectionType.AMAZON_GAMES,
+            )
+        ).sourceUserId;
+        const entitlements = await this.amazonSyncService.getLibraryItems(
+            userId,
+            sourceUserId,
+        );
+        return this.matchUnprocessed(
+            userId,
+            includeMarked,
+            entitlements.map((entitlement) => entitlement.productId),
+            EGameExternalGameCategory.AmazonAdg,
+            // PC platform ID, @see GamePlatform#id
+            () => 6,
+            this.registerUnmapped(
+                userId,
+                EGameExternalGameCategory.AmazonAdg,
+                new Map(
+                    entitlements.map((entitlement) => [
+                        entitlement.productId,
+                        entitlement.title,
                     ]),
                 ),
             ),

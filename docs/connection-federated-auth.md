@@ -205,3 +205,46 @@ Axios errors must never be logged. No new environment variable is required.
 
 Live verification and rollout remain pending as recorded in the GOG change's
 contract evidence; implementation uses the available primary-client evidence.
+
+### Amazon Games
+
+Amazon Games uses `delegated_code` through
+`POST /v1/connections/amazongames/auth/init` and
+`POST /v1/connections/amazongames/auth/callback`. Save the returned GameNode
+`state`, sign in at `authorizationUrl` (amazon.com), then paste the complete
+final `https://www.amazon.com/...` URL into `callbackParams.code`. The server
+never fetches that URL: it requires HTTPS on `amazon.com` or `www.amazon.com`,
+no URL credentials, the default port, and exactly one nonempty
+`openid.oa2.authorization_code`. Manual connection creation is rejected.
+
+Each link registers its own "AGSLauncher for Windows" device on the user's
+Amazon account with a per-state PKCE verifier and device serial; the account
+identity and display name come from the validated registration response. The
+device remains on the Amazon account after disconnecting, because deletion is
+local only and sends no Amazon request. Users can remove the leftover device in
+Amazon's account device settings ("Manage Your Content and Devices" &rarr;
+"Devices"). Reconnecting registers a new device; earlier devices are not reused
+or contacted.
+
+Fresh access tokens are reused with a five-minute margin. Refresh is serialized
+per connection, keeps the existing refresh token unless a replacement is
+returned, and stores the device serial in encrypted provider metadata for
+entitlement requests. A missing refresh token, or an HTTP 400 whose top-level
+`error` (or nested `response.error.code`) is `invalid_grant` or `InvalidToken`,
+or is `InvalidValue` while `error_description` (or `response.error.message`)
+names `source_token`, requires reconnection and emits one "Amazon Games"
+notification per status transition. This covers Amazon's observed `InvalidValue`
+rejection of an unusable `source_token`; the body returned for a truly revoked
+grant is still pending real-account confirmation. Other 400 bodies, 401/403,
+429, 5xx, timeouts and malformed replies retain credentials and stay retryable.
+Several GameNode profiles may link the same Amazon account. Sync resolves the
+connection by the profile being synced, so each profile uses and marks only its
+own credentials. A refresh saves its token, or marks reconnection, only while
+the row still holds the refresh token it read; a reconnect that lands during
+the Amazon call wins and the refresh result is discarded.
+Deleting the connection removes it and its encrypted credentials locally without
+contacting Amazon. No new environment variable is required.
+
+Amazon Games imports the entitlement library only; playtime and achievements are
+not viable and are never fabricated. Prime Gaming keys claimed for other stores
+(GOG, Epic, etc.) do not appear in the Amazon library.

@@ -4,7 +4,6 @@ import { InjectQueue } from "@nestjs/bullmq";
 import { Cron } from "@nestjs/schedule";
 import { Queue } from "bullmq";
 import { EConnectionType } from "../../connection/connections.constants";
-import { connectionToPlaytimeImportSource } from "../../playtime/playtime.util";
 import {
     PLAYER_DATA_JOB,
     PLAYER_DATA_QUEUE,
@@ -44,7 +43,7 @@ export class PlayerDataQueueService implements OnModuleInit {
         if (!owner) return this.state.status(userId, source);
         await this.state.enqueue(owner, this.queue, PLAYER_DATA_JOB, {
             userId,
-            source: connectionToPlaytimeImportSource(source),
+            source,
         });
         return {
             ...(await this.state.status(userId, source)),
@@ -75,9 +74,7 @@ export class PlayerDataQueueService implements OnModuleInit {
                             PLAYER_DATA_JOB,
                             {
                                 userId: owner.userId,
-                                source: connectionToPlaytimeImportSource(
-                                    owner.source,
-                                ),
+                                source: owner.source,
                             },
                         );
                         admitted++;

@@ -15,6 +15,7 @@ import { AddCategorySuggestionDto } from "../../awards/dto/add-category-suggesti
 import { CreateUpdateAwardsCategoryDto } from "../../awards/dto/create-update-awards-category.dto";
 import { CreateUpdateAwardsEventDto } from "../../awards/dto/create-update-awards-event.dto";
 import { SubmitExternalGameDto } from "../../game/external-game/dto/submit-external-game.dto";
+import { EGameExternalGameCategory } from "../../game/game-repository/game-repository.constants";
 import { ExternalGameService } from "../../game/external-game/external-game.service";
 import {
     CreateGuildEventDto,
@@ -817,6 +818,29 @@ describe("ContentAdminTools", () => {
                 expect.any(SubmitExternalGameDto),
             );
             expect(result.structuredContent).toMatchObject({ applied: true });
+        });
+
+        it("accepts the AmazonAdg category without inventing a store URL", async () => {
+            externalGame.findAll.mockResolvedValue([[], 0]);
+
+            const result = await register(service.tools(), admin)
+                .get("submit_external_game_mapping")!
+                .handler({
+                    source_id: "amzn1.adg.product.a",
+                    category: "AmazonAdg",
+                    game_id: 2,
+                    source_url: "https://example.test/amazon-game",
+                });
+            expect(externalGame.submit.mock.calls[0][0]).toMatchObject({
+                sourceId: "amzn1.adg.product.a",
+                gameId: 2,
+                category: EGameExternalGameCategory.AmazonAdg,
+                sourceUrl: "https://example.test/amazon-game",
+            });
+            expect(result.structuredContent).toMatchObject({
+                applied: true,
+                category: "AmazonAdg",
+            });
         });
 
         it("queues the Epic fill once and reports an existing run", async () => {

@@ -680,6 +680,7 @@ export class NotificationsProjectorService {
                     epicgames: "Epic Games",
                     nintendo: "Nintendo",
                     gog: "GOG",
+                    amazongames: "Amazon Games",
                 }[connection.type];
                 return {
                     recipientUserId: connection.profileUserId,

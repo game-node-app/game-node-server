@@ -486,6 +486,13 @@ describe("CoreTools", () => {
                         name: null,
                         ownerCount: 0,
                     },
+                    {
+                        id: 7,
+                        sourceUid: "amzn1.adg.product.a",
+                        category: EGameExternalGameCategory.AmazonAdg,
+                        name: "DIRT 5",
+                        ownerCount: 1,
+                    },
                 ],
                 45,
             ]);
@@ -519,12 +526,20 @@ describe("CoreTools", () => {
                         owner_count: 0,
                         store_url: null,
                     },
+                    {
+                        id: 7,
+                        source_id: "amzn1.adg.product.a",
+                        category: "AmazonAdg",
+                        name: "DIRT 5",
+                        owner_count: 1,
+                        store_url: null,
+                    },
                 ],
             });
             expect(auth.getLockoutStates).not.toHaveBeenCalled();
         });
 
-        it.each(["NintendoTitleId", "Gog"] as const)(
+        it.each(["NintendoTitleId", "Gog", "AmazonAdg"] as const)(
             "filters unmapped entries by %s",
             async (category) => {
                 externalGames.getUnmappedGames.mockResolvedValue([[], 0]);

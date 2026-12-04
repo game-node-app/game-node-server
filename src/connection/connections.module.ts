@@ -1,5 +1,7 @@
 import { GogSyncModule } from "../sync/gog/gog-sync.module";
 import { GogConnectionAuthProvider } from "../sync/gog/gog-connection-auth.provider";
+import { AmazonSyncModule } from "../sync/amazon/amazon-sync.module";
+import { AmazonConnectionAuthProvider } from "../sync/amazon/amazon-connection-auth.provider";
 import { PlayerDataModule } from "../sync/player-data/player-data.module";
 import { forwardRef, Module, OnModuleInit } from "@nestjs/common";
 import { ConnectionsService } from "./connections.service";
@@ -53,6 +55,7 @@ import { ImporterIgnoredEntry } from "../importer/entity/importer-ignored-entry.
         EpicSyncModule,
         NintendoSyncModule,
         forwardRef(() => GogSyncModule),
+        forwardRef(() => AmazonSyncModule),
         forwardRef(() => PlaytimeWatchModule),
         forwardRef(() => CollectionsModule),
     ],
@@ -82,10 +85,15 @@ export class ConnectionsModule implements OnModuleInit {
         private readonly nintendoAuth: NintendoConnectionAuthProvider,
         private readonly psnSync: PsnSyncService,
         private readonly gogAuth: GogConnectionAuthProvider,
+        private readonly amazonAuth: AmazonConnectionAuthProvider,
     ) {}
 
     onModuleInit(): void {
         this.registry.registerAuthStrategy(EConnectionType.GOG, this.gogAuth);
+        this.registry.registerAuthStrategy(
+            EConnectionType.AMAZON_GAMES,
+            this.amazonAuth,
+        );
         this.registry.registerAuthStrategy(EConnectionType.PSN, {
             resolvePublicIdentifier: async (identifier) => {
                 const user = await this.psnSync.resolveUserInfo(identifier);

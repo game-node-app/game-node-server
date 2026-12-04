@@ -5,6 +5,7 @@ export enum EConnectionType {
     EPIC_GAMES = "epicgames",
     NINTENDO = "nintendo",
     GOG = "gog",
+    AMAZON_GAMES = "amazongames",
 }
 
 export enum EConnectionAuthMode {
@@ -25,6 +26,7 @@ export const IMPORTER_VIABLE_CONNECTIONS = [
     EConnectionType.EPIC_GAMES,
     EConnectionType.NINTENDO,
     EConnectionType.GOG,
+    EConnectionType.AMAZON_GAMES,
 ];
 
 export const IMPORTER_WATCH_VIABLE_CONNECTIONS = [
@@ -34,6 +36,7 @@ export const IMPORTER_WATCH_VIABLE_CONNECTIONS = [
     EConnectionType.EPIC_GAMES,
     EConnectionType.NINTENDO,
     EConnectionType.GOG,
+    EConnectionType.AMAZON_GAMES,
 ];
 
 export const PLAYTIME_IMPORT_VIABLE_CONNECTIONS: EConnectionType[] = [

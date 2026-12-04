@@ -138,8 +138,39 @@ describe("ConnectionsService DTO safety & discovery", () => {
                     type: EConnectionType.PSN,
                     authMode: EConnectionAuthMode.PUBLIC_IDENTIFIER,
                 }),
+                expect.objectContaining({
+                    type: EConnectionType.AMAZON_GAMES,
+                    name: "amazongames",
+                    iconName: "amazongames",
+                    authMode: EConnectionAuthMode.DELEGATED_CODE,
+                    isImporterViable: true,
+                    isImporterWatchViable: true,
+                    isPlaytimeImportViable: false,
+                    isAchievementImportViable: false,
+                }),
             ]),
         );
+    });
+
+    it("reports Amazon Games as discovery-only in connection DTOs", () => {
+        const dto = toDto({
+            id: 31,
+            type: EConnectionType.AMAZON_GAMES,
+            profileUserId: "profile-1",
+            sourceUserId: "amazon-account",
+            sourceUsername: "Amazon Player",
+            isAutoImportEnabled: true,
+            autoImportCollectionId: null,
+            autoImportCollection: null,
+        } as unknown as UserConnection);
+
+        expect(dto).toMatchObject({
+            type: EConnectionType.AMAZON_GAMES,
+            isImporterViable: true,
+            isImporterWatchViable: true,
+            isPlaytimeImportViable: false,
+            isAchievementImportViable: false,
+        });
     });
 });
 
@@ -361,7 +392,11 @@ describe("ConnectionsService Auth Endpoints & Mode Enforcement", () => {
         });
     });
 
-    const delegated = [EConnectionType.EPIC_GAMES, EConnectionType.GOG];
+    const delegated = [
+        EConnectionType.EPIC_GAMES,
+        EConnectionType.GOG,
+        EConnectionType.AMAZON_GAMES,
+    ];
     describe.each(delegated)("delegated_code %s", (providerType) => {
         it("completes init and callback through the shared endpoints", async () => {
             const initRedirectAuth = jest.fn().mockResolvedValue({
@@ -424,6 +459,63 @@ describe("ConnectionsService Auth Endpoints & Mode Enforcement", () => {
                 } as any),
             ).rejects.toMatchObject({ status: HttpStatus.BAD_REQUEST });
             expect(userConnectionRepo.save).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("delegated_code state validation", () => {
+        it.each([
+            ["expired or replayed", HttpStatus.BAD_REQUEST],
+            ["wrong user or provider", HttpStatus.FORBIDDEN],
+        ])(
+            "rejects a %s state before contacting Amazon",
+            async (_label, status) => {
+                const completeRedirectAuth = jest.fn();
+                providerRegistry.registerAuthStrategy(
+                    EConnectionType.AMAZON_GAMES,
+                    { completeRedirectAuth },
+                );
+                authStateService.consumeState.mockRejectedValueOnce(
+                    new HttpException("invalid state", status),
+                );
+
+                await expect(
+                    service.completeRedirectAuth(
+                        "user-1",
+                        EConnectionType.AMAZON_GAMES,
+                        {
+                            state: "invalid-state",
+                            callbackParams: { code: "unused" },
+                        },
+                    ),
+                ).rejects.toMatchObject({ status });
+                expect(completeRedirectAuth).not.toHaveBeenCalled();
+                expect(userConnectionRepo.save).not.toHaveBeenCalled();
+            },
+        );
+    });
+
+    describe("delete", () => {
+        it("removes an Amazon connection locally without contacting Amazon", async () => {
+            const initRedirectAuth = jest.fn();
+            const completeRedirectAuth = jest.fn();
+            providerRegistry.registerAuthStrategy(
+                EConnectionType.AMAZON_GAMES,
+                { initRedirectAuth, completeRedirectAuth },
+            );
+            userConnectionRepo.findOneBy.mockResolvedValueOnce({
+                id: 31,
+                type: EConnectionType.AMAZON_GAMES,
+                profileUserId: "user-1",
+            } as UserConnection);
+
+            await service.delete("user-1", 31);
+
+            expect(userConnectionRepo.delete).toHaveBeenCalledWith({
+                id: 31,
+                profileUserId: "user-1",
+            });
+            expect(initRedirectAuth).not.toHaveBeenCalled();
+            expect(completeRedirectAuth).not.toHaveBeenCalled();
         });
     });
 

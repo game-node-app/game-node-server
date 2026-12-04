@@ -1,0 +1,16 @@
+{
+    "_evidence": "Captured from a real Amazon account on 2026-12-03; error_index and request_id redacted.",
+    "status": 400,
+    "body": {
+        "error_index": "<redacted>",
+        "error_description": "The request has an invalid parameter : source_token",
+        "response": {
+            "error": {
+                "code": "InvalidValue",
+                "message": "The request has an invalid parameter : source_token"
+            }
+        },
+        "error": "InvalidValue",
+        "request_id": "<redacted-uuid>"
+    }
+}

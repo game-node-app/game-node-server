@@ -14,6 +14,7 @@ const externalGameCategoryToIconMap: { [p: string]: number[] } = {
     ],
     steam: [EGameExternalGameCategory.Steam],
     gog: [EGameExternalGameCategory.Gog],
+    amazongames: [EGameExternalGameCategory.AmazonAdg],
     epicgames: [EGameExternalGameCategory.EpicGamesStore],
     android: [EGameExternalGameCategory.Android],
     playstation: [EGameExternalGameCategory.PlaystationStoreUs],
@@ -45,6 +46,8 @@ export function getStoreNameForExternalGameCategory(
             return "Steam";
         case EGameExternalGameCategory.Gog:
             return "GOG";
+        case EGameExternalGameCategory.AmazonAdg:
+            return "Amazon Games";
         case EGameExternalGameCategory.XboxGamePassUltimateCloud:
             return "Xbox Game Pass Cloud";
         case EGameExternalGameCategory.XboxMarketplace:
@@ -70,6 +73,7 @@ export function getStoreAbbreviatedNameForExternalGameCategory(
     return match(category)
         .with(EGameExternalGameCategory.Steam, () => "Steam")
         .with(EGameExternalGameCategory.Gog, () => "GOG")
+        .with(EGameExternalGameCategory.AmazonAdg, () => "Amazon")
         .with(EGameExternalGameCategory.PlaystationStoreUs, () => "PSN")
         .with(
             P.union(
