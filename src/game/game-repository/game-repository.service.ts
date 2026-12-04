@@ -8,7 +8,11 @@ import {
 import { InjectRepository } from "@nestjs/typeorm";
 import { Game } from "./entities/game.entity";
 import { DataSource, FindOptionsRelations, In, Repository } from "typeorm";
+import { GameGenre } from "./entities/game-genre.entity";
+import { GameMode } from "./entities/game-mode.entity";
 import { GamePlatform } from "./entities/game-platform.entity";
+import { GamePlayerPerspective } from "./entities/game-player-perspective.entity";
+import { GameTheme } from "./entities/game-theme.entity";
 import { GameRepositoryFindAllDto } from "./dto/game-repository-find-all.dto";
 import { buildBaseFindOptions } from "../../utils/buildBaseFindOptions";
 import { TPaginationData } from "../../utils/pagination/pagination-response.dto";
@@ -30,10 +34,6 @@ import {
     getIconNamesForPlatformAbbreviations,
     getRelationsCacheKey,
 } from "./game-repository.utils";
-import {
-    GameAllowedResource,
-    GamePropertyPathToEntityMap,
-} from "./create/game-repository-create.constants";
 import { Cache } from "@nestjs/cache-manager";
 import {
     FindGamesByCollectionTypeRequestDto,
@@ -47,6 +47,16 @@ import { MATURE_THEME_ID } from "../game-filter/game-filter.constants";
 import { EGameCategory } from "./game-repository.constants";
 
 dayjs.extend(utc);
+
+const PUBLIC_GAME_RESOURCES = {
+    platforms: GamePlatform,
+    genres: GameGenre,
+    themes: GameTheme,
+    gameModes: GameMode,
+    playerPerspectives: GamePlayerPerspective,
+} as const;
+
+export type GamePublicResource = keyof typeof PUBLIC_GAME_RESOURCES;
 
 const RELEASE_COLLECTION_CATEGORIES = [
     EGameCategory.Main,
@@ -476,22 +486,22 @@ export class GameRepositoryService {
         });
     }
 
+    async getResource(resource: GamePublicResource | string): Promise<any> {
+        if (
+            typeof resource !== "string" ||
+            !Object.hasOwn(PUBLIC_GAME_RESOURCES, resource)
+        ) {
+            throw new HttpException("Resource type not allowed", 400);
+        }
+
+        return this.loadResource(resource as GamePublicResource);
+    }
+
     @Cacheable(GameRepositoryService.name, hours(1))
-    async getResource(resource: GameAllowedResource): Promise<any> {
-        const resourceAsEntity = GamePropertyPathToEntityMap[resource];
-        if (resourceAsEntity == undefined) {
-            throw new HttpException("Resource type not allowed", 400);
-        }
-
-        /**
-         * Do not allow fetching games through this method
-         */
-        if (resourceAsEntity instanceof Game) {
-            throw new HttpException("Resource type not allowed", 400);
-        }
-
-        const resourceRepository =
-            this.dataSource.getRepository(resourceAsEntity);
+    private async loadResource(resource: GamePublicResource): Promise<any> {
+        const resourceRepository = this.dataSource.getRepository(
+            PUBLIC_GAME_RESOURCES[resource],
+        );
         return await resourceRepository.find();
     }
 

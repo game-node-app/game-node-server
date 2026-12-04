@@ -1,4 +1,4 @@
-import { BadRequestException } from "@nestjs/common";
+import { BadRequestException, HttpException } from "@nestjs/common";
 import { minutes } from "@nestjs/throttler";
 import { GameRepositoryService } from "./game-repository.service";
 import {
@@ -6,7 +6,13 @@ import {
     GameRepositoryCollectionType,
 } from "./dto/game-repository-collection.dto";
 import { Game } from "./entities/game.entity";
+import { GameGenre } from "./entities/game-genre.entity";
+import { GameMode } from "./entities/game-mode.entity";
+import { GamePlatform } from "./entities/game-platform.entity";
+import { GamePlayerPerspective } from "./entities/game-player-perspective.entity";
+import { GameTheme } from "./entities/game-theme.entity";
 import { MATURE_THEME_ID } from "../game-filter/game-filter.constants";
+import { setCacheManager } from "../../utils/cacheable";
 
 const game = (id: number, extra: Partial<Game> = {}) =>
     ({ id, name: `Game ${id}`, ...extra }) as Game;
@@ -718,5 +724,95 @@ describe("GameRepositoryService join-table helpers", () => {
         expect(query).toHaveBeenCalledTimes(2);
         expect(query.mock.calls[0][0]).toContain("FROM game_genres_game_genre");
         expect(query.mock.calls[0][0]).toContain("GROUP BY gameGenreId");
+    });
+});
+
+describe("GameRepositoryService.getResource", () => {
+    function resourceFixture() {
+        const find = jest.fn(async () => [{ id: 1, name: "Item" }]);
+        const getRepository = jest.fn(() => ({ find }));
+        const cache = cacheStub();
+        setCacheManager(cache as never);
+        const service = new GameRepositoryService(
+            { getRepository } as never,
+            {} as never,
+            {} as never,
+            {} as never,
+            cache as never,
+        );
+        return { service, getRepository, find, cache };
+    }
+
+    afterEach(() => {
+        setCacheManager(null as never);
+    });
+
+    it.each([
+        ["platforms", GamePlatform],
+        ["genres", GameGenre],
+        ["themes", GameTheme],
+        ["gameModes", GameMode],
+        ["playerPerspectives", GamePlayerPerspective],
+    ] as const)("loads allowed lookup resource %s", async (name, entity) => {
+        const { service, getRepository, find } = resourceFixture();
+
+        await expect(service.getResource(name)).resolves.toEqual([
+            { id: 1, name: "Item" },
+        ]);
+        expect(getRepository).toHaveBeenCalledWith(entity);
+        expect(find).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+        "dlcs",
+        "expansions",
+        "expandedGames",
+        "similarGames",
+        "remasters",
+        "remakes",
+        "externalGames",
+        "screenshots",
+        "artworks",
+        "videos",
+        "cover",
+        "alternativeNames",
+        "gameLocalizations",
+        "involvedCompanies",
+        "keywords",
+        "franchises",
+        "gameEngines",
+        "toString",
+        "constructor",
+        "__proto__",
+        "",
+    ])(
+        "rejects %s without querying the cache or database",
+        async (resourceName) => {
+            const { service, getRepository, cache } = resourceFixture();
+
+            const error = await service
+                .getResource(resourceName as never)
+                .catch((err) => err);
+
+            expect(error).toBeInstanceOf(HttpException);
+            expect((error as HttpException).getStatus()).toBe(400);
+            expect(cache.get).not.toHaveBeenCalled();
+            expect(getRepository).not.toHaveBeenCalled();
+        },
+    );
+
+    it("rejects missing or non-string resource names without touching cache or database", async () => {
+        const { service, getRepository, cache } = resourceFixture();
+
+        for (const bad of [undefined, null, ["genres"], 123]) {
+            const error = await service
+                .getResource(bad as never)
+                .catch((err) => err);
+            expect(error).toBeInstanceOf(HttpException);
+            expect((error as HttpException).getStatus()).toBe(400);
+        }
+
+        expect(cache.get).not.toHaveBeenCalled();
+        expect(getRepository).not.toHaveBeenCalled();
     });
 });
