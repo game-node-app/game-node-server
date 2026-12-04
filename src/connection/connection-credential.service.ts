@@ -1,6 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
-import { Repository } from "typeorm";
+import { EntityManager, Repository } from "typeorm";
 import { UserConnectionCredential } from "./entity/user-connection-credential.entity";
 import { ConnectionCredentialCryptoService } from "./connection-credential-crypto.service";
 
@@ -20,9 +20,17 @@ export class ConnectionCredentialService {
         private readonly cryptoService: ConnectionCredentialCryptoService,
     ) {}
 
+    private repository(manager?: EntityManager) {
+        return (
+            manager?.getRepository(UserConnectionCredential) ??
+            this.credentialRepository
+        );
+    }
+
     async saveCredentials(
         connectionId: number,
         credentials: PlaintextConnectionCredentials,
+        manager?: EntityManager,
     ): Promise<UserConnectionCredential> {
         const accessTokenEncrypted = this.cryptoService.encrypt(
             credentials.accessToken,
@@ -36,7 +44,7 @@ export class ConnectionCredentialService {
               )
             : null;
 
-        return await this.credentialRepository.save({
+        return await this.repository(manager).save({
             connectionId,
             accessTokenEncrypted,
             refreshTokenEncrypted,
@@ -48,8 +56,9 @@ export class ConnectionCredentialService {
 
     async getCredentials(
         connectionId: number,
+        manager?: EntityManager,
     ): Promise<PlaintextConnectionCredentials | null> {
-        const record = await this.credentialRepository.findOne({
+        const record = await this.repository(manager).findOne({
             where: { connectionId },
         });
         if (!record) {

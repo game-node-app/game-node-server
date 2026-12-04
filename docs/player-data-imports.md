@@ -275,8 +275,11 @@ migration ignore rule.
 
 `player_connection_sync` has one row per connection, the current source account,
 last combined success, indexed next eligibility, outcome/retry timing, owner token,
-lease expiry, and attempt start. Its JSON `stages` retain independent playtime and
-discovery outcome, successful time, and next eligibility. The due index is
+lease expiry, and attempt start. Its JSON `stages` hold one independent entry per
+stage the provider declares: playtime when playtime import is viable, discovery
+when importer watch is viable. Scheduling, status and outcome ignore any persisted
+stage the provider no longer declares, and such a stray stage is left untouched
+without a data migration. The due index is
 `(nextEligibleAt, connectionId)`; EXPLAIN on 5,000 fixture connections selects it
 for a 100-row ordered due query without reading libraries.
 
@@ -299,7 +302,10 @@ publication follows that commit and still needs durable recovery if enqueueing
 fails.
 
 New queue payloads carry the admitted connection/account/owner identity and use
-a distinct owner-based job ID. A rejected write compensates only an unstarted,
+a distinct owner-based job ID. The payload `source` is the connection type; jobs
+still queued with the older playtime-source value remain valid for existing
+providers until drained, and either shape must agree with the owner's user and
+connection source. A rejected write compensates only an unstarted,
 current reservation. If acknowledgement is uncertain, an existing job preserves
 the owner; if Redis cannot resolve the uncertainty, lease expiry recovers it.
 Retries of the same admission reuse its job ID. Legacy payloads without ownership
@@ -375,9 +381,11 @@ latency after eligibility. This is a freshness interval, not an exact-time SLA.
 The full-refresh worker reuses the existing playtime/discovery processors under one
 account-bound attempt. Complete library snapshots are memoized only within that
 attempt; failures are removed from the memo and never become successful partial
-snapshots. The two stages commit independent success markers. A queue retry runs
-only still-due stages, so one failed persistence stage does not repeat a successful
-stage. A successful full refresh aligns the next interval to 24 hours after the
+snapshots. Each declared stage commits an independent success marker. A queue
+retry runs only still-due declared stages, so one failed persistence stage does
+not repeat a successful stage. A provider that does not support playtime import
+declares and runs discovery only, so no playtime stage is attempted or reported
+for it. A successful full refresh aligns the next interval to 24 hours after the
 combined completion. Failed attempts preserve earlier success timestamps; final
 failures use a delayed retry of at least one hour and at least exposed Retry-After.
 
@@ -955,3 +963,31 @@ page parameter is guessed. Captured empty HTTP 200 results are valid; generic
 403/404 responses are not classified as unsupported. Nonempty/hidden achievements,
 nonzero time and definitive unsupported behavior still require live validation.
 GOG implementation is available for review; rollout remains pending that evidence.
+
+### Amazon Games imports
+
+Amazon Games uses source `amazongames`, mapping category `AmazonAdg` (23), and PC
+platform `6`. Discovery reads the account's complete launcher entitlement list,
+including games that were never installed or launched. Prime Gaming claims that
+were redeemed as keys for another store (GOG, Epic Games, etc.) do not appear in
+the Amazon Games launcher library and are not imported. Amazon Luna is a separate
+catalog and is not included. Playtime and achievements are not imported or
+fabricated.
+
+Every entitlement page must complete before matching or committing; a failed
+page, a repeated continuation token or a truncated snapshot imports nothing and
+leaves the previous success time unchanged. Product IDs are matched verbatim,
+including the `amzn1.adg.product.<uuid>` prefix where present, with no case or
+prefix normalization. Entitlements whose `product.productLine` is exactly
+`Twitch:FuelEntitlement` are excluded as non-game items, following Playnite's
+Amazon Games plugin; every other entitlement, including one without `productLine`,
+is treated as a game.
+
+Manual imports, automatic imports into the configured destination collection,
+and processed/ignored choices use the shared importer lifecycle and collection
+ownership checks. Unmapped Amazon IDs enter curation under `AmazonAdg` with the
+current owner and the entitlement title; an entitlement without a title
+registers without a name and keeps any previously known one. Amazon product IDs
+have no public store URL, so unmapped listing and resolution never fabricate one.
+MCP moderators can filter `AmazonAdg` and resolve entries with the existing
+`agent` mapping conflict rules.

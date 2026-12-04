@@ -1,0 +1,39 @@
+{
+    "status": 200,
+    "body": {
+        "response": {
+            "success": {
+                "extensions": {
+                    "device_info": {
+                        "device_name": "<redacted-device-name>",
+                        "device_serial_number": "0123456789ABCDEF0123456789ABCDEF",
+                        "device_type": "A2UMVHOX7UP4V7"
+                    },
+                    "age_classification": {
+                        "age_classification": "<redacted-age-classification>"
+                    },
+                    "customer_info": {
+                        "account_pool": "Amazon",
+                        "user_id": "amzn1.account.<redacted-account-id>",
+                        "home_region": "NA",
+                        "name": "<redacted-name>",
+                        "given_name": "<redacted-given-name>"
+                    }
+                },
+                "tokens": {
+                    "mac_dms": {
+                        "device_private_key": "<redacted-device-private-key>",
+                        "adp_token": "<redacted-adp-token>"
+                    },
+                    "bearer": {
+                        "access_token": "<redacted-access-token>",
+                        "refresh_token": "<redacted-refresh-token>",
+                        "expires_in": "3600"
+                    }
+                },
+                "customer_id": "amzn1.account.<redacted-account-id>"
+            }
+        },
+        "request_id": "<redacted-request-id>"
+    }
+}

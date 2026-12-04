@@ -106,6 +106,7 @@ describe("batch import transactions", () => {
             {} as any,
             {} as any,
             {} as any,
+            {} as any,
         );
         registry.register({
             ...registry.get("steam"),

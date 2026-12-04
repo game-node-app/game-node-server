@@ -235,6 +235,7 @@ const externalGameCategory = z.enum([
     "EpicGamesNamespace",
     "NintendoTitleId",
     "Gog",
+    "AmazonAdg",
 ]);
 
 /** Maps snake_case tool fields onto the existing request DTOs, so REST rules are not copied. */

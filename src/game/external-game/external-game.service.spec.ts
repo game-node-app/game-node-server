@@ -294,6 +294,30 @@ describe("mapUnmappedGame", () => {
         );
     });
 
+    it("writes an Amazon Games agent mapping without a fabricated store URL", async () => {
+        const { service, insert, unmapped } = build({
+            active: {
+                ...entry,
+                sourceUid: "amzn1.adg.product.a",
+                category: EGameExternalGameCategory.AmazonAdg,
+            },
+        });
+        await service.mapUnmappedGame(9, 7);
+        expect(insert).toHaveBeenCalledWith(
+            expect.objectContaining({
+                uid: "amzn1.adg.product.a",
+                category: EGameExternalGameCategory.AmazonAdg,
+                gameId: 7,
+                origin: "agent",
+                url: undefined,
+            }),
+        );
+        expect(unmapped.update).toHaveBeenCalledWith(
+            { id: 9 },
+            { isActive: false },
+        );
+    });
+
     it("resolves the entry without writing when the mapping already points at the game", async () => {
         const { service, insert, unmapped } = build({
             mapped: [{ gameId: 3 }, { gameId: 7 }],
