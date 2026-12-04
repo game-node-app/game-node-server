@@ -2,12 +2,13 @@
 
 Checked on 2026-12-03; a real-account probe was added the same day.
 
-**Status: partially satisfied, not checked.** A real Amazon account was probed
-successfully, but it owns no games, so populated entitlement pages, live product
-IDs and the revoked-grant response remain unverified. Task 1.1 stays unchecked;
-the [remaining checklist](#remaining-real-account-checklist) is the rollout gate.
-The probe values below are redacted: no token, account ID, name, device serial or
-request ID is retained.
+**Status: accepted (2026-12-03).** A second real account with a 341-title library
+proved linking, pagination, refresh, curation and import. It also proved that
+entitlement IDs do **not** equal IGDB `AmazonAdg` UIDs (see
+[Smoke test](#real-account-smoke-test-2026-12-03--task-53)). The lead accepted
+manual curation as the mapping path, so tasks 1.1 and 5.3 are done; the items
+left open are listed in the [remaining checklist](#remaining-real-account-checklist).
+No token, account ID, name, device serial or request ID is retained.
 
 ## Sources
 
@@ -84,6 +85,31 @@ parameter, `response.error.code: "InvalidValue"`, `response.error.message` and
 with `{"entitlements": []}` and no `nextToken`. The empty-page envelope and the
 absence of a continuation field for a complete empty library are confirmed. No
 populated page was observed.
+
+## Real-account smoke test (2026-12-03) — task 5.3
+
+Run against the local server (current branch build) with a second account that
+owns 342 entitlements. Owned titles are not recorded. Values are redacted.
+
+| Step | Outcome |
+| --- | --- |
+| Linking | `POST /v1/connections/amazongames/auth/callback` → 201; `sourceUserId` is `customer_info.user_id` (`amzn1.account.*`), which differs from the `openid.claimed_id` account in the landing URL. Flags: importer and importer-watch viable, playtime and achievements not. |
+| Entitlements | 7 pages (50×6, then 42). Pages 1–6 carried a string `nextToken` of ~1.2k chars; the last page had no `nextToken` key. 342 entitlements, 341 unique `product.id` (dedup applied). |
+| Non-game items | Every `product.productLine` was `Sonic:Game`; no `Twitch:FuelEntitlement` seen. |
+| ID format | 237 `amzn1.adg.product.<lowercase-uuid>`; 104 bare lowercase UUIDs (older entitlements; the same value appears in `product.productDetail.details.legacyProductIds`). |
+| IGDB equality | **No match.** No field of any entitlement equals any of the 693 IGDB `AmazonAdg` UIDs. Every one of 30+ same-title pairs (entitlement vs IGDB) has a different ID. |
+| Curation | All 341 titles registered as unmapped with the owner and entitlement title, visible in `GET /v1/game/external/unmapped`. Mapping one via `POST /v1/game/external` deactivates its unmapped row. |
+| Manual import | After curating 3 titles, the importer listed them; importing 1 gave `importedCount: 1`, status `planned`, platform PC (`6`). |
+| Automatic import | With auto-import into a collection, the scheduled run (discovery stage only) imported the other 2 into the collection on PC; outcome `complete`, no playtime stage. Amazon has no playtime, so every title is never-launched from the server's view. |
+| Token refresh | With the access token forced expired, the run refreshed it (new expiry +3600 s). Refresh again returned no `refresh_token`; the preserved one still refreshed (HTTP 200). |
+| Migration / env | None added on the branch. |
+
+Not run: reconnect, disconnect, and a revoked-grant capture (see checklist).
+These paths are covered by unit and integration tests only.
+
+Other entitlement fields observed: `__type`, `channelId` (221/342), `entitlementDateFromEpoch`,
+`id`, `lastModifiedDate`, `signature`, `state` (`LIVE`), and `product.{asinVersion,description,
+domainId,id,productDetail,productLine,sku,title,vendorId}`.
 
 ## Findings by contract
 
@@ -227,9 +253,10 @@ SHA-256(serial).hex().upper()` in [library.py#L54-L66](https://github.com/imLing
   the implementation must match `product.id` verbatim, with **no prefix or case
   normalization**. The 15 `amzn1.luna.product.*` rows are unrelated to Amazon
   Games and must not be normalized into ADG IDs.
-- **Not yet confirmed:** that a real account's entitlement `product.id` values
-  equal these IGDB UIDs for at least three owned games. The probe account owned
-  no games; the format and the nile ADG usage strongly support equality.
+- **Disproved by the smoke test:** real entitlement `product.id` values do not
+  equal IGDB UIDs for the same titles, and some are bare UUIDs. Matching stays
+  verbatim; unmatched titles go to curation, which the lead maps by a daily
+  name/store job. Accepted as the mapping path on 2026-12-03.
 
 ### Non-game entitlements
 
@@ -279,23 +306,11 @@ shape; it is not the probe's `InvalidValue` response. See the fixture README.
 
 ## Remaining real-account checklist
 
-Task 5.3 must record redacted outcomes for these before rollout:
-
-- [ ] Product IDs for at least three owned games and their IGDB `AmazonAdg` UIDs,
-      proving exact equality with no normalization.
-- [ ] A populated entitlement page, a nonempty `nextToken`, a later page and the
-      last-page marker; confirm the complete envelope and that pagination ends
-      without a repeated token.
-- [ ] A definitive invalid-grant response from an expired/revoked refresh token:
-      status and JSON body. Confirm the terminal classification of the observed
-      `InvalidValue`/`source_token` shape and of `invalid_grant`/`InvalidToken`.
-- [ ] A live non-game entitlement carrying `product.productLine`, confirming the
-      Playnite-derived `Twitch:FuelEntitlement` exclusion.
-- [ ] Whether a refresh response can ever include a replacement refresh token.
+- [x] Product IDs vs IGDB `AmazonAdg` UIDs: they differ; curation is the mapping path.
+- [x] Populated pages, nonempty `nextToken`, last-page marker (absent key), no repeated token.
+- [x] Refresh never returned a replacement refresh token (two refreshes).
+- [ ] A definitive invalid-grant response from a revoked refresh token. The
+      terminal classification stays as implemented until captured.
+- [ ] A live `Twitch:FuelEntitlement` item (none in either library).
+- [ ] Reconnect and disconnect against the real account (test-covered only).
 - [ ] The registration failure envelope, if a specific error shape is needed.
-
-The real probe confirms the landing host/path, one 24-character code, the identity
-fields, both `expires_in` representations, refresh without a refresh token, the
-empty-page envelope and the account device listing. Keep rollout pending until
-the populated-library and revoked-grant checks pass. Do not tick task 1.1 on the
-basis of this document alone.

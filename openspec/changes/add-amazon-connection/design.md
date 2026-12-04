@@ -68,6 +68,8 @@ The importer handler resolves the connection, reads the snapshot and calls `matc
 
 If task 1.1 shows IGDB `AmazonAdg` UIDs use a different representation than entitlement IDs (e.g. a bare UUID vs. the `amzn1.adg.product.` prefix), normalize in one adapter function proven by fixtures; never fall back to title matching.
 
+Outcome (2026-12-03 smoke test): entitlement IDs are different values from IGDB `AmazonAdg` UIDs, not a different representation of them, so no normalization applies. Matching stays verbatim and coverage comes from curation (the lead's daily name/store mapping job). See `contract-evidence.md`.
+
 ### D6. Capability-aware player refresh stages
 
 Change `PlayerSyncStateService` to initialize only the stages a provider declares (`playtime` iff `isPlaytimeImportViable`, `discovery` iff `isImporterWatchViable`) by consulting `ConnectionProviderRegistry`. `dueStages`, outcome aggregation and status ignore stages the provider no longer declares, so any stray persisted stage is inert without a data migration.

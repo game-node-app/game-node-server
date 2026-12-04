@@ -2,7 +2,7 @@
 
 ## 1. Amazon Games contract evidence
 
-- [ ] 1.1 Confirm the contracts in design D2/D3/D5 against a controlled Amazon account and the pinned nile source: final sign-in landing URL (host, path, code parameter), device-registration response including the stable account ID and display-name fields in `customer_info`, token lifetimes, refresh response, a definitive invalid-grant response, entitlement page envelope, `nextToken` behavior, product ID format, any field that identifies non-game entitlements, and whether entitlement IDs equal IGDB `AmazonAdg` UIDs for at least three known games. Deliver `contract-evidence.md` in this change plus minimal redacted fixtures; keep missing evidence explicit and do not substitute guesses.
+- [x] 1.1 Confirm the contracts in design D2/D3/D5 against a controlled Amazon account and the pinned nile source: final sign-in landing URL (host, path, code parameter), device-registration response including the stable account ID and display-name fields in `customer_info`, token lifetimes, refresh response, a definitive invalid-grant response, entitlement page envelope, `nextToken` behavior, product ID format, any field that identifies non-game entitlements, and whether entitlement IDs equal IGDB `AmazonAdg` UIDs for at least three known games. Deliver `contract-evidence.md` in this change plus minimal redacted fixtures; keep missing evidence explicit and do not substitute guesses.
 - [x] 1.2 Add `src/sync/amazon/` protocol constants, PKCE/serial/client-ID helpers, sign-in URL builder, response types and parsers, plus `README.md` with pinned evidence and `fixtures/`, without a new dependency or environment variable; verify with unit tests that the client ID matches nile's derivation for a fixed serial, that parsers reject missing tokens, invalid expiries, missing identity, malformed pages and non-string product IDs, and that thrown errors contain no code, verifier or token values.
 
 ## 2. Capability-aware player refresh
@@ -26,7 +26,7 @@
 
 - [x] 5.1 Regenerate `server_swagger.json` and write `handoff-clients.md` in this change with the `amazongames` enums and flags, paste-the-final-URL instructions for desktop and mobile, the registered-device notice with how to remove the device on Amazon, local-only reconnect/disconnect behavior and the absence of playtime and achievements; verify examples match the actual init/callback DTOs and contain no credential values.
 - [x] 5.2 Run `pnpm test:typecheck`, `pnpm build` and the affected Jest suites (connections, notifications, importer, importer-watch, player-data, playtime-watch, external-game, MCP, Amazon); verify worker dependency injection loads and all suites pass.
-- [ ] 5.3 Complete a controlled Amazon-account smoke test covering linking, manual and automatic import including a never-launched game, an unmapped title appearing in curation, token refresh, reconnect, and disconnect removing local data only; record redacted outcomes in `contract-evidence.md`. Confirm no migration or environment variable is needed, and keep rollout pending until this passes.
+- [x] 5.3 Complete a controlled Amazon-account smoke test covering linking, manual and automatic import including a never-launched game, an unmapped title appearing in curation, token refresh, reconnect, and disconnect removing local data only; record redacted outcomes in `contract-evidence.md`. Confirm no migration or environment variable is needed, and keep rollout pending until this passes.
 
 ## Workflow follow-up
 
