@@ -10,7 +10,7 @@ jest.mock("typeorm-transactional", () => ({
 }));
 import { CollectionsEntriesService } from "./collections-entries.service";
 import { Library } from "../../libraries/entities/library.entity";
-import { In } from "typeorm";
+import { In, IsNull, Not } from "typeorm";
 import { CreateUpdateCollectionEntryDto } from "./dto/create-update-collection-entry.dto";
 import { plainToInstance } from "class-transformer";
 import { validate } from "class-validator";
@@ -1152,5 +1152,36 @@ describe("own entries by game ids", () => {
         await expect(service.findOwnByGameIds("owner", [7, 8])).resolves.toEqual(
             [],
         );
+    });
+});
+
+describe("CollectionsEntriesService.findGameIdsForUser", () => {
+    test("selects only gameId without loading relations", async () => {
+        const { service, repository } = fixture();
+        repository.find.mockResolvedValue([{ gameId: 10 }, { gameId: 20 }]);
+
+        await expect(service.findGameIdsForUser("owner")).resolves.toEqual([
+            10, 20,
+        ]);
+        expect(repository.find).toHaveBeenCalledWith({
+            select: { gameId: true },
+            where: { libraryUserId: "owner" },
+        });
+    });
+
+    test("adds finishedAt IS NOT NULL when finishedOnly is set", async () => {
+        const { service, repository } = fixture();
+        repository.find.mockResolvedValue([{ gameId: 10 }]);
+
+        await expect(
+            service.findGameIdsForUser("owner", { finishedOnly: true }),
+        ).resolves.toEqual([10]);
+        expect(repository.find).toHaveBeenCalledWith({
+            select: { gameId: true },
+            where: {
+                libraryUserId: "owner",
+                finishedAt: Not(IsNull()),
+            },
+        });
     });
 });

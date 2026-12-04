@@ -657,3 +657,66 @@ describe("GameRepositoryService.findRelatedGames", () => {
         expect(dataSource.query).not.toHaveBeenCalled();
     });
 });
+
+describe("GameRepositoryService join-table helpers", () => {
+    function dataSourceFixture(queryImpl: jest.Mock) {
+        const dataSource = { query: queryImpl };
+        const service = new GameRepositoryService(
+            dataSource as never,
+            {} as never,
+            {} as never,
+            {} as never,
+            cacheStub() as never,
+        );
+        return { service, dataSource };
+    }
+
+    it("findGameIdsWithTheme deduplicates and batches over 1000 ids on game_themes_game_theme", async () => {
+        const query = jest
+            .fn()
+            .mockResolvedValueOnce([{ gameId: "42" }])
+            .mockResolvedValueOnce([{ gameId: "1001" }]);
+        const { service } = dataSourceFixture(query);
+        const ids = Array.from({ length: 1001 }, (_, i) => i + 1);
+        ids.push(42);
+
+        await expect(
+            service.findGameIdsWithTheme(ids, MATURE_THEME_ID),
+        ).resolves.toEqual([42, 1001]);
+
+        expect(query).toHaveBeenCalledTimes(2);
+        expect(query.mock.calls[0][0]).toContain("FROM game_themes_game_theme");
+        expect(query.mock.calls[0][1]).toHaveLength(1001);
+        expect(query.mock.calls[0][1][0]).toBe(MATURE_THEME_ID);
+        expect(query.mock.calls[1][1]).toEqual([MATURE_THEME_ID, 1001]);
+    });
+
+    it("countGameRelationByIds merges batch counts for themes and genres without querying on empty input", async () => {
+        const query = jest
+            .fn()
+            .mockResolvedValueOnce([
+                { id: "12", cnt: "4" },
+                { id: "31", cnt: "2" },
+            ])
+            .mockResolvedValueOnce([{ id: "12", cnt: "1" }]);
+        const { service } = dataSourceFixture(query);
+
+        expect(await service.countGameRelationByIds([], "genres")).toEqual(
+            new Map(),
+        );
+        expect(query).not.toHaveBeenCalled();
+
+        const ids = Array.from({ length: 1001 }, (_, i) => i + 1);
+        const counts = await service.countGameRelationByIds(ids, "genres");
+
+        expect(counts).toEqual(
+            new Map([
+                [12, 5],
+                [31, 2],
+            ]),
+        );
+        expect(query).toHaveBeenCalledTimes(2);
+        expect(query.mock.calls[0][0]).toContain("FROM game_genres_game_genre");
+        expect(query.mock.calls[0][0]).toContain("GROUP BY gameGenreId");
+    });
+});

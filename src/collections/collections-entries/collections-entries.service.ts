@@ -17,6 +17,7 @@ import {
     FindOptionsRelations,
     FindOptionsWhere,
     In,
+    IsNull,
     Not,
     Raw,
     Repository,
@@ -489,6 +490,21 @@ export class CollectionsEntriesService {
                 visibility: In(access.visibleEntryLevels),
             },
         });
+    }
+
+    /** Game ids in a user's own library without loading relations or counts. */
+    async findGameIdsForUser(
+        userId: string,
+        options?: { finishedOnly?: boolean },
+    ): Promise<number[]> {
+        const entries = await this.collectionEntriesRepository.find({
+            select: { gameId: true },
+            where: {
+                libraryUserId: userId,
+                ...(options?.finishedOnly && { finishedAt: Not(IsNull()) }),
+            },
+        });
+        return entries.map((entry) => entry.gameId);
     }
 
     async findAllByUserIdWithPermissions(
