@@ -689,8 +689,8 @@ lists for every page. Each import still rechecks current choices before writing.
 HTTP pagination retains provider order. Provider snapshots remain complete;
 this page size bounds local processing, not the provider's library size.
 
-Each page commits collection writes, processed transitions, notification source
-records, and notified/retry markers in one transaction. Collection creation takes
+Each page commits collection writes, processed transitions, and notified/retry
+markers in one transaction. Collection creation takes
 a library-row lock shared with manual creation because legacy collection entries
 have no user/game uniqueness constraint. A retry preserves an existing entry's
 favorites, status, platforms, dates, and collection membership and finishes its
@@ -701,15 +701,18 @@ without writing into it. Ignored/processed entries are rechecked before import.
 
 New failed items receive `autoImportRetryable = 1` on their notified marker.
 A later retry imports only remaining eligible items and does not publish another
-discovery notification for the same external game. Imported/skipped/failed counts
-on each notification describe that page's committed outcomes. Failed imports
-remain failures even if their discovery was notified. Existing legacy markers
-start with retryable false, so enabling this code does not bulk-replay them.
+discovery notification for the same external game. New games from every page are
+collected into a single discovery result, so a first sync that finds hundreds of
+games produces one notification instead of one per page. Imported/skipped/failed
+counts on that notification describe the whole run's committed outcomes. Failed
+imports remain failures even if their discovery was notified. Existing legacy
+markers start with retryable false, so enabling this code does not bulk-replay
+them.
 
 New discovery notification intents append directly to `notification_outbox`
-inside `commitPage` in the same database transaction as the page commit, with
-event type `import.discovery-completed`. Delivery is decoupled from the importer
-run: `NotificationsRelayService` claims pending outbox rows and enqueues them to
+inside the final `commitPage` in the same database transaction as that page's
+commit, with event type `import.discovery-completed`. Delivery is decoupled from
+the importer run: `NotificationsRelayService` claims pending outbox rows and enqueues them to
 the shared `notifications-queue`. Delivery retries, backoff, and diagnostics are
 governed by the central outbox lifecycle rather than legacy cron polling or
 fire-and-forget queues. Downstream materialization aggregates outcomes into the user's
