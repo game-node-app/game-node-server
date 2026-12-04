@@ -302,8 +302,8 @@ describe("transactional game import on isolated MySQL", () => {
         });
         expect(many[0].videos).toHaveLength(1);
         expect(many[1].videos).toEqual([]);
-        expect(await repository.getResource("videos")).toEqual(
-            expect.arrayContaining([expect.objectContaining({ id: 17010 })]),
+        await expect(repository.getResource("videos")).rejects.toThrow(
+            "Resource type not allowed",
         );
     });
 
