@@ -7,7 +7,6 @@ import {
     RecommendationCriteria,
 } from "./dto/get-recommendations.dto";
 import { getRandomItem, getRandomItems } from "../utils/getRandomItems";
-import { Game } from "../game/game-repository/entities/game.entity";
 import { GameFilterService } from "../game/game-filter/game-filter.service";
 
 import { MINIMUM_CRITIC_REVIEWS } from "../game/game-filter/game-filter.constants";
@@ -24,17 +23,10 @@ export class RecommendationService {
         userId: string,
         dto: GetRecommendationsRequestDto,
     ) {
-        const [collectionEntries] =
-            await this.collectionsEntriesService.findAllByUserIdWithPermissions(
-                userId,
-                userId,
-                {
-                    offset: 0,
-                    limit: 9999999,
-                },
-            );
+        const gameIds =
+            await this.collectionsEntriesService.findGameIdsForUser(userId);
 
-        if (collectionEntries.length === 0) {
+        if (gameIds.length === 0) {
             throw new HttpException(
                 "No games found in the library.",
                 HttpStatus.NOT_FOUND,
@@ -43,11 +35,12 @@ export class RecommendationService {
 
         const limitToUse = dto.limit || 10;
 
-        const gameIds = collectionEntries.map((entry) => entry.gameId);
-
         const sfwGameIds = await this.gameFilterService.removeMature(gameIds);
 
         const randomGameIds = getRandomItems(sfwGameIds, limitToUse);
+        if (randomGameIds.length === 0) {
+            return { gameIds: [] };
+        }
 
         const games = await this.gameRepositoryService.findAllByIds({
             gameIds: randomGameIds,
@@ -58,10 +51,8 @@ export class RecommendationService {
 
         let similarItemsPerEntry = 1;
 
-        if (collectionEntries.length < limitToUse) {
-            similarItemsPerEntry = Math.floor(
-                limitToUse / collectionEntries.length,
-            );
+        if (gameIds.length < limitToUse) {
+            similarItemsPerEntry = Math.floor(limitToUse / gameIds.length);
         }
 
         const pickedSimilarGamesIds: number[] = games.flatMap(
@@ -88,20 +79,12 @@ export class RecommendationService {
         userId: string,
         dto: GetRecommendationsRequestDto,
     ): Promise<GetRecommendationsResponseDto> {
-        const [collectionEntries] =
-            await this.collectionsEntriesService.findAllByUserIdWithPermissions(
-                userId,
-                userId,
-                {
-                    offset: 0,
-                    limit: 9999999,
-                },
-            );
-        const finishedCollectionEntries = collectionEntries.filter(
-            (entry) => entry.finishedAt != undefined,
+        const gameIds = await this.collectionsEntriesService.findGameIdsForUser(
+            userId,
+            { finishedOnly: true },
         );
 
-        if (finishedCollectionEntries.length === 0) {
+        if (gameIds.length === 0) {
             throw new HttpException(
                 "No finished games found.",
                 HttpStatus.NOT_FOUND,
@@ -110,11 +93,12 @@ export class RecommendationService {
 
         const limitToUse = dto.limit || 10;
 
-        const gameIds = finishedCollectionEntries.map((entry) => entry.gameId);
-
         const sfwGameIds = await this.gameFilterService.removeMature(gameIds);
 
         const randomGameIds = getRandomItems(sfwGameIds, limitToUse);
+        if (randomGameIds.length === 0) {
+            return { gameIds: [] };
+        }
 
         const games = await this.gameRepositoryService.findAllByIds({
             gameIds: randomGameIds,
@@ -125,10 +109,8 @@ export class RecommendationService {
 
         let similarItemsPerEntry = 1;
 
-        if (finishedCollectionEntries.length < limitToUse) {
-            similarItemsPerEntry = Math.floor(
-                limitToUse / finishedCollectionEntries.length,
-            );
+        if (gameIds.length < limitToUse) {
+            similarItemsPerEntry = Math.floor(limitToUse / gameIds.length);
         }
 
         const pickedSimilarGamesIds: number[] = games.flatMap(
@@ -162,38 +144,21 @@ export class RecommendationService {
         userId: string,
         dto: GetRecommendationsRequestDto,
     ): Promise<GetRecommendationsResponseDto> {
-        const [collectionEntries] =
-            await this.collectionsEntriesService.findAllByUserIdWithPermissions(
-                userId,
-                userId,
-                {
-                    offset: 0,
-                    limit: 9999999,
-                },
+        const gameIds =
+            await this.collectionsEntriesService.findGameIdsForUser(userId);
+
+        if (gameIds.length === 0) {
+            throw new HttpException(
+                "No games found in the library.",
+                HttpStatus.NOT_FOUND,
             );
-
-        const gameIds = collectionEntries.map((entry) => entry.gameId);
-
-        const games = await this.gameRepositoryService.findAllByIds({
-            gameIds: gameIds,
-            relations: {
-                themes: true,
-            },
-        });
-
-        // Theme id to number of occurrences ratio
-        const themesCountMap = new Map<number, number>();
-
-        for (const game of games) {
-            if (game.themes == undefined || game.themes.length === 0) {
-                continue;
-            }
-
-            for (const theme of game.themes) {
-                const previousCount = themesCountMap.get(theme.id) ?? 0;
-                themesCountMap.set(theme.id, previousCount + 1);
-            }
         }
+
+        const themesCountMap =
+            await this.gameRepositoryService.countGameRelationByIds(
+                gameIds,
+                "themes",
+            );
 
         const orderedThemes = Array.from(themesCountMap.entries()).toSorted(
             (a, b) => {
@@ -203,6 +168,9 @@ export class RecommendationService {
 
         // Retrieves the first 5 most popular themes
         const priorityThemes = orderedThemes.slice(0, 5);
+        if (priorityThemes.length === 0) {
+            return { gameIds: [] };
+        }
 
         const randomTheme = getRandomItem(priorityThemes);
 
@@ -237,38 +205,21 @@ export class RecommendationService {
         userId: string,
         dto: GetRecommendationsRequestDto,
     ): Promise<GetRecommendationsResponseDto> {
-        const [collectionEntries] =
-            await this.collectionsEntriesService.findAllByUserIdWithPermissions(
-                userId,
-                userId,
-                {
-                    offset: 0,
-                    limit: 9999999,
-                },
+        const gameIds =
+            await this.collectionsEntriesService.findGameIdsForUser(userId);
+
+        if (gameIds.length === 0) {
+            throw new HttpException(
+                "No games found in the library.",
+                HttpStatus.NOT_FOUND,
             );
-
-        const gameIds = collectionEntries.map((entry) => entry.gameId);
-        const games = await this.gameRepositoryService.findAllByIds({
-            gameIds: gameIds,
-            relations: {
-                genres: true,
-                similarGames: true,
-            },
-        });
-
-        // Theme id to number of occurrences ratio
-        const genresCountMap = new Map<number, number>();
-
-        for (const game of games) {
-            if (game.genres == undefined || game.genres.length === 0) {
-                continue;
-            }
-
-            for (const genre of game.genres) {
-                const previousCount = genresCountMap.get(genre.id) ?? 0;
-                genresCountMap.set(genre.id, previousCount + 1);
-            }
         }
+
+        const genresCountMap =
+            await this.gameRepositoryService.countGameRelationByIds(
+                gameIds,
+                "genres",
+            );
 
         const orderedGenres = Array.from(genresCountMap.entries()).toSorted(
             (a, b) => {
@@ -278,6 +229,9 @@ export class RecommendationService {
 
         // Retrieves the first 5 most popular genres
         const priorityGenres = orderedGenres.slice(0, 5);
+        if (priorityGenres.length === 0) {
+            return { gameIds: [] };
+        }
 
         const randomGenre = getRandomItem(priorityGenres);
 

@@ -353,6 +353,68 @@ export class GameRepositoryService {
         }));
     }
 
+    /**
+     * Subset of `gameIds` tagged with `themeId`, read from the join table without
+     * loading game rows or churning the game cache.
+     */
+    public async findGameIdsWithTheme(
+        gameIds: number[],
+        themeId: number,
+    ): Promise<number[]> {
+        const uniqueIds = [...new Set(gameIds)];
+        if (uniqueIds.length === 0) return [];
+
+        const matched: number[] = [];
+        for (let i = 0; i < uniqueIds.length; i += 1000) {
+            const batch = uniqueIds.slice(i, i + 1000);
+            const placeholders = batch.map(() => "?").join(",");
+            const rows = await this.dataSource.query<
+                Array<{ gameId: string | number }>
+            >(
+                `SELECT gameId FROM game_themes_game_theme WHERE gameThemeId = ? AND gameId IN (${placeholders})`,
+                [themeId, ...batch],
+            );
+            for (const row of rows) matched.push(Number(row.gameId));
+        }
+
+        return matched;
+    }
+
+    /**
+     * Theme or genre occurrence counts across `gameIds`, aggregated on the join table
+     * without loading game rows or churning the game cache.
+     */
+    public async countGameRelationByIds(
+        gameIds: number[],
+        relation: "themes" | "genres",
+    ): Promise<Map<number, number>> {
+        const uniqueIds = [...new Set(gameIds)];
+        const counts = new Map<number, number>();
+        if (uniqueIds.length === 0) return counts;
+
+        const [table, column] =
+            relation === "themes"
+                ? ["game_themes_game_theme", "gameThemeId"]
+                : ["game_genres_game_genre", "gameGenreId"];
+
+        for (let i = 0; i < uniqueIds.length; i += 1000) {
+            const batch = uniqueIds.slice(i, i + 1000);
+            const placeholders = batch.map(() => "?").join(",");
+            const rows = await this.dataSource.query<
+                Array<{ id: string | number; cnt: string | number }>
+            >(
+                `SELECT ${column} AS id, COUNT(*) AS cnt FROM ${table} WHERE gameId IN (${placeholders}) GROUP BY ${column}`,
+                batch,
+            );
+            for (const row of rows) {
+                const id = Number(row.id);
+                counts.set(id, (counts.get(id) ?? 0) + Number(row.cnt));
+            }
+        }
+
+        return counts;
+    }
+
     async findAll(dto: BaseFindDto<Game>): Promise<TPaginationData<Game>> {
         const findOptions = buildBaseFindOptions(dto);
         return this.gameRepository.findAndCount(findOptions);
