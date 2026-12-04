@@ -27,23 +27,15 @@ export class GameFilterService {
      * @param gameIds
      */
     public async removeMature(gameIds: number[]) {
-        const games = await this.gameRepositoryService.findAllByIds({
-            gameIds: gameIds,
-            relations: {
-                themes: true,
-            },
-        });
-
-        const matureGameIds = games
-            .filter((game) => {
-                if (game.themes == undefined) return true;
-                return game.themes.some(
-                    (theme) => theme.id === MATURE_THEME_ID,
-                );
-            })
-            .map((game) => game.id);
+        if (gameIds.length === 0) return [];
+        const matureGameIds = new Set(
+            await this.gameRepositoryService.findGameIdsWithTheme(
+                gameIds,
+                MATURE_THEME_ID,
+            ),
+        );
 
         // Done this way to preserve ordering
-        return gameIds.filter((id) => !matureGameIds.includes(id));
+        return gameIds.filter((id) => !matureGameIds.has(id));
     }
 }
