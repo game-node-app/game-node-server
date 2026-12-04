@@ -29,6 +29,13 @@ import { Game } from "../../game/game-repository/entities/game.entity";
 import { PlayerConnectionSync } from "../../sync/player-data/entity/player-connection-sync.entity";
 import type { PlayerSyncOwner } from "../../sync/player-data/player-sync-state.service";
 
+type Discovery = {
+    games: ImporterResponseItemDto[];
+    imported: number;
+    skipped: number;
+    failed: number;
+};
+
 @Processor(IMPORTER_WATCH_QUEUE_NAME, {
     limiter: {
         max: 1,
@@ -58,6 +65,13 @@ export class ImporterWatchProcessor extends WorkerHostProcessor {
         let seen = 0;
         let worked = false;
         let failed = 0;
+        // New games are collected across pages so one sync run emits one notification.
+        const discovery: Discovery = {
+            games: [],
+            imported: 0,
+            skipped: 0,
+            failed: 0,
+        };
         const candidates = await this.importerService.findUnprocessedCandidates(
             data.userId,
             data.source,
@@ -68,7 +82,12 @@ export class ImporterWatchProcessor extends WorkerHostProcessor {
             const games = candidates.slice(offset, offset + 100);
             seen += games.length;
             recordPlayerSyncStats({ gamesSeen: seen });
-            const result = await this.commitPage(data, games);
+            const result = await this.commitPage(
+                data,
+                games,
+                discovery,
+                offset + games.length >= candidates.length,
+            );
             worked ||= result.worked;
             failed += result.stats.failed;
             recordPlayerSyncStats({
@@ -111,6 +130,13 @@ export class ImporterWatchProcessor extends WorkerHostProcessor {
     private async commitPage(
         data: ImporterWatchJob,
         games: ImporterResponseItemDto[],
+        discovery: Discovery = {
+            games: [],
+            imported: 0,
+            skipped: 0,
+            failed: 0,
+        },
+        lastPage = true,
     ) {
         await this.importerService.lockLibrary(data.userId);
         const notified = await this.importerNotifiedEntryRepository.findBy({
@@ -178,75 +204,86 @@ export class ImporterWatchProcessor extends WorkerHostProcessor {
         }
         const newGames = games.filter((game) => !notifiedById.has(game.id));
         const newOutcomes = newGames.map((game) => outcomes.get(game.id));
-        const notification = newGames.length
-            ? await this.importerNotificationRepository.save({
-                  libraryUserId: data.userId,
-                  games: newGames,
-                  source: data.source,
-                  autoImportedCount: newOutcomes.filter(
-                      (outcome) => outcome === "imported",
-                  ).length,
-                  autoImportSkippedCount: newOutcomes.filter(
-                      (outcome) => outcome === "skipped",
-                  ).length,
-                  autoImportFailedCount: newOutcomes.filter(
-                      (outcome) => outcome === "failed",
-                  ).length,
-              })
+        discovery.games.push(...newGames);
+        discovery.imported += newOutcomes.filter(
+            (outcome) => outcome === "imported",
+        ).length;
+        discovery.skipped += newOutcomes.filter(
+            (outcome) => outcome === "skipped",
+        ).length;
+        discovery.failed += newOutcomes.filter(
+            (outcome) => outcome === "failed",
+        ).length;
+        const notification = lastPage
+            ? await this.publishDiscovery(data, discovery)
             : null;
-
-        if (notification) {
-            const gameSample = newGames.slice(0, 3);
-            const unnamedSample =
-                data.source === EImporterSource.EPIC_GAMES
-                    ? gameSample.filter((game) => !game.name)
-                    : [];
-            const catalogGames = unnamedSample.length
-                ? await this.importerNotificationRepository.manager
-                      .getRepository(Game)
-                      .find({
-                          select: { id: true, name: true },
-                          where: {
-                              id: In(unnamedSample.map((game) => game.gameId)),
-                          },
-                      })
-                : [];
-            const catalogNames = new Map(
-                catalogGames.map((game) => [game.id, game.name]),
-            );
-            await appendNotificationIntent(
-                this.importerNotificationRepository.manager,
-                {
-                    id: `importer-result-${notification.id}`,
-                    eventType: "import.discovery-completed",
-                    eventVersion: 1,
-                    occurredAt: new Date(),
-                    recipientUserId: data.userId,
-                    actorUserId: null,
-                    payload: {
-                        discoveryResultId: notification.id,
-                        provider: data.source,
-                        gameCount: newGames.length,
-                        importedCount: notification.autoImportedCount,
-                        skippedCount: notification.autoImportSkippedCount,
-                        failedCount: notification.autoImportFailedCount,
-                        gameSample: gameSample.map((game) => ({
-                            id: game.gameId,
-                            title: (
-                                game.name ||
-                                catalogNames.get(game.gameId) ||
-                                "Game"
-                            ).slice(0, 100),
-                        })),
-                    },
-                },
-            );
-        }
 
         return {
             notification,
             stats,
             worked: !!notification || outcomes.size > 0,
         };
+    }
+
+    /** One discovery notification per run, with counts from every page. */
+    private async publishDiscovery(
+        data: ImporterWatchJob,
+        discovery: Discovery,
+    ) {
+        if (!discovery.games.length) return null;
+        const notification = await this.importerNotificationRepository.save({
+            libraryUserId: data.userId,
+            games: discovery.games,
+            source: data.source,
+            autoImportedCount: discovery.imported,
+            autoImportSkippedCount: discovery.skipped,
+            autoImportFailedCount: discovery.failed,
+        });
+        const gameSample = discovery.games.slice(0, 3);
+        const unnamedSample =
+            data.source === EImporterSource.EPIC_GAMES
+                ? gameSample.filter((game) => !game.name)
+                : [];
+        const catalogGames = unnamedSample.length
+            ? await this.importerNotificationRepository.manager
+                  .getRepository(Game)
+                  .find({
+                      select: { id: true, name: true },
+                      where: {
+                          id: In(unnamedSample.map((game) => game.gameId)),
+                      },
+                  })
+            : [];
+        const catalogNames = new Map(
+            catalogGames.map((game) => [game.id, game.name]),
+        );
+        await appendNotificationIntent(
+            this.importerNotificationRepository.manager,
+            {
+                id: `importer-result-${notification.id}`,
+                eventType: "import.discovery-completed",
+                eventVersion: 1,
+                occurredAt: new Date(),
+                recipientUserId: data.userId,
+                actorUserId: null,
+                payload: {
+                    discoveryResultId: notification.id,
+                    provider: data.source,
+                    gameCount: discovery.games.length,
+                    importedCount: notification.autoImportedCount,
+                    skippedCount: notification.autoImportSkippedCount,
+                    failedCount: notification.autoImportFailedCount,
+                    gameSample: gameSample.map((game) => ({
+                        id: game.gameId,
+                        title: (
+                            game.name ||
+                            catalogNames.get(game.gameId) ||
+                            "Game"
+                        ).slice(0, 100),
+                    })),
+                },
+            },
+        );
+        return notification;
     }
 }

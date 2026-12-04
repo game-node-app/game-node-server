@@ -207,7 +207,11 @@ test("pages remain complete when processed filters change and legacy/ignored cho
     expect(fixture.notified.get(1).autoImportRetryable).toBe(false);
     expect(fixture.processed.has(1)).toBe(false);
     expect(fixture.ignored.has(2)).toBe(true);
-    expect(fixture.notifications).toHaveLength(3);
+    expect(fixture.notifications).toHaveLength(1);
+    expect(fixture.notifications[0].autoImportedCount).toBe(252);
+    expect(fixture.notifications[0].games).toHaveLength(252);
+    expect(fixture.outboxIntents).toHaveLength(1);
+    expect(fixture.outboxIntents[0].payload.gameCount).toBe(252);
     expect(fixture.importer.findUnprocessedCandidates).toHaveBeenCalledTimes(1);
     expect(
         fixture.notifications.reduce(
