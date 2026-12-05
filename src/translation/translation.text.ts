@@ -26,13 +26,28 @@ export function tagSignature(text: string): string[] {
     return text.match(TAG_OR_OPENING) ?? [];
 }
 
+export function primaryLanguageSubtag(
+    language: string | null | undefined,
+): string | undefined {
+    return language?.trim().toLowerCase().split(/[-_]/)[0] || undefined;
+}
+
 export function normalizeLanguage(
     language: string | null | undefined,
 ): NormalizedLanguage {
-    const primary = language?.trim().toLowerCase().split(/[-_]/)[0];
+    const primary = primaryLanguageSubtag(language);
     if (primary === "pt") return "pt";
     if (primary === "en") return "en";
     return "other";
+}
+
+export function normalizeKeepOriginalLanguages(
+    codes: readonly string[],
+): string[] {
+    const primarySubtags = codes
+        .map(primaryLanguageSubtag)
+        .filter((code): code is string => code !== undefined);
+    return [...new Set(primarySubtags)];
 }
 
 export function targetLocalesFor(

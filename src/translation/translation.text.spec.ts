@@ -1,6 +1,8 @@
 import {
     hasVisibleText,
+    normalizeKeepOriginalLanguages,
     normalizeLanguage,
+    primaryLanguageSubtag,
     sha256Hex,
     stripCodeFence,
     tagSignature,
@@ -91,6 +93,22 @@ describe("translation.text", () => {
         });
     });
 
+    describe("primaryLanguageSubtag", () => {
+        it("returns the lowercase primary subtag", () => {
+            expect(primaryLanguageSubtag("pt-BR")).toBe("pt");
+            expect(primaryLanguageSubtag(" ES ")).toBe("es");
+            expect(primaryLanguageSubtag("zh_Hans_CN")).toBe("zh");
+            expect(primaryLanguageSubtag("fil")).toBe("fil");
+        });
+
+        it("returns undefined for empty or missing input", () => {
+            expect(primaryLanguageSubtag(null)).toBeUndefined();
+            expect(primaryLanguageSubtag(undefined)).toBeUndefined();
+            expect(primaryLanguageSubtag("")).toBeUndefined();
+            expect(primaryLanguageSubtag("  ")).toBeUndefined();
+        });
+    });
+
     describe("normalizeLanguage", () => {
         it("normalizes by primary subtag, case-insensitively", () => {
             expect(normalizeLanguage("pt-BR")).toBe("pt");
@@ -98,6 +116,30 @@ describe("translation.text", () => {
             expect(normalizeLanguage("en-US")).toBe("en");
             expect(normalizeLanguage("es")).toBe("other");
             expect(normalizeLanguage(null)).toBe("other");
+        });
+    });
+
+    describe("normalizeKeepOriginalLanguages", () => {
+        it("keeps lowercase primary subtags in first-seen order", () => {
+            expect(
+                normalizeKeepOriginalLanguages([
+                    "pt-BR",
+                    "ES",
+                    "pt",
+                    "zh-Hans-CN",
+                    "fil",
+                ]),
+            ).toEqual(["pt", "es", "zh", "fil"]);
+        });
+
+        it("returns an empty array for no codes", () => {
+            expect(normalizeKeepOriginalLanguages([])).toEqual([]);
+        });
+
+        it("trims whitespace and drops blank codes", () => {
+            expect(
+                normalizeKeepOriginalLanguages([" PT ", "", "  ", "_", "pt"]),
+            ).toEqual(["pt"]);
         });
     });
 
