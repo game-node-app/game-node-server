@@ -22,10 +22,14 @@ import { UserGameCover } from "../../game/game-cover/entities/user-game-cover.en
 import { Game } from "../../game/game-repository/entities/game.entity";
 import { Review } from "../../reviews/entities/review.entity";
 import { LibraryAccessService } from "../../libraries/library-access.service";
-import { LibraryVisibility } from "../../libraries/library-visibility.constants";
+import {
+    LibraryAudience,
+    LibraryVisibility,
+} from "../../libraries/library-visibility.constants";
 import { CollectionEntryStatus } from "./collections-entries.constants";
 import { FindCollectionEntriesDto } from "./dto/find-collection-entries.dto";
 import { FindCollectionEntriesForCollectionIdDto } from "./dto/find-collection-entries-for-collection-id.dto";
+import { CreateUpdateCollectionEntryDto } from "./dto/create-update-collection-entry.dto";
 import {
     EGameCategory,
     EGameStatus,
@@ -35,6 +39,11 @@ import { UserPlaytimeSource } from "../../playtime/playtime.constants";
 import { LibrarySummaryService } from "./summary/library-summary.service";
 import { LibrarySummaryFacet } from "./summary/library-summary.constants";
 import { FindLibrarySummaryDto } from "./summary/dto/find-library-summary.dto";
+import {
+    applyCollectionEntriesSort,
+    buildCollectionEntriesQuery,
+    CollectionEntriesQueryParams,
+} from "./collection-entries-query.builder";
 
 describe("CollectionsEntriesService permissions (MySQL)", () => {
     let source: DataSource;
@@ -990,6 +999,27 @@ describe("CollectionsEntriesService permissions (MySQL)", () => {
             expect(await historyRows(historyOwner, 5)).toHaveLength(1);
         });
 
+        it("keeps a sent startedAt when the status changes", async () => {
+            await entries.createOrUpdate(
+                historyOwner,
+                dto({ gameId: 2, status: CollectionEntryStatus.PLANNED }),
+            );
+            const startedAt = new Date("2022-02-02T00:00:00Z");
+
+            await entries.createOrUpdate(
+                historyOwner,
+                dto({
+                    gameId: 2,
+                    status: CollectionEntryStatus.PLAYING,
+                    startedAt,
+                }),
+            );
+
+            const entry = await entryFor(historyOwner, 2);
+            expect(entry.status).toBe(CollectionEntryStatus.PLAYING);
+            expect(entry.startedAt?.getTime()).toBe(startedAt.getTime());
+        });
+
         it("records import and related origins", async () => {
             await expect(
                 entries.createForImport(historyRelatedOwner, 4, 6),
@@ -1015,6 +1045,47 @@ describe("CollectionsEntriesService permissions (MySQL)", () => {
                     row.source,
                 ]),
             ).toEqual([[null, CollectionEntryStatus.FINISHED, "related"]]);
+        });
+    });
+
+    describe("create-update entry validation", () => {
+        const pipe = new ValidationPipe({
+            transform: true,
+            transformOptions: { enableImplicitConversion: true },
+        });
+        const transform = (body: Record<string, unknown>) =>
+            pipe.transform(body, {
+                type: "body",
+                metatype: CreateUpdateCollectionEntryDto,
+            }) as Promise<CreateUpdateCollectionEntryDto>;
+        const body = {
+            gameId: 5,
+            collectionIds: [],
+            platformIds: [6],
+            status: CollectionEntryStatus.PLANNED,
+        };
+
+        it("rejects an invalid startedAt", async () => {
+            await expect(
+                transform({ ...body, startedAt: "not-a-date" }),
+            ).rejects.toBeInstanceOf(BadRequestException);
+        });
+
+        it("keeps startedAt optional and stores an ISO date-time", async () => {
+            await expect(transform(body)).resolves.toMatchObject({
+                startedAt: undefined,
+            });
+            await expect(
+                transform({ ...body, startedAt: null }),
+            ).resolves.toMatchObject({ startedAt: null });
+
+            const created = await transform({
+                ...body,
+                startedAt: "2022-02-02T00:00:00.000Z",
+            });
+            expect(created.startedAt).toEqual(
+                new Date("2022-02-02T00:00:00.000Z"),
+            );
         });
     });
 
@@ -2155,6 +2226,31 @@ describe("CollectionsEntriesService permissions (MySQL)", () => {
             expect(ids(visitorAll)).toEqual([visibilityPublic.id]);
         });
 
+        it("does not hydrate an entry hidden after the id page", async () => {
+            const ownerId = await createListingUser();
+            const entry = await createListingEntry(ownerId, 911081);
+            const repository = source.getRepository(CollectionEntry);
+            const realFind = repository.find.bind(repository);
+            const spy = jest
+                .spyOn(repository, "find")
+                .mockImplementationOnce((async (options: any) => {
+                    // Simulate a visibility change between the id query and hydration.
+                    await source.query(
+                        "UPDATE `collection_entry` SET `visibility` = ? WHERE `id` = ?",
+                        [LibraryVisibility.Private, entry.id],
+                    );
+                    return realFind(options);
+                }) as typeof repository.find);
+
+            try {
+                const [found, total] = await listLibrary(ownerId, {}, viewer);
+                expect(found).toEqual([]);
+                expect(total).toBe(1);
+            } finally {
+                spy.mockRestore();
+            }
+        });
+
         it("filters in common with a signed-in viewer regardless of their own entry visibility", async () => {
             const [found, total] = await listLibrary(
                 commonOwner,
@@ -2257,6 +2353,28 @@ describe("CollectionsEntriesService permissions (MySQL)", () => {
                 categoryOwner,
             );
             expect(ids(releasedMain)).toEqual([categoryMain.id]);
+        });
+
+        it("accepts a game filter sent as a single value", async () => {
+            const [singleCategory, singleTotal] = await listLibrary(
+                categoryOwner,
+                { gameFilters: { category: EGameCategory.DlcAddon } },
+                categoryOwner,
+            );
+            expect(ids(singleCategory)).toEqual([categoryDlc.id]);
+            expect(singleTotal).toBe(1);
+
+            const [singleStatus] = await listLibrary(
+                categoryOwner,
+                {
+                    gameFilters: {
+                        category: [EGameCategory.Main],
+                        status: EGameStatus.EarlyAccess,
+                    },
+                },
+                categoryOwner,
+            );
+            expect(ids(singleStatus)).toEqual([categoryEarly.id]);
         });
 
         it("sorts both ways by added date", async () => {
@@ -2456,7 +2574,60 @@ describe("CollectionsEntriesService permissions (MySQL)", () => {
                 (entry) => entry.id,
             );
             expect(new Set(pageIds).size).toBe(30);
-            expect(pageIds.sort()).toEqual([...paginationEntryIds].sort());
+            // rating DESC ties break on id DESC; compare the page order directly.
+            expect(pageIds).toEqual([...paginationEntryIds].sort().reverse());
+        });
+
+        it("adds the id tie-breaker when no sort is requested", () => {
+            const dto = listingDto({});
+            const params: CollectionEntriesQueryParams = {
+                scope: { type: "library", ownerId: paginationOwner },
+                access: {
+                    audience: LibraryAudience.Owner,
+                    libraryVisibility: LibraryVisibility.Public,
+                    canViewLibrary: true,
+                    visibleEntryLevels: [LibraryVisibility.Public],
+                },
+                viewerId: paginationOwner,
+                dto,
+            };
+            const query = buildCollectionEntriesQuery(source.manager, params);
+
+            applyCollectionEntriesSort(query, params);
+
+            expect(query.expressionMap.orderBys).toEqual({ "ce.id": "ASC" });
+        });
+
+        it("orders an unsorted listing by id so pages never repeat", async () => {
+            const [firstPage, firstTotal] = await listLibrary(
+                paginationOwner,
+                { limit: 20 },
+                paginationOwner,
+            );
+            const [secondPage, secondTotal] = await listLibrary(
+                paginationOwner,
+                { limit: 20, offset: 20 },
+                paginationOwner,
+            );
+
+            expect(firstTotal).toBe(30);
+            expect(secondTotal).toBe(30);
+            expect(firstPage).toHaveLength(20);
+            expect(secondPage).toHaveLength(10);
+            expect(
+                [...firstPage, ...secondPage].map((entry) => entry.id),
+            ).toEqual([...paginationEntryIds].sort());
+        });
+
+        it("treats limit=0 as the default page size", async () => {
+            const [found, total] = await listLibrary(
+                paginationOwner,
+                { limit: 0 },
+                paginationOwner,
+            );
+
+            expect(found).toHaveLength(20);
+            expect(total).toBe(30);
         });
 
         it("reports the real total for a page past the end", async () => {

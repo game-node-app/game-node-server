@@ -98,7 +98,43 @@ type TableAccess = {
     derived: boolean;
 };
 
-function collectTableAccesses(plan: unknown): TableAccess[] {
+const SQL_KEYWORDS = new Set([
+    "WHERE",
+    "GROUP",
+    "ORDER",
+    "LIMIT",
+    "HAVING",
+    "ON",
+    "USING",
+    "UNION",
+    "WINDOW",
+    "FOR",
+    "LOCK",
+    "INTO",
+    "SET",
+]);
+
+/**
+ * MySQL reports an aliased table in EXPLAIN JSON under its alias (`ce`), not its base table, so
+ * map every `FROM`/`JOIN` alias back before applying table-specific rules.
+ */
+function collectTableAliases(sql: string): Map<string, string> {
+    const aliases = new Map<string, string>();
+    const pattern =
+        /\b(?:FROM|JOIN|STRAIGHT_JOIN)\s+`?([A-Za-z_][A-Za-z0-9_$]*)`?(?:\s+(?:AS\s+)?`?([A-Za-z_][A-Za-z0-9_$]*)`?)?/gi;
+    for (const match of sql.matchAll(pattern)) {
+        const [, table, alias] = match;
+        if (alias && !SQL_KEYWORDS.has(alias.toUpperCase())) {
+            aliases.set(alias, table);
+        }
+    }
+    return aliases;
+}
+
+function collectTableAccesses(
+    plan: unknown,
+    aliases: Map<string, string>,
+): TableAccess[] {
     const accesses: TableAccess[] = [];
     const visit = (value: unknown) => {
         if (Array.isArray(value)) {
@@ -111,10 +147,16 @@ function collectTableAccesses(plan: unknown): TableAccess[] {
             typeof record.table_name === "string" &&
             typeof record.access_type === "string"
         ) {
+            const reported = record.table_name;
+            const table = aliases.get(reported) ?? reported;
             accesses.push({
-                table: record.table_name,
+                table,
                 alias:
-                    typeof record.alias === "string" ? record.alias : undefined,
+                    table !== reported
+                        ? reported
+                        : typeof record.alias === "string"
+                          ? record.alias
+                          : undefined,
                 accessType: record.access_type,
                 key: typeof record.key === "string" ? record.key : null,
                 rowsExamined: Number(record.rows_examined_per_scan ?? 0),
@@ -640,7 +682,8 @@ describe("Library listing and summary performance (MySQL)", () => {
     ): string[] {
         const violations: string[] = [];
         for (const { sql, plan } of plans) {
-            for (const access of collectTableAccesses(plan)) {
+            const aliases = collectTableAliases(sql);
+            for (const access of collectTableAccesses(plan, aliases)) {
                 // `<derived…>`/CTE materializations are temp tables, not base tables; their
                 // inner plans are checked separately (user_playtime below). A full index scan
                 // (`index`) reads as many rows as `ALL` and is rejected the same way.
@@ -663,9 +706,13 @@ describe("Library listing and summary performance (MySQL)", () => {
                         `${label}: membership scan examines ${access.rowsExamined} rows, not bounded by the ${ENTRY_COUNT}-entry library\n${sql}`,
                     );
                 }
+                // A collection listing starts from the collection's map and reads each entry by
+                // primary key (eq_ref, one row), which is a lookup, not a library scan.
                 if (
                     access.table === "collection_entry" &&
                     access.alias === "ce" &&
+                    access.accessType !== "eq_ref" &&
+                    access.accessType !== "const" &&
                     (!access.key ||
                         !collectionEntryLibraryIndexes.has(access.key) ||
                         access.accessType === "ALL" ||
@@ -703,9 +750,12 @@ describe("Library listing and summary performance (MySQL)", () => {
     async function assertPlans(
         label: string,
         statements: CapturedStatement[],
-    ): Promise<void> {
+    ): Promise<TableAccess[]> {
         const plans = await explainStatements(statements);
         expect(planViolations(label, plans)).toEqual([]);
+        return plans.flatMap(({ sql, plan }) =>
+            collectTableAccesses(plan, collectTableAliases(sql)),
+        );
     }
 
     /** The old separate COUNT(*) the id page replaces with COUNT(*) OVER (). */
@@ -819,7 +869,39 @@ describe("Library listing and summary performance (MySQL)", () => {
             expect(summarySql).toContain(`'${facet}' AS facet`);
         }
         expect(summarySql).toContain("GROUP BY summaryRanked.collectionId");
-        await assertPlans("summary", unfilteredStatements);
+        const summaryAccesses = await assertPlans(
+            "summary",
+            unfilteredStatements,
+        );
+        // Aliased plan nodes must resolve to their base tables, or the checks above silently
+        // skip them. The CTE definition appears once: a merged CTE re-runs the library scan.
+        expect(summaryAccesses).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({
+                    table: "collection_entry",
+                    alias: "ce",
+                }),
+                expect.objectContaining({
+                    table: "user_playtime",
+                    alias: "summaryPlaytime",
+                }),
+                expect.objectContaining({
+                    table: "collection_entry_collections_collection",
+                    alias: "summaryMap",
+                }),
+                expect.objectContaining({
+                    table: "review",
+                    alias: "summaryReview",
+                }),
+            ]),
+        );
+        expect(
+            summaryAccesses.filter(
+                (access) =>
+                    access.table === "collection_entry" &&
+                    access.alias === "ce",
+            ),
+        ).toHaveLength(1);
 
         const filtered = await summaryDto({
             facets: allFacets,

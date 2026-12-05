@@ -60,6 +60,7 @@ import {
     applyCollectionEntriesSort,
     buildCollectionEntriesQuery,
     CollectionEntriesScope,
+    resolveListingVisibilityLevels,
 } from "./collection-entries-query.builder";
 import { CollectionEntryListItemDto } from "./dto/collection-entry-list-item.dto";
 
@@ -429,7 +430,7 @@ export class CollectionsEntriesService {
         const idPage = await query
             .select("ce.id", "id")
             .addSelect("COUNT(*) OVER ()", "total")
-            .limit(dto.limit ?? 20)
+            .limit(dto.limit || 20)
             .offset(dto.offset ?? 0)
             .getRawMany<{ id: string; total: number | string }>();
         if (idPage.length === 0) {
@@ -446,7 +447,11 @@ export class CollectionsEntriesService {
 
         const entries = await this.collectionEntriesRepository.find({
             select: LISTING_SELECT,
-            where: { id: In(idPage.map((row) => row.id)) },
+            where: {
+                id: In(idPage.map((row) => row.id)),
+                // Same predicate as the id page: an entry hidden mid-request must not hydrate.
+                visibility: In(resolveListingVisibilityLevels(access, dto)),
+            },
             relations: this.relations,
         });
         const byId = new Map(entries.map((entry) => [entry.id, entry]));
@@ -727,7 +732,6 @@ export class CollectionsEntriesService {
         const updatedPartialEntity: DeepPartial<CollectionEntry> = {
             ...possibleExistingEntry,
             libraryUserId: userId,
-            startedAt,
             finishedAt,
             gameId,
             // Updated automatically with @ManyToMany
@@ -738,6 +742,8 @@ export class CollectionsEntriesService {
                 LibraryVisibility.Public,
             ...inferredStatusAndDates,
             ...storedStatusDates,
+            // A sent start date wins over the inferred one on a status change (spec: Start date editing).
+            ...(startedAt !== undefined ? { startedAt } : {}),
         };
 
         const upsertedEntry =

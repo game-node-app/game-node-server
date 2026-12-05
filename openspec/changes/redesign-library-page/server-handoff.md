@@ -245,7 +245,7 @@ Example:
 
 ```
 GET /v1/collections-entries/library/u0000000-0000-4000-8000-000000000001/summary
-    ?facets=statuses,platforms,collections,favorites&status[]=playing
+    ?facets=statuses,platforms,collections,favorites
 ```
 
 ```json
@@ -297,6 +297,12 @@ call per visible group, with the group value as a filter and `limit` around 12:
 | Reviewed | `hasReview` | `hasReview=true` |
 | Unrated | `unrated` | `includeUnrated=true` |
 | In common | `inCommon` | `inCommon=true` |
+
+This table assumes `match=all` (the default), where adding a group filter ANDs it with the current
+filters. With `match=any` the added filter is ORed with the existing groups, so
+`status=playing&minRating=4&platformIds=6` matches `playing OR rating>=4 OR PC`, not
+`(playing OR rating>=4) AND PC`, and a section built that way would contain entries outside the
+group. With `match=any`, never build sections by adding a filter to the current filter set.
 
 Build the collection mosaic from the facet's `gameIds` and the header from `count`. Categories are
 numeric `EGameCategory` values (`0` main, `1` DLC, `2` expansion, `8` remake, `9` remaster,

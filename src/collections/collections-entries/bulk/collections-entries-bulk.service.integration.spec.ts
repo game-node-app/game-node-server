@@ -83,6 +83,7 @@ describe("CollectionsEntriesBulkService (MySQL)", () => {
     ];
     const foreignCollectionEntryId = randomUUID();
     const visibilityEntryIds = Array.from({ length: 10 }, () => randomUUID());
+    const staleVisibilityEntryIds = [randomUUID(), randomUUID()];
     const removalEntryIds = [randomUUID(), randomUUID()];
     const perfEntryIds = Array.from({ length: 1000 }, () => randomUUID());
     const atomicEntryIds = Array.from({ length: 800 }, () => randomUUID());
@@ -99,16 +100,45 @@ describe("CollectionsEntriesBulkService (MySQL)", () => {
         finishedAt?: string | null;
     };
 
+    let maxFixtureGameId = FIXTURE_GAME_ID;
+
     async function insertEntries(rows: EntryRow[]) {
-        for (let offset = 0; offset < rows.length; offset += 500) {
-            const page = rows.slice(offset, offset + 500);
+        // One game per entry per library: (libraryUserId, gameId) is unique.
+        const nextGameByUser = new Map<string, number>();
+        const resolved = rows.map((row) => {
+            const userId = row.userId ?? owner;
+            const next = nextGameByUser.get(userId) ?? 0;
+            nextGameByUser.set(userId, next + 1);
+            return {
+                ...row,
+                userId,
+                gameId: row.gameId ?? FIXTURE_GAME_ID + next,
+            };
+        });
+        const gameIds = [...new Set(resolved.map((row) => row.gameId))];
+        for (const gameId of gameIds)
+            maxFixtureGameId = Math.max(maxFixtureGameId, gameId);
+        for (let offset = 0; offset < gameIds.length; offset += 500) {
+            const page = gameIds.slice(offset, offset + 500);
+            await source.query(
+                "INSERT IGNORE INTO `game` (`id`, `name`, `slug`) VALUES " +
+                    page.map(() => "(?, ?, ?)").join(", "),
+                page.flatMap((gameId) => [
+                    gameId,
+                    `Bulk fixture ${gameId}`,
+                    `bulk-fixture-${gameId}`,
+                ]),
+            );
+        }
+        for (let offset = 0; offset < resolved.length; offset += 500) {
+            const page = resolved.slice(offset, offset + 500);
             await source.query(
                 "INSERT INTO `collection_entry` (`id`, `libraryUserId`, `gameId`, `status`, `visibility`, `isFavorite`, `finishedAt`) VALUES " +
                     page.map(() => "(?, ?, ?, ?, ?, ?, ?)").join(", "),
                 page.flatMap((row) => [
                     row.id,
-                    row.userId ?? owner,
-                    row.gameId ?? FIXTURE_GAME_ID,
+                    row.userId,
+                    row.gameId,
                     row.status ?? CollectionEntryStatus.PLANNED,
                     row.visibility ?? LibraryVisibility.Public,
                     row.isFavorite ?? false,
@@ -214,6 +244,7 @@ describe("CollectionsEntriesBulkService (MySQL)", () => {
             ...collectionEntryIds.map((id) => ({ id })),
             { id: foreignCollectionEntryId },
             ...visibilityEntryIds.map((id) => ({ id })),
+            ...staleVisibilityEntryIds.map((id) => ({ id })),
             ...removalEntryIds.map((id) => ({ id })),
             ...perfEntryIds.map((id) => ({ id, userId: perfOwner })),
             ...atomicEntryIds.map((id) => ({ id, userId: atomicOwner })),
@@ -304,15 +335,23 @@ describe("CollectionsEntriesBulkService (MySQL)", () => {
                     "DELETE FROM `statistics_target` WHERE `id` IN (?)",
                     [statisticsTargetIds],
                 );
-            await source.query("DELETE FROM `game` WHERE `id` = ?", [
-                FIXTURE_GAME_ID,
-            ]);
+            await source.query(
+                "DELETE FROM `game` WHERE `id` BETWEEN ? AND ?",
+                [FIXTURE_GAME_ID, maxFixtureGameId],
+            );
             await source.destroy();
         }
         deleteDataSourceByName("default");
     });
 
     it("changes the status of three games and reports changed 3", async () => {
+        const jobLogPositions: number[] = [];
+        for (let call = 0; call < 2; call++) {
+            achievements.addTrackingJob.mockImplementationOnce(() => {
+                jobLogPositions.push(queryLog.length);
+            });
+        }
+
         const result = await bulk.apply(owner, {
             entryIds: statusEntryIds,
             action: {
@@ -342,6 +381,12 @@ describe("CollectionsEntriesBulkService (MySQL)", () => {
         );
         expect(activities.register).not.toHaveBeenCalled();
         expect(levels.registerLevelExpIncreaseActivity).not.toHaveBeenCalled();
+
+        const commitIndex = queryLog.indexOf("COMMIT");
+        expect(commitIndex).toBeGreaterThan(-1);
+        expect(jobLogPositions).toHaveLength(2);
+        for (const position of jobLogPositions)
+            expect(position).toBeGreaterThan(commitIndex);
     });
 
     it("ignores and does not count another user's entry id", async () => {
@@ -361,6 +406,19 @@ describe("CollectionsEntriesBulkService (MySQL)", () => {
         );
         expect(Boolean(own.isFavorite)).toBe(true);
         expect(Boolean(foreign.isFavorite)).toBe(false);
+    });
+
+    it("does not rewrite favorites that already match and reports zero changed", async () => {
+        await bulk.apply(owner, favoriteRequest([favoriteEntryId]));
+
+        queryLog = [];
+        const result = await bulk.apply(
+            owner,
+            favoriteRequest([favoriteEntryId]),
+        );
+
+        expect(result).toEqual({ changed: 0 });
+        expect(entryWriteStatements()).toHaveLength(0);
     });
 
     it("selects by filters exactly like the library listing and changes every match", async () => {
@@ -410,7 +468,44 @@ describe("CollectionsEntriesBulkService (MySQL)", () => {
         expect(Number(row.favorites)).toBe(0);
     });
 
+    it("rejects a null selection with 400 and changes nothing", async () => {
+        const countOwnerEntries = async () => {
+            const [row] = await source.query(
+                "SELECT COUNT(*) AS total FROM `collection_entry` WHERE `libraryUserId` = ?",
+                [owner],
+            );
+            return Number(row.total);
+        };
+        const before = await countOwnerEntries();
+
+        await expect(
+            bulk.apply(owner, {
+                entryIds: null as unknown as string[],
+                action: { type: "remove" },
+            }),
+        ).rejects.toMatchObject({ status: 400 });
+
+        expect(await countOwnerEntries()).toBe(before);
+    });
+
     it("rolls back every chunk when a later chunk fails", async () => {
+        const reviewId = randomUUID();
+        const target = await source.query(
+            "INSERT INTO `statistics_target` (`sourceType`, `isActive`) VALUES ('review', 1)",
+        );
+        const statisticsTargetId = Number(target.insertId);
+        statisticsTargetIds.push(statisticsTargetId);
+        await source.query(
+            "INSERT INTO `review` (`id`, `gameId`, `profileUserId`, `collectionEntryId`, `rating`, `statisticsTargetId`) VALUES (?, ?, ?, ?, 4, ?)",
+            [
+                reviewId,
+                FIXTURE_GAME_ID,
+                atomicOwner,
+                atomicEntryIds[0],
+                statisticsTargetId,
+            ],
+        );
+
         const original = entries.cleanupRemovedEntries.bind(entries);
         let calls = 0;
         const spy = jest
@@ -436,6 +531,16 @@ describe("CollectionsEntriesBulkService (MySQL)", () => {
             [atomicOwner],
         );
         expect(Number(row.total)).toBe(800);
+
+        await expect(
+            source.getRepository(Review).findOneBy({ id: reviewId }),
+        ).resolves.toMatchObject({ id: reviewId });
+        expect(
+            await source.query(
+                "SELECT `isActive` FROM `statistics_target` WHERE `id` = ?",
+                [statisticsTargetId],
+            ),
+        ).toEqual([{ isActive: 1 }]);
     });
 
     it("writes history only for entries whose status changed and no activity", async () => {
@@ -551,6 +656,26 @@ describe("CollectionsEntriesBulkService (MySQL)", () => {
         expect(statusRow.status).toBe(CollectionEntryStatus.PLANNED);
     });
 
+    it("locks the target collection before reading its maximum order", async () => {
+        queryLog = [];
+        await bulk.apply(owner, {
+            entryIds: [mixedEntryIds[0]],
+            action: {
+                type: "collections",
+                addCollectionIds: [coopCollectionId],
+            },
+        });
+
+        const lockIndex = queryLog.findIndex((query) =>
+            /FROM `collection`.*FOR UPDATE/i.test(query),
+        );
+        const maxOrderIndex = queryLog.findIndex((query) =>
+            query.includes("MAX("),
+        );
+        expect(lockIndex).toBeGreaterThan(-1);
+        expect(lockIndex).toBeLessThan(maxOrderIndex);
+    });
+
     it("returns 403 for another user's collection without changing anything", async () => {
         await expect(
             bulk.apply(owner, {
@@ -565,6 +690,25 @@ describe("CollectionsEntriesBulkService (MySQL)", () => {
         const [row] = await source.query(
             "SELECT COUNT(*) AS total FROM `collection_entry_collections_collection` WHERE `collectionEntryId` = ? AND `collectionId` = ?",
             [foreignCollectionEntryId, foreignCollectionId],
+        );
+        expect(Number(row.total)).toBe(0);
+    });
+
+    it("rejects adding and removing the same collection with 400 and changes nothing", async () => {
+        await expect(
+            bulk.apply(owner, {
+                entryIds: [favoriteEntryId],
+                action: {
+                    type: "collections",
+                    addCollectionIds: [coopCollectionId],
+                    removeCollectionIds: [coopCollectionId],
+                },
+            }),
+        ).rejects.toMatchObject({ status: 400 });
+
+        const [row] = await source.query(
+            "SELECT COUNT(*) AS total FROM `collection_entry_collections_collection` WHERE `collectionEntryId` = ? AND `collectionId` = ?",
+            [favoriteEntryId, coopCollectionId],
         );
         expect(Number(row.total)).toBe(0);
     });
@@ -595,6 +739,50 @@ describe("CollectionsEntriesBulkService (MySQL)", () => {
         expect(new Set(invalidatedIds)).toEqual(new Set(visibilityEntryIds));
         for (const call of notifications.invalidateLibraryContent.mock.calls)
             expect(call[0]).toBe(owner);
+    });
+
+    it("compares visibility with the value read under a row lock", async () => {
+        const prepareAction = (bulk as any).prepareAction.bind(bulk);
+        const spy = jest
+            .spyOn(bulk as any, "prepareAction")
+            .mockImplementation(async (...args: unknown[]) => {
+                // Commit a visibility change after the selection and before the chunk write.
+                const runner = source.createQueryRunner();
+                await runner.connect();
+                try {
+                    await runner.query(
+                        "UPDATE `collection_entry` SET `visibility` = ? WHERE `id` = ?",
+                        [LibraryVisibility.Private, staleVisibilityEntryIds[0]],
+                    );
+                } finally {
+                    await runner.release();
+                }
+                return prepareAction(...args);
+            });
+
+        const result = await bulk
+            .apply(owner, {
+                entryIds: staleVisibilityEntryIds,
+                action: {
+                    type: "visibility",
+                    visibility: LibraryVisibility.Private,
+                },
+            })
+            .finally(() => spy.mockRestore());
+
+        expect(result).toEqual({ changed: 1 });
+        const invalidatedIds =
+            notifications.invalidateLibraryContent.mock.calls.map(
+                (call: unknown[]) => call[1],
+            );
+        expect(invalidatedIds).toEqual([staleVisibilityEntryIds[1]]);
+        const rows = await source.query(
+            "SELECT `visibility` FROM `collection_entry` WHERE `id` IN (?)",
+            [staleVisibilityEntryIds],
+        );
+        expect(new Set(rows.map((row: any) => row.visibility))).toEqual(
+            new Set([LibraryVisibility.Private]),
+        );
     });
 
     it("removes entries with reviews and deactivates their statistics", async () => {
@@ -642,7 +830,8 @@ describe("CollectionsEntriesBulkService (MySQL)", () => {
         );
     });
 
-    it("bulk favorite, visibility and removal over 1000 entries stay bounded and under 2s", async () => {
+    // Timing excludes notification and invalidation work: the lifecycle service is mocked.
+    it("bulk favorite, visibility and removal over 1000 entries stay bounded and under 2s, excluding notification work", async () => {
         let startedAt = performance.now();
         await bulk.apply(perfOwner, favoriteRequest(perfEntryIds));
         const favoriteElapsed = performance.now() - startedAt;

@@ -169,8 +169,9 @@ export class LibrarySummaryService {
             );
         }
         if (requested.has(LibrarySummaryFacet.TotalPlaytime)) {
-            // A library has at most one entry per game, so summing the owner's playtime rows
-            // joined to the filtered entries equals summing the filtered entries' playtime.
+            // One entry per game per library is enforced by the unique
+            // `(libraryUserId, gameId)` index, so joining the filtered entries cannot double
+            // a playtime row.
             extraParameters.push(params.scope.ownerId);
             branches.push(
                 `SELECT '${LibrarySummaryFacet.TotalPlaytime}' AS facet, CAST(NULL AS CHAR CHARACTER SET utf8mb4) AS value, COALESCE(SUM(summaryPlaytime.totalPlaytimeSeconds), 0) AS count, CAST(NULL AS CHAR CHARACTER SET utf8mb4) AS gameIds FROM user_playtime summaryPlaytime STRAIGHT_JOIN filtered f ON f.gameId = summaryPlaytime.gameId WHERE summaryPlaytime.profileUserId = ?`,

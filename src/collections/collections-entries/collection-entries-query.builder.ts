@@ -11,7 +11,10 @@ import { FindCollectionEntriesOrderBy } from "./dto/collection-entries-order-by.
 import { Game } from "../../game/game-repository/entities/game.entity";
 import { Review } from "../../reviews/entities/review.entity";
 import { EGameCategory } from "../../game/game-repository/game-repository.constants";
-import { LibraryAccess } from "../../libraries/library-visibility.constants";
+import {
+    LibraryAccess,
+    LibraryVisibility,
+} from "../../libraries/library-visibility.constants";
 import { normalizeGameSearchQuery } from "../../search/search.service";
 
 const DEFAULT_GAME_FILTER_CATEGORIES = [
@@ -70,11 +73,7 @@ export function buildCollectionEntriesQuery(
         ceOwnerId: scope.ownerId,
     });
 
-    const levels = dto.visibility
-        ? access.visibleEntryLevels.filter((level) =>
-              dto.visibility!.includes(level),
-          )
-        : access.visibleEntryLevels;
+    const levels = resolveListingVisibilityLevels(access, dto);
     if (levels.length === 0) {
         query.andWhere("1 = 0");
     } else {
@@ -266,13 +265,16 @@ export function buildCollectionEntriesQuery(
     if (dto.gameFilters && !isDefaultGameFilter(dto.gameFilters)) {
         const gameParts: string[] = [];
         const gameParams: ObjectLiteral = {};
-        if (dto.gameFilters.category?.length) {
+        // A bracket filter like gameFilters[category]=1 arrives as a scalar.
+        const categories = asList(dto.gameFilters.category);
+        if (categories.length) {
             gameParts.push("g.category IN (:...filterGameCategories)");
-            gameParams.filterGameCategories = dto.gameFilters.category;
+            gameParams.filterGameCategories = categories;
         }
-        if (dto.gameFilters.status?.length) {
+        const statuses = asList(dto.gameFilters.status);
+        if (statuses.length) {
             gameParts.push("g.status IN (:...filterGameStatuses)");
-            gameParams.filterGameStatuses = dto.gameFilters.status;
+            gameParams.filterGameStatuses = statuses;
         }
         if (gameParts.length) {
             addGroup(`(${gameParts.join(" AND ")})`, gameParams);
@@ -303,6 +305,21 @@ export function buildCollectionEntriesQuery(
 }
 
 /**
+ * Visibility levels a listing may return: the viewer's access narrowed by the request's filter.
+ * The hydration step reuses it so it cannot return an entry hidden after the id page.
+ */
+export function resolveListingVisibilityLevels(
+    access: LibraryAccess,
+    dto: FindCollectionEntriesDto,
+): LibraryVisibility[] {
+    return dto.visibility
+        ? access.visibleEntryLevels.filter((level) =>
+              dto.visibility!.includes(level),
+          )
+        : access.visibleEntryLevels;
+}
+
+/**
  * Adds the joins a sort expression needs and orders by it with NULLs last in both directions,
  * breaking ties on `ce.id` so pages never repeat. Call after `getCount()`.
  */
@@ -314,7 +331,11 @@ export function applyCollectionEntriesSort(
     const key = orderBy
         ? (Object.keys(orderBy)[0] as keyof FindCollectionEntriesOrderBy)
         : undefined;
-    if (!orderBy || !key) return;
+    if (!orderBy || !key) {
+        // The id page is LIMIT/OFFSET; without an order MySQL may repeat or skip rows.
+        query.addOrderBy("ce.id", "ASC");
+        return;
+    }
 
     const direction = orderBy[key]?.toUpperCase() === "DESC" ? "DESC" : "ASC";
     let expression: string;
@@ -424,11 +445,18 @@ function addSearch(
 function isDefaultGameFilter(
     gameFilters: FindCollectionEntriesDto["gameFilters"],
 ): boolean {
-    const categories = gameFilters?.category;
-    if (!categories?.length || gameFilters?.status?.length) return false;
+    const categories = asList(gameFilters?.category);
+    if (categories.length === 0 || asList(gameFilters?.status).length)
+        return false;
     const unique = new Set(categories);
     return (
         unique.size === DEFAULT_GAME_FILTER_CATEGORIES.length &&
         DEFAULT_GAME_FILTER_CATEGORIES.every((category) => unique.has(category))
     );
+}
+
+/** A filter sent once instead of as a list still binds as an array for `IN (:...)`. */
+function asList<T>(value: T | T[] | undefined | null): T[] {
+    if (value === undefined || value === null) return [];
+    return Array.isArray(value) ? value : [value];
 }

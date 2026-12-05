@@ -146,6 +146,31 @@ describe("FindCollectionEntriesDto", () => {
     });
 
     it.each([
+        ["true", true],
+        ["1", true],
+        [true, true],
+        [1, true],
+        ["false", false],
+        ["0", false],
+        [false, false],
+        [0, false],
+    ])("parses isFavorite=%p as %p", async (raw, expected) => {
+        const dto = await transform(FindCollectionEntriesDto, {
+            isFavorite: raw,
+        });
+        expect(dto.isFavorite).toBe(expected);
+    });
+
+    it.each(["tru", "fals", "yes", "2"])(
+        "rejects isFavorite=%p instead of turning it into a false filter",
+        async (raw) => {
+            await expect(
+                transform(FindCollectionEntriesDto, { isFavorite: raw }),
+            ).rejects.toBeInstanceOf(BadRequestException);
+        },
+    );
+
+    it.each([
         ["status", values(51, () => CollectionEntryStatus.PLAYING)],
         ["platformIds", values(51, (index) => index + 1)],
         ["genreIds", values(51, (index) => index + 1)],

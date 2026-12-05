@@ -1,16 +1,16 @@
 import { ApiPropertyOptional } from "@nestjs/swagger";
 import {
     IsBoolean,
-    IsOptional,
     IsString,
     Length,
     MaxLength,
+    ValidateIf,
 } from "class-validator";
-import { ToBoolean } from "../../utils/toBoolean";
+import { PreserveRawValue } from "../../search/dto/search-validation";
 
 export class UpdateLibraryViewDto {
     @ApiPropertyOptional({ minLength: 1, maxLength: 80 })
-    @IsOptional()
+    @ValidateIf((_, value) => value !== undefined)
     @IsString()
     @Length(1, 80)
     name?: string;
@@ -19,21 +19,21 @@ export class UpdateLibraryViewDto {
             "The library page's URL query, stored verbatim and never interpreted.",
         maxLength: 2048,
     })
-    @IsOptional()
+    @ValidateIf((_, value) => value !== undefined)
     @IsString()
     @MaxLength(2048)
     query?: string;
     @ApiPropertyOptional()
-    @IsOptional()
+    @ValidateIf((_, value) => value !== undefined)
     @IsBoolean()
-    @ToBoolean()
+    @PreserveRawValue()
     showInSidebar?: boolean;
     @ApiPropertyOptional({
         description:
             "When true, clears the flag on the previously default view in the same transaction.",
     })
-    @IsOptional()
+    @ValidateIf((_, value) => value !== undefined)
     @IsBoolean()
-    @ToBoolean()
+    @PreserveRawValue()
     isDefault?: boolean;
 }

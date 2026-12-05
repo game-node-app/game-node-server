@@ -3,10 +3,7 @@ import { randomUUID } from "node:crypto";
 import { DataSource } from "typeorm";
 import { createAwardsTestDatabase } from "../../../test/awards/awards-test-database";
 import { RecapQueueProcessor } from "./recap-queue.processor";
-import {
-    RECAP_GOAL_REMINDER_JOB_NAME,
-    RECAP_PROCESS_JOB_NAME,
-} from "../recap.constants";
+import { RECAP_PROCESS_JOB_NAME } from "../recap.constants";
 import { NotificationCampaignService } from "../../notifications/notification-campaign.service";
 import { RecapWindowService } from "../recap-window.service";
 import { YearRecapEdition } from "../entity/year-recap-edition.entity";
@@ -17,6 +14,7 @@ describe("Recap queue selection and goal reminder (integration)", () => {
     const database = "recap_queue_test";
     const year = 2026;
     const gameId = 9_100_000_000_001;
+    const secondGameId = 9_100_000_000_002;
     const platformId = 9_100_000_000_010;
 
     let cleanup: () => Promise<void>;
@@ -151,6 +149,10 @@ describe("Recap queue selection and goal reminder (integration)", () => {
         await dataSource.query(
             "INSERT INTO game (id, name, slug) VALUES (?, ?, ?)",
             [gameId, "Queue fixture", "queue-fixture"],
+        );
+        await dataSource.query(
+            "INSERT INTO game (id, name, slug) VALUES (?, ?, ?)",
+            [secondGameId, "Queue fixture 2", "queue-fixture-2"],
         );
         await dataSource.query(
             "INSERT INTO game_platform (id, name, abbreviation, category) VALUES (?, ?, ?, 1)",
@@ -376,6 +378,7 @@ describe("Recap queue selection and goal reminder (integration)", () => {
         await addEntry(ahead, {
             finishedAt: `${year}-05-01`,
             createdAt: `${year}-03-10`,
+            game: secondGameId,
         });
         await dataSource.query(
             "INSERT INTO year_goal (profileUserId, year, finishedGamesTarget, createdAt, updatedAt) VALUES (?, ?, ?, NOW(6), NOW(6))",

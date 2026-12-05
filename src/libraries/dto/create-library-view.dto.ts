@@ -1,12 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import {
     IsBoolean,
-    IsOptional,
     IsString,
     Length,
     MaxLength,
+    ValidateIf,
 } from "class-validator";
-import { ToBoolean } from "../../utils/toBoolean";
+import { PreserveRawValue } from "../../search/dto/search-validation";
 
 export class CreateLibraryViewDto {
     @ApiProperty({ minLength: 1, maxLength: 80 })
@@ -22,13 +22,13 @@ export class CreateLibraryViewDto {
     @MaxLength(2048)
     query: string;
     @ApiPropertyOptional({ default: false })
-    @IsOptional()
+    @ValidateIf((_, value) => value !== undefined)
     @IsBoolean()
-    @ToBoolean()
+    @PreserveRawValue()
     showInSidebar?: boolean = false;
     @ApiPropertyOptional({ default: false })
-    @IsOptional()
+    @ValidateIf((_, value) => value !== undefined)
     @IsBoolean()
-    @ToBoolean()
+    @PreserveRawValue()
     isDefault?: boolean = false;
 }

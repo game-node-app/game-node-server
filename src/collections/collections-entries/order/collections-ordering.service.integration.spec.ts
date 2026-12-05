@@ -262,4 +262,41 @@ describe("CollectionsOrderingService full reorder (MySQL)", () => {
             }),
         ).rejects.toMatchObject({ status: 404 });
     });
+
+    it("serializes a single-entry reorder with a full reorder by locking the collection row", async () => {
+        // Hold the same row lock saveCollectionOrder takes before reordering.
+        const runner = source.createQueryRunner();
+        await runner.connect();
+        await runner.startTransaction();
+        try {
+            await runner.query(
+                "SELECT `id` FROM `collection` WHERE `id` = ? FOR UPDATE",
+                [collectionId],
+            );
+            const pending = ordering.reOrderEntryInCollection(owner, {
+                collectionId,
+                entryId: entryIds.a,
+                previousEntryId: entryIds.b,
+            });
+            const outcome = await Promise.race([
+                pending.then(() => "finished" as const),
+                new Promise<"blocked">((resolve) =>
+                    setTimeout(() => resolve("blocked"), 250),
+                ),
+            ]);
+
+            expect(outcome).toBe("blocked");
+
+            await runner.commitTransaction();
+            await pending;
+        } finally {
+            if (runner.isTransactionActive) {
+                await runner.rollbackTransaction();
+            }
+            await runner.release();
+        }
+
+        // entryIds.b was the last entry, so the reorder moves a after it.
+        expect((await storedOrder())[entryIds.a]).toBe(4000);
+    });
 });

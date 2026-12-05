@@ -4,6 +4,7 @@ import { DataSource, Repository } from "typeorm";
 import { createNotificationTestDataSource } from "../../test/notifications/notification-test-harness";
 import { LibraryView } from "./entities/library-view.entity";
 import { LibraryViewsService } from "./library-views.service";
+import { AddLibraryViewsAndEntryCreatedIndex1796900000000 } from "../migrations/1796900000000-AddLibraryViewsAndEntryCreatedIndex";
 
 describe("LibraryViewsService (MySQL)", () => {
     let source: DataSource;
@@ -259,5 +260,19 @@ describe("LibraryViewsService (MySQL)", () => {
         await service.delete(owner, view.id);
 
         expect(await repository.findOneBy({ id: view.id })).toBeNull();
+    });
+
+    it("retries the migration after a partial failure instead of failing on existing objects", async () => {
+        const runner = source.createQueryRunner();
+        try {
+            const migration =
+                new AddLibraryViewsAndEntryCreatedIndex1796900000000();
+            // The table and the index already exist (synchronize created them), which is the
+            // state a failed earlier run leaves behind.
+            await migration.up(runner);
+            await migration.up(runner);
+        } finally {
+            await runner.release();
+        }
     });
 });

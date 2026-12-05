@@ -1,5 +1,7 @@
+import { Type } from "class-transformer";
 import {
     IsArray,
+    IsDate,
     IsEnum,
     IsNotEmpty,
     IsNumber,
@@ -32,6 +34,8 @@ export class CreateUpdateCollectionEntryDto {
     @IsOptional()
     finishedAt?: Date | null;
     @IsOptional()
+    @Type(() => Date)
+    @IsDate()
     startedAt?: Date | null;
     @IsNotEmpty()
     @IsString()

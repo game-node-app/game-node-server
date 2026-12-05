@@ -14,6 +14,7 @@ import {
     IsOptional,
     IsString,
     ValidateBy,
+    ValidateIf,
     ValidateNested,
 } from "class-validator";
 import {
@@ -21,6 +22,7 @@ import {
     MAX_REQUEST_LIST_SIZE,
 } from "../../../../utils/request-bounds";
 import { LibraryVisibility } from "../../../../libraries/library-visibility.constants";
+import { PreserveRawValue } from "../../../../search/dto/search-validation";
 import { CollectionEntryStatus } from "../../collections-entries.constants";
 import { FindCollectionEntriesDto } from "../../dto/find-collection-entries.dto";
 
@@ -38,6 +40,13 @@ export const BULK_ACTION_TYPES = [
 export type BulkCollectionEntriesActionType =
     (typeof BULK_ACTION_TYPES)[number];
 
+/** `@IsOptional()` also skips null, so selection checks use this instead. */
+export function isBulkSelectionProvided<T>(
+    value: T | null | undefined,
+): value is T {
+    return value !== undefined && value !== null;
+}
+
 export class BulkCollectionEntriesActionDto {
     @ApiProperty({ enum: BULK_ACTION_TYPES })
     @IsIn(BULK_ACTION_TYPES)
@@ -45,6 +54,7 @@ export class BulkCollectionEntriesActionDto {
 }
 
 export class BulkStatusActionDto extends BulkCollectionEntriesActionDto {
+    @ApiProperty({ enum: ["status"] })
     declare type: "status";
     @ApiProperty({ enum: CollectionEntryStatus })
     @IsEnum(CollectionEntryStatus)
@@ -52,6 +62,7 @@ export class BulkStatusActionDto extends BulkCollectionEntriesActionDto {
 }
 
 export class BulkCollectionsActionDto extends BulkCollectionEntriesActionDto {
+    @ApiProperty({ enum: ["collections"] })
     declare type: "collections";
     @ApiPropertyOptional({ type: [String], maxItems: MAX_REQUEST_LIST_SIZE })
     @IsOptional()
@@ -68,13 +79,16 @@ export class BulkCollectionsActionDto extends BulkCollectionEntriesActionDto {
 }
 
 export class BulkFavoriteActionDto extends BulkCollectionEntriesActionDto {
+    @ApiProperty({ enum: ["favorite"] })
     declare type: "favorite";
     @ApiProperty()
+    @PreserveRawValue()
     @IsBoolean()
     isFavorite: boolean;
 }
 
 export class BulkVisibilityActionDto extends BulkCollectionEntriesActionDto {
+    @ApiProperty({ enum: ["visibility"] })
     declare type: "visibility";
     @ApiProperty({ enum: LibraryVisibility })
     @IsEnum(LibraryVisibility)
@@ -82,6 +96,7 @@ export class BulkVisibilityActionDto extends BulkCollectionEntriesActionDto {
 }
 
 export class BulkRemoveActionDto extends BulkCollectionEntriesActionDto {
+    @ApiProperty({ enum: ["remove"] })
     declare type: "remove";
 }
 
@@ -105,7 +120,8 @@ export class BulkCollectionEntriesDto {
         maxItems: BULK_ENTRY_ID_LIMIT,
         description: "Entries to change. Send with either entryIds or filters.",
     })
-    @IsOptional()
+    // ValidateIf (not IsOptional) so an explicit null is rejected, not skipped.
+    @ValidateIf((_dto, value) => value !== undefined)
     @IsArray()
     @IsString({ each: true })
     @MaxListSize(BULK_ENTRY_ID_LIMIT)
@@ -116,7 +132,7 @@ export class BulkCollectionEntriesDto {
         description:
             "Listing filters selecting the owner's entries. Send with either entryIds or filters.",
     })
-    @IsOptional()
+    @ValidateIf((_dto, value) => value !== undefined)
     @IsObject()
     @ValidateNested()
     @Type(() => FindCollectionEntriesDto)
@@ -138,7 +154,8 @@ export class BulkCollectionEntriesDto {
             validate: (_value, args) => {
                 const dto = args?.object as BulkCollectionEntriesDto;
                 return (
-                    (dto.entryIds !== undefined) !== (dto.filters !== undefined)
+                    isBulkSelectionProvided(dto.entryIds) !==
+                    isBulkSelectionProvided(dto.filters)
                 );
             },
             defaultMessage: () =>
@@ -146,6 +163,7 @@ export class BulkCollectionEntriesDto {
         },
     })
     @IsDefined()
+    @IsObject()
     @ValidateNested()
     @Type(() => BulkCollectionEntriesActionDto, {
         discriminator: {

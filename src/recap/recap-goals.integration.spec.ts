@@ -22,7 +22,7 @@ describe("Recap yearly goals over HTTP (integration)", () => {
     const database = "recap_goals_test";
     const currentYear = new Date().getUTCFullYear();
     const userId = randomUUID();
-    const gameId = 9_200_000_000_001;
+    let nextGameId = 9_200_000_000_001;
 
     let cleanup: () => Promise<void>;
     let dataSource: DataSource;
@@ -32,6 +32,11 @@ describe("Recap yearly goals over HTTP (integration)", () => {
     const server = () => app.getHttpServer();
 
     const addFinishedEntry = async (year: number) => {
+        const gameId = nextGameId++;
+        await dataSource.query(
+            "INSERT INTO game (id, name, slug) VALUES (?, ?, ?)",
+            [gameId, `Goals fixture ${gameId}`, `goals-fixture-${gameId}`],
+        );
         await dataSource.query(
             `INSERT INTO collection_entry
                 (id, gameId, status, libraryUserId, finishedAt, createdAt, updatedAt)
@@ -50,10 +55,6 @@ describe("Recap yearly goals over HTTP (integration)", () => {
         cleanup = disposable.destroy;
         dataSource = disposable.source;
 
-        await dataSource.query(
-            "INSERT INTO game (id, name, slug) VALUES (?, ?, ?)",
-            [gameId, "Goals fixture", "goals-fixture"],
-        );
         await dataSource.query(
             "INSERT INTO profile (userId, username, createdAt, updatedAt) VALUES (?, ?, NOW(6), NOW(6))",
             [userId, `u_${userId.slice(0, 16)}`],

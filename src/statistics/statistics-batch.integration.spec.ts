@@ -43,11 +43,18 @@ describe("statistics comment counts and batch summaries", () => {
         return userId;
     }
 
+    let entryGameSequence = 0;
+
     async function createEntry(ownerId: string, visibility = "public") {
         const entryId = randomUUID();
+        const entryGameId = gameId + ++entryGameSequence;
+        await dataSource.query(
+            "INSERT IGNORE INTO game (id, name, slug) VALUES (?, 'Batch statistics entry fixture', ?)",
+            [entryGameId, `batch-statistics-entry-${entryGameId}`],
+        );
         await dataSource.query(
             "INSERT INTO collection_entry (id, gameId, libraryUserId, status, visibility) VALUES (?, ?, ?, 'planned', ?)",
-            [entryId, gameId, ownerId, visibility],
+            [entryId, entryGameId, ownerId, visibility],
         );
         return entryId;
     }

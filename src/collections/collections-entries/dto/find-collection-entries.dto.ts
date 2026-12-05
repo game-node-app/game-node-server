@@ -82,11 +82,19 @@ function toStringValue(value: unknown) {
     return scalar === undefined ? undefined : String(scalar);
 }
 
+const TRUE_VALUES: unknown[] = ["1", "true", true, 1];
+const FALSE_VALUES: unknown[] = ["0", "false", false, 0];
+
+/**
+ * Only the supported spellings become booleans; anything else is left unchanged so `@IsBoolean`
+ * rejects it instead of silently flipping a filter.
+ */
 function toBoolean(value: unknown) {
     const scalar = blankToUndefined(value);
-    return scalar === undefined
-        ? undefined
-        : ["1", "true", true, 1].includes(scalar as string);
+    if (scalar === undefined) return undefined;
+    if (TRUE_VALUES.includes(scalar)) return true;
+    if (FALSE_VALUES.includes(scalar)) return false;
+    return scalar;
 }
 
 function toDate(value: unknown) {

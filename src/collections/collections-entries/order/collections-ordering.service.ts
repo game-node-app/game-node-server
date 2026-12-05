@@ -34,62 +34,94 @@ export class CollectionsOrderingService {
             );
         }
 
-        const affectedEntries =
-            await this.collectionEntryToCollectionRepository.find({
-                where: {
-                    collectionEntryId: In(
-                        [entryId, previousEntryId, nextEntryId].filter(Boolean),
-                    ),
-                    collection: {
-                        id: collectionId,
-                        libraryUserId: userId,
+        await this.collectionEntryToCollectionRepository.manager.transaction(
+            async (manager) => {
+                // Same lock as saveCollectionOrder, so a PATCH and a PUT serialize.
+                const collection = await manager
+                    .getRepository(Collection)
+                    .findOne({
+                        where: { id: collectionId },
+                        lock: { mode: "pessimistic_write" },
+                    });
+                if (!collection) {
+                    throw new HttpException(
+                        "Collection not found.",
+                        HttpStatus.NOT_FOUND,
+                    );
+                }
+                if (collection.libraryUserId !== userId) {
+                    throw new HttpException(
+                        "User is not the owner of the library.",
+                        HttpStatus.FORBIDDEN,
+                    );
+                }
+
+                const mapRepository = manager.getRepository(
+                    CollectionEntryToCollection,
+                );
+                const affectedEntries = await mapRepository.find({
+                    where: {
+                        collectionEntryId: In(
+                            [entryId, previousEntryId, nextEntryId].filter(
+                                Boolean,
+                            ),
+                        ),
+                        collection: {
+                            id: collectionId,
+                            libraryUserId: userId,
+                        },
                     },
-                },
-                relations: {
-                    collection: true,
-                },
-            });
+                    relations: {
+                        collection: true,
+                    },
+                });
 
-        const current = affectedEntries.find(
-            (e) => e.collectionEntryId === entryId,
-        );
+                const current = affectedEntries.find(
+                    (e) => e.collectionEntryId === entryId,
+                );
 
-        const before = affectedEntries.find(
-            (e) => e.collectionEntryId === previousEntryId,
-        );
+                const before = affectedEntries.find(
+                    (e) => e.collectionEntryId === previousEntryId,
+                );
 
-        const after = affectedEntries.find(
-            (e) => e.collectionEntryId === nextEntryId,
-        );
+                const after = affectedEntries.find(
+                    (e) => e.collectionEntryId === nextEntryId,
+                );
 
-        let newOrder: number = current!.order;
-        if (before && after) {
-            // Place between the two
-            newOrder = (before.order + after.order) / 2;
-        } else if (before) {
-            // Move to the *end* (after "before")
-            newOrder = before.order + DEFAULT_ORDERING_GAP;
-        } else if (after) {
-            // Move to the *beginning* (before "after")
-            newOrder = after.order - DEFAULT_ORDERING_GAP;
-        }
+                let newOrder: number = current!.order;
+                if (before && after) {
+                    // Place between the two
+                    newOrder = (before.order + after.order) / 2;
+                } else if (before) {
+                    // Move to the *end* (after "before")
+                    newOrder = before.order + DEFAULT_ORDERING_GAP;
+                } else if (after) {
+                    // Move to the *beginning* (before "after")
+                    newOrder = after.order - DEFAULT_ORDERING_GAP;
+                }
 
-        await this.collectionEntryToCollectionRepository.update(
-            {
-                collectionId: collectionId,
-                collectionEntryId: entryId,
+                await mapRepository.update(
+                    {
+                        collectionId: collectionId,
+                        collectionEntryId: entryId,
+                    },
+                    {
+                        order: newOrder,
+                    },
+                );
+
+                if (
+                    Math.abs(newOrder) <
+                        DEFAULT_ORDERING_NORMALIZATION_THRESHOLD ||
+                    !Number.isFinite(newOrder)
+                ) {
+                    await this.normalizeCollectionOrdering(
+                        mapRepository,
+                        collectionId,
+                    );
+                }
             },
-            {
-                order: newOrder,
-            },
         );
-
-        if (
-            Math.abs(newOrder) < DEFAULT_ORDERING_NORMALIZATION_THRESHOLD ||
-            !Number.isFinite(newOrder)
-        ) {
-            await this.normalizeCollectionOrdering(collectionId);
-        }
     }
 
     /**
@@ -179,8 +211,11 @@ export class CollectionsOrderingService {
      * @param collectionId
      * @private
      */
-    private async normalizeCollectionOrdering(collectionId: string) {
-        const entries = await this.collectionEntryToCollectionRepository.find({
+    private async normalizeCollectionOrdering(
+        repository: Repository<CollectionEntryToCollection>,
+        collectionId: string,
+    ) {
+        const entries = await repository.find({
             where: {
                 collectionId: collectionId,
             },
@@ -193,6 +228,6 @@ export class CollectionsOrderingService {
             entries[i].order = (i + 1) * DEFAULT_ORDERING_GAP;
         }
 
-        await this.collectionEntryToCollectionRepository.save(entries);
+        await repository.save(entries);
     }
 }

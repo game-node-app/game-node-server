@@ -139,7 +139,7 @@ A library summary endpoint SHALL return `total` and the counts of the facets the
 - **THEN** the summary `total` equals the listing's `pagination.totalItems`
 
 #### Scenario: Only requested facets
-- **WHEN** a caller asks for facets `status` and `collections`
+- **WHEN** a caller asks for facets `statuses` and `collections`
 - **THEN** the response contains `total`, status counts and collection counts, and no other facet
 
 #### Scenario: Live filter preview

@@ -102,7 +102,7 @@ and drift risk, for a gain that only shows at libraries far larger than today's.
 
 ### 4. Summary endpoint
 
-`GET /v1/collections-entries/library/:userId/summary?facets=status,platforms,…&<listing filters>`
+`GET /v1/collections-entries/library/:userId/summary?facets=statuses,platforms,…&<listing filters>`
 returns `{ total, …requested facets }`. Facet keys are an enum; unknown keys return 400.
 
 - One statement on one pinned connection: `WITH filtered AS (<filter builder SQL>)`, then one

@@ -18,6 +18,7 @@ import {
 } from "../../../libraries/library-visibility.constants";
 import { NotificationsLifecycleService } from "../../../notifications/notifications-lifecycle.service";
 import { DEFAULT_ORDERING_GAP } from "../../../utils/ordering";
+import { Collection } from "../../entities/collection.entity";
 import { CollectionsService } from "../../collections.service";
 import { buildCollectionEntriesQuery } from "../collection-entries-query.builder";
 import { CollectionEntryStatus } from "../collections-entries.constants";
@@ -28,6 +29,7 @@ import {
     BulkCollectionEntriesAction,
     BulkCollectionEntriesDto,
     BulkCollectionsActionDto,
+    isBulkSelectionProvided,
 } from "./dto/bulk-collection-entries.dto";
 
 const BULK_CHUNK_SIZE = 500;
@@ -101,7 +103,10 @@ export class CollectionsEntriesBulkService {
         userId: string,
         dto: BulkCollectionEntriesDto,
     ): Promise<{ changed: number }> {
-        if ((dto.entryIds === undefined) === (dto.filters === undefined)) {
+        if (
+            isBulkSelectionProvided(dto.entryIds) ===
+            isBulkSelectionProvided(dto.filters)
+        ) {
             throw new HttpException(
                 "Send either entryIds or filters, but not both",
                 HttpStatus.BAD_REQUEST,
@@ -135,10 +140,14 @@ export class CollectionsEntriesBulkService {
             );
         }
 
-        // Evaluated once from the final library state, not per entry (like the importer).
-        for (const metric of ["library_games", "games_finished"] as const)
-            this.achievementsQueueService.addTrackingJob({ userId, metric });
+        // Evaluated once from the final library state, not per entry (like the importer), and only
+        // after commit so a rolled-back request enqueues nothing.
         runOnTransactionCommit(() => {
+            for (const metric of ["library_games", "games_finished"] as const)
+                this.achievementsQueueService.addTrackingJob({
+                    userId,
+                    metric,
+                });
             this.guildQueueService?.enqueueEvaluation(
                 userId,
                 "collection_entry",
@@ -152,7 +161,7 @@ export class CollectionsEntriesBulkService {
         userId: string,
         dto: BulkCollectionEntriesDto,
     ): Promise<BulkSelectionRow[]> {
-        if (dto.entryIds) {
+        if (isBulkSelectionProvided(dto.entryIds)) {
             const ids = [...new Set(dto.entryIds)];
             if (ids.length === 0) return [];
             const entries = await this.collectionEntriesRepository.find({
@@ -244,6 +253,13 @@ export class CollectionsEntriesBulkService {
         const removeCollectionIds = [
             ...new Set(action.removeCollectionIds ?? []),
         ];
+        const removeSet = new Set(removeCollectionIds);
+        if (addCollectionIds.some((id) => removeSet.has(id))) {
+            throw new HttpException(
+                "A collection cannot be added and removed in the same action.",
+                HttpStatus.BAD_REQUEST,
+            );
+        }
         const collectionIds = [
             ...new Set([...addCollectionIds, ...removeCollectionIds]),
         ];
@@ -266,6 +282,14 @@ export class CollectionsEntriesBulkService {
 
         const maxOrders = new Map<string, number>();
         if (addCollectionIds.length) {
+            // Lock before MAX(order) like saveCollectionOrder does, so a concurrent full reorder
+            // cannot commit between the read and the insert.
+            await this.collectionEntriesRepository.manager
+                .getRepository(Collection)
+                .find({
+                    where: { id: In(addCollectionIds) },
+                    lock: { mode: "pessimistic_write" },
+                });
             const orders = await this.collectionEntriesRepository.manager
                 .getRepository(CollectionEntryToCollection)
                 .createQueryBuilder("map")
@@ -332,19 +356,31 @@ export class CollectionsEntriesBulkService {
                 );
             case "favorite": {
                 const { action } = prepared;
+                const changed = chunk.filter(
+                    (entry) => entry.isFavorite !== action.isFavorite,
+                );
+                if (changed.length === 0) return 0;
+
                 await manager
                     .getRepository(CollectionEntry)
                     .update(
-                        { id: In(chunk.map((entry) => entry.id)) },
+                        { id: In(changed.map((entry) => entry.id)) },
                         { isFavorite: action.isFavorite },
                     );
-                return chunk.filter(
-                    (entry) => entry.isFavorite !== action.isFavorite,
-                ).length;
+                return changed.length;
             }
             case "visibility": {
                 const { action } = prepared;
-                const changed = chunk.filter(
+                // Lock and re-read: the selection may predate a concurrent visibility change, and
+                // the rank comparison must use the value this update replaces.
+                const current = await manager
+                    .getRepository(CollectionEntry)
+                    .find({
+                        select: { id: true, visibility: true },
+                        where: { id: In(chunk.map((entry) => entry.id)) },
+                        lock: { mode: "pessimistic_write" },
+                    });
+                const changed = current.filter(
                     (entry) => entry.visibility !== action.visibility,
                 );
                 if (changed.length === 0) return 0;
