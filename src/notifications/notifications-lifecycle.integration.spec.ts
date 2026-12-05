@@ -56,12 +56,14 @@ describe("Notifications lifecycle and access protection (Section 6)", () => {
             postRepo,
             {} as any,
             { register: jest.fn() } as any,
+            { enqueue: jest.fn() } as any,
             lifecycleService,
         );
 
         commentService = new CommentService(
             dataSource,
             createLibraryAccessService(dataSource),
+            { enqueue: jest.fn() } as any,
             lifecycleService,
         );
 
@@ -70,6 +72,7 @@ describe("Notifications lifecycle and access protection (Section 6)", () => {
             { isSupporter: jest.fn() } as any,
             lifecycleService,
             createLibraryAccessService(dataSource),
+            { enqueue: jest.fn() } as any,
         );
     });
 
@@ -276,6 +279,7 @@ describe("Notifications lifecycle and access protection (Section 6)", () => {
             dataSource.getRepository(ProfileVideo),
             {} as any,
             {} as any,
+            { enqueue: jest.fn() } as any,
             lifecycleService,
         );
         await profiles.deleteByUserId(fixture.owner);

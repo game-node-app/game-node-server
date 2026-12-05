@@ -22,7 +22,7 @@ const indexIsUnique = async (
  * summary's playtime join cannot count a game twice. MySQL DDL auto-commits, so a retry after a
  * partial failure skips an index that is already unique.
  */
-export class EnforceUniqueCollectionEntryGame1797000000000
+export class EnforceUniqueCollectionEntryGame1797300000000
     implements MigrationInterface
 {
     async up(runner: QueryRunner): Promise<void> {

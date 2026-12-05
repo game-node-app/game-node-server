@@ -55,6 +55,7 @@ describe("ProfileMetricsReportService activity counts (MySQL)", () => {
             {} as any,
             {} as any,
             {} as any,
+            { enqueue: jest.fn() } as any,
         );
         const entries = new CollectionsEntriesService(
             dataSource.getRepository(CollectionEntry),

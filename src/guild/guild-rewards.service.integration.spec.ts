@@ -120,6 +120,7 @@ describe("GuildRewardsService (integration)", () => {
                         source.getRepository(ProfileVideo),
                         {} as any,
                         { delete: jest.fn() } as any,
+                        { enqueue: jest.fn() } as any,
                     ),
                 },
                 { provide: ProfileVideoService, useValue: videoService },

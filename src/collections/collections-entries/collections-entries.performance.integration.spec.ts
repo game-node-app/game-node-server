@@ -620,6 +620,7 @@ describe("Library listing and summary performance (MySQL)", () => {
             { isSupporter: jest.fn(async () => false) } as never,
             undefined,
             libraryAccess,
+            { enqueue: jest.fn() } as never,
         );
         entriesService = new CollectionsEntriesService(
             source.getRepository(CollectionEntry),

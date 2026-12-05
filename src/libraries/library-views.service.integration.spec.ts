@@ -4,7 +4,7 @@ import { DataSource, Repository } from "typeorm";
 import { createNotificationTestDataSource } from "../../test/notifications/notification-test-harness";
 import { LibraryView } from "./entities/library-view.entity";
 import { LibraryViewsService } from "./library-views.service";
-import { AddLibraryViewsAndEntryCreatedIndex1796900000000 } from "../migrations/1796900000000-AddLibraryViewsAndEntryCreatedIndex";
+import { AddLibraryViewsAndEntryCreatedIndex1797200000000 } from "../migrations/1797200000000-AddLibraryViewsAndEntryCreatedIndex";
 
 describe("LibraryViewsService (MySQL)", () => {
     let source: DataSource;
@@ -266,7 +266,7 @@ describe("LibraryViewsService (MySQL)", () => {
         const runner = source.createQueryRunner();
         try {
             const migration =
-                new AddLibraryViewsAndEntryCreatedIndex1796900000000();
+                new AddLibraryViewsAndEntryCreatedIndex1797200000000();
             // The table and the index already exist (synchronize created them), which is the
             // state a failed earlier run leaves behind.
             await migration.up(runner);

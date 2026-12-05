@@ -36,6 +36,14 @@ import {
 } from "../notifications/notifications-lifecycle.service";
 import { AchievementsQueueService } from "../achievements/achievements-queue/achievements-queue.service";
 import { LibraryAccessService } from "../libraries/library-access.service";
+import { ContentTranslationQueueService } from "../translation/content-translation-queue.service";
+import { ContentTranslationSourceType } from "../translation/translation.registry";
+
+const COMMENT_TRANSLATION_SOURCE = {
+    [CommentSourceType.REVIEW]: ContentTranslationSourceType.REVIEW_COMMENT,
+    [CommentSourceType.ACTIVITY]: ContentTranslationSourceType.ACTIVITY_COMMENT,
+    [CommentSourceType.POST]: ContentTranslationSourceType.POST_COMMENT,
+} satisfies Record<CommentSourceType, ContentTranslationSourceType>;
 
 @Injectable()
 export class CommentService {
@@ -44,6 +52,7 @@ export class CommentService {
     constructor(
         private readonly dataSource: DataSource,
         private readonly libraryAccessService: LibraryAccessService,
+        private readonly contentTranslationQueue: ContentTranslationQueueService,
         private readonly notificationsLifecycleService?: NotificationsLifecycleService,
         @Optional()
         private readonly achievementsQueueService?: AchievementsQueueService,
@@ -328,6 +337,11 @@ export class CommentService {
             },
         );
 
+        void this.contentTranslationQueue.enqueue(
+            COMMENT_TRANSLATION_SOURCE[sourceType],
+            insertedEntry.id,
+        );
+
         this.achievementsQueueService?.addTrackingJob({
             userId,
             metric: "comments_written",
@@ -339,7 +353,7 @@ export class CommentService {
     async update(userId: string, commentId: string, dto: UpdateCommentDto) {
         const targetRepository = this.getTargetRepository(dto.sourceType);
 
-        await targetRepository.update(
+        const result = await targetRepository.update(
             {
                 profileUserId: userId,
                 id: commentId,
@@ -348,6 +362,11 @@ export class CommentService {
                 content: dto.content,
             },
         );
+        if (result.affected)
+            void this.contentTranslationQueue.enqueue(
+                COMMENT_TRANSLATION_SOURCE[dto.sourceType],
+                commentId,
+            );
     }
 
     async delete(userId: string, commentId: string, dto: DeleteCommentDto) {

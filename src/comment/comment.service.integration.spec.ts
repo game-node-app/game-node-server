@@ -13,17 +13,20 @@ import { HttpException, HttpStatus } from "@nestjs/common";
 import * as outboxModule from "../notifications/notifications-outbox.service";
 import { LibraryVisibility } from "../libraries/library-visibility.constants";
 import { ActivityComment } from "./entity/activity-comment.entity";
-
+import { ContentTranslationSourceType } from "../translation/translation.registry";
 
 describe("CommentService integration (Task 5.1)", () => {
     let dataSource: DataSource;
     let service: CommentService;
+    let enqueue: jest.Mock;
 
     beforeAll(async () => {
         dataSource = await createNotificationTestDataSource();
+        enqueue = jest.fn(async () => undefined);
         service = new CommentService(
             dataSource,
             createLibraryAccessService(dataSource),
+            { enqueue } as any,
         );
     });
 
@@ -61,11 +64,17 @@ describe("CommentService integration (Task 5.1)", () => {
         });
 
         expect(comment.id).toBeDefined();
+        expect(enqueue).toHaveBeenCalledWith(
+            ContentTranslationSourceType.POST_COMMENT,
+            comment.id,
+        );
 
-        const outbox = await dataSource.getRepository(NotificationOutbox).findOne({
-            where: { actorUserId: commenter },
-            order: { createdAt: "DESC" },
-        });
+        const outbox = await dataSource
+            .getRepository(NotificationOutbox)
+            .findOne({
+                where: { actorUserId: commenter },
+                order: { createdAt: "DESC" },
+            });
 
         expect(outbox).not.toBeNull();
         expect(outbox?.eventType).toBe("comment.created");
@@ -106,10 +115,12 @@ describe("CommentService integration (Task 5.1)", () => {
             content: "Reply to top level",
         });
 
-        const outbox = await dataSource.getRepository(NotificationOutbox).findOne({
-            where: { actorUserId: replyAuthor },
-            order: { createdAt: "DESC" },
-        });
+        const outbox = await dataSource
+            .getRepository(NotificationOutbox)
+            .findOne({
+                where: { actorUserId: replyAuthor },
+                order: { createdAt: "DESC" },
+            });
 
         expect(outbox).not.toBeNull();
         expect(outbox?.eventType).toBe("comment.replied");
@@ -142,9 +153,11 @@ describe("CommentService integration (Task 5.1)", () => {
         expect(comment.id).toBeDefined();
 
         // No outbox event for self-comment
-        const outbox = await dataSource.getRepository(NotificationOutbox).findOne({
-            where: { actorUserId: owner, eventType: "comment.created" },
-        });
+        const outbox = await dataSource
+            .getRepository(NotificationOutbox)
+            .findOne({
+                where: { actorUserId: owner, eventType: "comment.created" },
+            });
         expect(outbox).toBeNull();
 
         // Owner replies to own comment
@@ -156,9 +169,11 @@ describe("CommentService integration (Task 5.1)", () => {
         });
         expect(reply.id).toBeDefined();
 
-        const replyOutbox = await dataSource.getRepository(NotificationOutbox).findOne({
-            where: { actorUserId: owner, eventType: "comment.replied" },
-        });
+        const replyOutbox = await dataSource
+            .getRepository(NotificationOutbox)
+            .findOne({
+                where: { actorUserId: owner, eventType: "comment.replied" },
+            });
         expect(replyOutbox).toBeNull();
     });
 
@@ -236,16 +251,19 @@ describe("CommentService integration (Task 5.1)", () => {
         const owner = randomUUID();
         const actor = randomUUID();
         const follower = randomUUID();
+        const activityEnqueue = jest.fn(async () => undefined);
         const usedService = new CommentService(
             dataSource,
             createLibraryAccessService(dataSource),
+            { enqueue: activityEnqueue } as any,
         );
         for (const userId of [owner, actor, follower]) {
             await createMockProfile(userId);
         }
-        await dataSource.query("INSERT IGNORE INTO library (userId) VALUES (?)", [
-            owner,
-        ]);
+        await dataSource.query(
+            "INSERT IGNORE INTO library (userId) VALUES (?)",
+            [owner],
+        );
         const entryId = randomUUID();
         await dataSource.query(
             "INSERT INTO collection_entry (id, gameId, libraryUserId, visibility) VALUES (?, 1, ?, ?)",
@@ -285,6 +303,10 @@ describe("CommentService integration (Task 5.1)", () => {
             content: "Follower comment",
         });
         expect(comment.id).toBeDefined();
+        expect(activityEnqueue).toHaveBeenCalledWith(
+            ContentTranslationSourceType.ACTIVITY_COMMENT,
+            comment.id,
+        );
         expect(
             await dataSource.getRepository(NotificationOutbox).findOneBy({
                 actorUserId: follower,
@@ -309,6 +331,7 @@ describe("CommentService integration (Task 5.1)", () => {
         await new CommentService(
             dataSource,
             createLibraryAccessService(dataSource),
+            { enqueue: jest.fn() } as any,
             undefined,
             achievements as any,
         ).create(commenter, {
@@ -321,5 +344,72 @@ describe("CommentService integration (Task 5.1)", () => {
             userId: commenter,
             metric: "comments_written",
         });
+    });
+
+    it("enqueues review comment translations", async () => {
+        const owner = randomUUID();
+        const commenter = randomUUID();
+        await createMockProfile(owner);
+        await createMockProfile(commenter);
+        await dataSource.query(
+            "INSERT IGNORE INTO library (userId) VALUES (?)",
+            [owner],
+        );
+        const entryId = randomUUID();
+        await dataSource.query(
+            "INSERT INTO collection_entry (id, gameId, libraryUserId) VALUES (?, 1, ?)",
+            [entryId, owner],
+        );
+        const reviewId = randomUUID();
+        await dataSource.query(
+            `INSERT INTO review (id, profileUserId, gameId, content, rating, collectionEntryId)
+             VALUES (?, ?, 1, 'Review', 4, ?)`,
+            [reviewId, owner, entryId],
+        );
+
+        const comment = await service.create(commenter, {
+            sourceType: CommentSourceType.REVIEW,
+            sourceId: reviewId,
+            content: "Review comment",
+        });
+
+        expect(enqueue).toHaveBeenCalledWith(
+            ContentTranslationSourceType.REVIEW_COMMENT,
+            comment.id,
+        );
+    });
+
+    it("enqueues an edit only when the author's comment changed", async () => {
+        const owner = randomUUID();
+        const commenter = randomUUID();
+        const postId = randomUUID();
+        await createMockProfile(owner);
+        await createMockProfile(commenter);
+        await dataSource.query(
+            `INSERT INTO post (id, profileUserId, gameId, content, createdAt, updatedAt)
+             VALUES (?, ?, 1, 'Post', NOW(), NOW())`,
+            [postId, owner],
+        );
+        const comment = await service.create(commenter, {
+            sourceType: CommentSourceType.POST,
+            sourceId: postId,
+            content: "Original",
+        });
+        enqueue.mockClear();
+
+        await service.update(owner, comment.id, {
+            sourceType: CommentSourceType.POST,
+            content: "Hijacked",
+        });
+        expect(enqueue).not.toHaveBeenCalled();
+
+        await service.update(commenter, comment.id, {
+            sourceType: CommentSourceType.POST,
+            content: "Edited",
+        });
+        expect(enqueue).toHaveBeenCalledWith(
+            ContentTranslationSourceType.POST_COMMENT,
+            comment.id,
+        );
     });
 });

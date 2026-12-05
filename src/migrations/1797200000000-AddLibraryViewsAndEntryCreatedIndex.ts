@@ -32,7 +32,7 @@ const hasIndex = async (
  * MySQL DDL auto-commits, so every step checks its own state and a retry after a partial failure
  * skips the steps that already succeeded.
  */
-export class AddLibraryViewsAndEntryCreatedIndex1796900000000
+export class AddLibraryViewsAndEntryCreatedIndex1797200000000
     implements MigrationInterface
 {
     async up(runner: QueryRunner): Promise<void> {

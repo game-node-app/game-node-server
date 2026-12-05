@@ -129,6 +129,7 @@ describe("CollectionsOrderingService full reorder (MySQL)", () => {
             { isSupporter: jest.fn(async () => false) } as any,
             undefined,
             libraryAccess,
+            { enqueue: jest.fn() } as any,
         );
         entries = new CollectionsEntriesService(
             source.getRepository(CollectionEntry),

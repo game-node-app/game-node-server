@@ -7,6 +7,7 @@ import { PostsRepository } from "./posts.repository";
 import { ActivitiesQueueModule } from "../activities/activities-queue/activities-queue.module";
 import { NotificationsModule } from "../notifications/notifications.module";
 import { GuildQueueModule } from "../guild/guild-queue/guild-queue.module";
+import { ContentTranslationQueueModule } from "../translation/content-translation-queue.module";
 
 @Module({
     imports: [
@@ -14,6 +15,7 @@ import { GuildQueueModule } from "../guild/guild-queue/guild-queue.module";
         NotificationsModule,
         forwardRef(() => ActivitiesQueueModule),
         GuildQueueModule,
+        ContentTranslationQueueModule,
     ],
     providers: [PostsService, PostsRepository],
     controllers: [PostsController],

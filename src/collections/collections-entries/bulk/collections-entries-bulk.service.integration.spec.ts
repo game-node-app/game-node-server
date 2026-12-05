@@ -271,6 +271,7 @@ describe("CollectionsEntriesBulkService (MySQL)", () => {
             { isSupporter: jest.fn(async () => false) } as any,
             notifications as any,
             libraryAccess,
+            { enqueue: jest.fn() } as any,
             guild as any,
         );
         entries = new CollectionsEntriesService(
