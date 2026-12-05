@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { HttpException, HttpStatus, Injectable } from "@nestjs/common";
 import { DataSource, EntityMetadata } from "typeorm";
 import { CollectionsService } from "../collections/collections.service";
 import {
@@ -37,17 +37,25 @@ export class TranslationReadService {
             dto.sourceType ===
             ContentTranslationSourceType.COLLECTION_DESCRIPTION
         ) {
-            const visible = await Promise.allSettled(
+            const visible = await Promise.all(
                 sourceIds.map((id) =>
-                    this.collectionsService.findOneByIdWithPermissions(
-                        viewerId,
-                        id,
-                    ),
+                    this.collectionsService
+                        .findOneByIdWithPermissions(viewerId, id)
+                        .then(
+                            () => true,
+                            (error) => {
+                                // Hidden and missing collections are both a 404; anything else is a real failure.
+                                if (
+                                    error instanceof HttpException &&
+                                    error.getStatus() === HttpStatus.NOT_FOUND
+                                )
+                                    return false;
+                                throw error;
+                            },
+                        ),
                 ),
             );
-            sourceIds = sourceIds.filter(
-                (_, index) => visible[index].status === "fulfilled",
-            );
+            sourceIds = sourceIds.filter((_, index) => visible[index]);
             if (!sourceIds.length) return [];
         }
 
@@ -61,13 +69,15 @@ export class TranslationReadService {
         const sourceText = columnName(sourceMetadata, source.textColumn);
         const translationTable = translationMetadata.tableName;
         const fkColumn = columnName(translationMetadata, source.fkColumn);
+        const deletedColumn = sourceMetadata.deleteDateColumn?.databaseName;
 
         return this.dataSource.query(
             `SELECT t.\`${fkColumn}\` AS sourceId, t.sourceLanguage, t.targetLocale, t.content
             FROM \`${translationTable}\` t
             INNER JOIN \`${sourceTable}\` src ON src.\`${sourceId}\` = t.\`${fkColumn}\`
             WHERE t.\`${fkColumn}\` IN (?) AND t.targetLocale = ?
-                AND t.sourceChecksum = SHA2(src.\`${sourceText}\`, 256)`,
+                AND t.sourceChecksum = SHA2(src.\`${sourceText}\`, 256)
+                ${deletedColumn ? `AND src.\`${deletedColumn}\` IS NULL` : ""}`,
             [sourceIds, dto.targetLocale],
         );
     }

@@ -115,6 +115,18 @@ describe("ContentTranslationSweepService (integration)", () => {
         expect(ids).not.toContain(empty);
     });
 
+    it("enqueues cleared text that still has translation rows", async () => {
+        const profileUserId = await createProfile();
+        const cleared = await createReview(null, profileUserId);
+        await storeTranslation(cleared, sha256Hex("<p>Texto antigo</p>"));
+
+        await sweep.sweep();
+
+        expect(reviewJobs().map(({ data }) => data.sourceId)).toEqual([
+            cleared,
+        ]);
+    });
+
     it("adds bulk jobs with no jobId", async () => {
         const profileUserId = await createProfile();
         await createReview("<p>Sem tradução</p>", profileUserId);

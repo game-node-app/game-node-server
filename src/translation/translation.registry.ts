@@ -10,8 +10,9 @@ import { Review } from "../reviews/entities/review.entity";
 /**
  * The single extension point for translatable content. To add a content type:
  * 1. Add its entry to TRANSLATION_SOURCES below.
- * 2. Add its nullable FK column to `content_translation` and replace the
- *    exactly-one-FK CHECK in a migration.
+ * 2. Add its nullable FK column, cascading relation and (fk, targetLocale)
+ *    unique to ContentTranslation, and in a migration add that column, FK and
+ *    unique index and replace the exactly-one-FK CHECK.
  * 3. Call ContentTranslationQueueService.enqueue(sourceType, id) after the write
  *    path commits.
  */

@@ -294,7 +294,7 @@ export class ProfileService {
         await this.profileRepository.save(profile);
 
         if (updateProfileDto.bio !== undefined)
-            await this.contentTranslationQueue.enqueue(
+            void this.contentTranslationQueue.enqueue(
                 ContentTranslationSourceType.PROFILE_BIO,
                 userId,
             );

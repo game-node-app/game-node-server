@@ -1,6 +1,7 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { DataSource } from "typeorm";
+import { MAX_USER_HTML_LENGTH } from "../utils/request-bounds";
 import { ContentTranslationJobData } from "./content-translation-queue.service";
 import { ContentTranslation } from "./entity/content-translation.entity";
 import {
@@ -23,7 +24,6 @@ import {
     WorkersAiCredentials,
 } from "./workers-ai";
 
-const MAX_TEXT_LENGTH = 16_000;
 const MAX_TRANSLATION_TOKENS = 8192;
 
 const DETECT_SYSTEM_PROMPT =
@@ -50,9 +50,9 @@ export class ContentTranslationService {
     async process(data: ContentTranslationJobData): Promise<void> {
         const source = TRANSLATION_SOURCES[data.sourceType];
         const text = await this.loadText(source, data.sourceId);
-        if (text === undefined) return;
 
         const translations = this.dataSource.getRepository(ContentTranslation);
+        // A soft-deleted source loads as undefined; a hard-deleted one already cascaded.
         if (!text || !hasVisibleText(text)) {
             await translations.delete({
                 [source.fkColumn]: data.sourceId,
@@ -79,10 +79,10 @@ export class ContentTranslationService {
             return;
         }
 
-        // shortcut: 16k bounds the provider cost of one job; raise it or chunk long posts if they become common.
-        if (text.length > MAX_TEXT_LENGTH) {
+        // Writes cap user text at this length; anything longer never came through a write path.
+        if (text.length > MAX_USER_HTML_LENGTH) {
             this.logger.warn(
-                `Skipping translation of ${data.sourceType} ${data.sourceId}: text is longer than ${MAX_TEXT_LENGTH} characters`,
+                `Skipping translation of ${data.sourceType} ${data.sourceId}: text is longer than ${MAX_USER_HTML_LENGTH} characters`,
             );
             return;
         }

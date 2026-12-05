@@ -27,7 +27,7 @@
 - [x] 2.2 Add pure helpers in `src/translation/translation.text.ts`:
   - `hasVisibleText`
   - `sha256Hex`
-  - `tagSignature` (regex `<\/?[A-Za-z][^>]*>`, attributes included)
+  - `tagSignature` (regex `<\/?[A-Za-z](?:[^>"']|"[^"]*"|'[^']*')*>`, a `>` inside a quoted attribute value does not end the tag, and an opening tag that never closes counts as its own entry, attributes included)
   - `normalizeLanguage` (`pt*` → `pt`, `en*` → `en`, else `other`)
   - `targetLocalesFor`
   - `stripCodeFence`
@@ -42,7 +42,7 @@
 ## 3. Queue, processor and worker logic
 
 - [x] 3.1 Register the `content-translation` queue in a new `TranslationModule` (`attempts: 5`, exponential backoff with a 60 s delay, `removeOnComplete`/`removeOnFail`). Add `ContentTranslationQueueService.enqueue(sourceType, sourceId)`, which adds the job without a `jobId` and catches and logs errors. Export the service. Verify: a unit test shows that a rejected `queue.add` does not throw from `enqueue`.
-- [x] 3.2 Implement `ContentTranslationService.process({ sourceType, sourceId })` following design §4 (load → visible-text check → checksum skip → credentials check → length cap with `shortcut:` comment → detect → targets → translate with `chat_template_kwargs.enable_thinking=false` → tag validation → upsert and delete in one transaction). Add `ContentTranslationProcessor` (`@Processor(..., { concurrency: 1 })` extending `WorkerHostProcessor`). Verify with an integration spec against the test DB, with `runWorkersAi` stubbed:
+- [x] 3.2 Implement `ContentTranslationService.process({ sourceType, sourceId })` following design §4 (load → visible-text check → checksum skip → credentials check → length cap at `MAX_USER_HTML_LENGTH` → detect → targets → translate with `chat_template_kwargs.enable_thinking=false` → tag validation → upsert and delete in one transaction). Add `ContentTranslationProcessor` (`@Processor(..., { concurrency: 1 })` extending `WorkerHostProcessor`). Verify with an integration spec against the test DB, with `runWorkersAi` stubbed:
   - a Portuguese review stores only `en`
   - an `es` post stores both locales
   - re-processing unchanged text makes zero provider calls

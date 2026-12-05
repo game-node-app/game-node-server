@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
 import { SUPPORTED_LOCALES, SupportedLocale } from "./translation.registry";
 
-const TAG = /<\/?[A-Za-z][^>]*>/g;
-const ANY_TAG = /<[^>]*>/g;
+// A tag ends at the first `>` outside a quoted attribute value.
+const TAG = /<\/?[A-Za-z](?:[^>"']|"[^"]*"|'[^']*')*>/g;
+// A complete tag, or the start of one whose quote or `>` never closes, so it can't hide inside text.
+const TAG_OR_OPENING = /<\/?[A-Za-z](?:[^>"']|"[^"]*"|'[^']*')*>|<\/?[A-Za-z]/g;
 const WHITESPACE_ENTITY =
     /&(?:nbsp|ensp|emsp|thinsp|#160|#8194|#8195|#8201|#x0*a0);/gi;
 const CODE_FENCE = /^```[^\n]*\n([\s\S]*?)\n?```$/;
@@ -12,8 +14,7 @@ export type NormalizedLanguage = "pt" | "en" | "other";
 export function hasVisibleText(text: string | null | undefined): boolean {
     if (text == null) return false;
     return (
-        text.replace(ANY_TAG, "").replace(WHITESPACE_ENTITY, "").trim().length >
-        0
+        text.replace(TAG, "").replace(WHITESPACE_ENTITY, "").trim().length > 0
     );
 }
 
@@ -22,7 +23,7 @@ export function sha256Hex(text: string): string {
 }
 
 export function tagSignature(text: string): string[] {
-    return text.match(TAG) ?? [];
+    return text.match(TAG_OR_OPENING) ?? [];
 }
 
 export function normalizeLanguage(

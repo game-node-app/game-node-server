@@ -76,21 +76,37 @@ export class ContentTranslationSweepService implements OnApplicationBootstrap {
             source.fkColumn,
         )!.databaseName;
         const translationTable = translationMetadata.tableName;
+        const deletedColumn = sourceMetadata.deleteDateColumn?.databaseName;
+        const live = deletedColumn
+            ? `src.\`${deletedColumn}\` IS NULL`
+            : "TRUE";
+        const hasRows = `EXISTS (
+                    SELECT 1 FROM \`${translationTable}\` t
+                    WHERE t.\`${fkColumn}\` = src.\`${idColumn}\`
+                )`;
 
+        // Live text missing a fresh translation, or rows left behind by cleared or soft-deleted text
+        // (the worker deletes those without calling the provider).
         const sql = `SELECT src.\`${idColumn}\` AS id
             FROM \`${table}\` src
-            WHERE src.\`${textColumn}\` IS NOT NULL
-              AND src.\`${textColumn}\` <> ''
-              AND src.\`${idColumn}\` > ?
+            WHERE src.\`${idColumn}\` > ?
               AND (
-                NOT EXISTS (
-                    SELECT 1 FROM \`${translationTable}\` t
-                    WHERE t.\`${fkColumn}\` = src.\`${idColumn}\`
+                (
+                    ${live}
+                    AND src.\`${textColumn}\` IS NOT NULL
+                    AND src.\`${textColumn}\` <> ''
+                    AND (
+                        NOT ${hasRows}
+                        OR EXISTS (
+                            SELECT 1 FROM \`${translationTable}\` t
+                            WHERE t.\`${fkColumn}\` = src.\`${idColumn}\`
+                              AND t.sourceChecksum <> SHA2(src.\`${textColumn}\`, 256)
+                        )
+                    )
                 )
-                OR EXISTS (
-                    SELECT 1 FROM \`${translationTable}\` t
-                    WHERE t.\`${fkColumn}\` = src.\`${idColumn}\`
-                      AND t.sourceChecksum <> SHA2(src.\`${textColumn}\`, 256)
+                OR (
+                    (NOT (${live}) OR src.\`${textColumn}\` IS NULL OR src.\`${textColumn}\` = '')
+                    AND ${hasRows}
                 )
               )
             ORDER BY src.\`${idColumn}\` ASC

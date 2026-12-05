@@ -337,7 +337,7 @@ export class CommentService {
             },
         );
 
-        await this.contentTranslationQueue.enqueue(
+        void this.contentTranslationQueue.enqueue(
             COMMENT_TRANSLATION_SOURCE[sourceType],
             insertedEntry.id,
         );
@@ -363,7 +363,7 @@ export class CommentService {
             },
         );
         if (result.affected)
-            await this.contentTranslationQueue.enqueue(
+            void this.contentTranslationQueue.enqueue(
                 COMMENT_TRANSLATION_SOURCE[dto.sourceType],
                 commentId,
             );

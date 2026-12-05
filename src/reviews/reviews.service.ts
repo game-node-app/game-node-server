@@ -204,7 +204,7 @@ export class ReviewsService {
                 content: createReviewDto.content,
                 rating: createReviewDto.rating,
             });
-            await this.contentTranslationQueue.enqueue(
+            void this.contentTranslationQueue.enqueue(
                 ContentTranslationSourceType.REVIEW,
                 possibleExistingReview.id,
             );
@@ -235,7 +235,7 @@ export class ReviewsService {
             },
         );
 
-        await this.contentTranslationQueue.enqueue(
+        void this.contentTranslationQueue.enqueue(
             ContentTranslationSourceType.REVIEW,
             insertedEntry.id,
         );

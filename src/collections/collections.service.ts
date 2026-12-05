@@ -194,7 +194,7 @@ export class CollectionsService {
             },
         );
 
-        await this.contentTranslationQueue.enqueue(
+        void this.contentTranslationQueue.enqueue(
             ContentTranslationSourceType.COLLECTION_DESCRIPTION,
             collection.id,
         );
@@ -264,7 +264,7 @@ export class CollectionsService {
                 return saved;
             },
         );
-        await this.contentTranslationQueue.enqueue(
+        void this.contentTranslationQueue.enqueue(
             ContentTranslationSourceType.COLLECTION_DESCRIPTION,
             saved.id,
         );

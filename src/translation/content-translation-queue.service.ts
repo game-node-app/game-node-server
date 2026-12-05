@@ -21,8 +21,8 @@ export class ContentTranslationQueueService {
     ) {}
 
     /**
-     * Enqueues after the originating write commits. Never throws: a queue
-     * outage must not fail the write that triggered it.
+     * Enqueues after the originating write commits. Never rejects, and callers
+     * don't await it: a slow or unavailable queue must not delay or fail the write.
      */
     async enqueue(
         sourceType: ContentTranslationSourceType,

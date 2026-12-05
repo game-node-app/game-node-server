@@ -70,7 +70,7 @@ export class PostsService {
             return created;
         });
 
-        await this.contentTranslationQueue.enqueue(
+        void this.contentTranslationQueue.enqueue(
             ContentTranslationSourceType.POST,
             createdPost.id,
         );

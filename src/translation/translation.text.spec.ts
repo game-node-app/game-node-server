@@ -27,6 +27,14 @@ describe("translation.text", () => {
         it("accepts text next to markup", () => {
             expect(hasVisibleText("<p>Olá&nbsp;mundo</p>")).toBe(true);
         });
+
+        it("treats a quoted > as part of the tag", () => {
+            expect(hasVisibleText('<p><img alt="x > y"></p>')).toBe(false);
+        });
+
+        it("keeps plain-text angle-bracket spans visible", () => {
+            expect(hasVisibleText("< 100 horas jogadas >")).toBe(true);
+        });
     });
 
     describe("sha256Hex", () => {
@@ -58,6 +66,28 @@ describe("translation.text", () => {
             const corrupted = "<script>alert(1)</script>";
             expect(tagSignature(source)).toEqual([]);
             expect(tagSignature(corrupted)).not.toEqual(tagSignature(source));
+        });
+
+        it.each([
+            [
+                '<a title="1 > 0">Oi</a>',
+                '<a title="1 > 0" href="/changed">Hi</a>',
+            ],
+            [
+                "<a title='1 > 0'>Oi</a>",
+                "<a title='1 > 0' onclick='x()'>Hi</a>",
+            ],
+        ])(
+            "changes when an attribute is added after a quoted >",
+            (source, output) => {
+                expect(tagSignature(output)).not.toEqual(tagSignature(source));
+            },
+        );
+
+        it("changes when the output opens a tag whose quote never closes", () => {
+            expect(tagSignature('<a title="x" href="/c>y</a>')).not.toEqual(
+                tagSignature("y</a>"),
+            );
         });
     });
 

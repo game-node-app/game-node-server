@@ -105,7 +105,7 @@ Job settings:
 3. Compute `checksum = sha256(text)` as hex, with `node:crypto` over the UTF-8 string. This matches MySQL `SHA2(col, 256)` on `utf8mb4` columns, which decisions 6 and 7 rely on. The existing `generateChecksum` hashes a JSON serialization, so it can't be used here.
 4. If translation rows exist and all of them carry this checksum, finish without calling the provider.
 5. If credentials are missing, log a warning and finish.
-6. Skip text longer than 16,000 characters. Shortcut: this bounds the cost of one job; if long posts become common, raise the limit or translate in chunks.
+6. Skip text longer than `MAX_USER_HTML_LENGTH` (20,000 characters, the write-side limit), so anything a write accepts is translated.
 7. Detect the language with `@cf/meta/llama-3.1-8b-instruct-fp8-fast`: temperature 0, `max_tokens` 8, prompt "reply with only the BCP-47 code". Normalize by the primary subtag: `pt*` → `pt`, `en*` → `en`, anything else → other.
 8. The targets are the locales in `[en, pt-BR]` whose primary language differs from the detected one.
 9. For each target, translate with `@cf/google/gemma-4-26b-a4b-it`:
@@ -113,7 +113,7 @@ Job settings:
    - system prompt as tested: keep tone, slang and profanity; keep names; keep every HTML tag; reply with the translation only
    - strip a single surrounding code fence if there is one
    - throw if `finish_reason` is `length`
-10. Validate each output: its list of tags (regex `<\/?[A-Za-z][^>]*>`, attributes included) must equal the source's. Throw if not, which triggers a retry.
+10. Validate each output: its list of tags (regex `<\/?[A-Za-z](?:[^>"']|"[^"]*"|'[^']*')*>`, a `>` inside a quoted attribute value does not end the tag, and an opening tag that never closes counts as its own entry, attributes included) must equal the source's. Throw if not, which triggers a retry.
 11. In one transaction, upsert one row per target `(fkColumn, targetLocale)` with the checksum, language and model, and delete the source's rows for locales that are no longer targets.
 
 The provider is called through a small `runWorkersAi(model, body)` function using the installed `axios`, against `POST https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/run/{model}`. A non-2xx response or `success: false` throws, so capacity errors (3040), quota errors and 5xx all go through BullMQ retries. There is no SDK and no provider interface.

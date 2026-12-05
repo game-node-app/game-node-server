@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { DataSource } from "typeorm";
 import { createAwardsTestDatabase } from "../../test/awards/awards-test-database";
 import { ContentTranslationService } from "./content-translation.service";
+import { TranslationReadService } from "./translation-read.service";
 import { ContentTranslationSourceType } from "./translation.registry";
 import { sha256Hex } from "./translation.text";
 import {
@@ -233,6 +234,42 @@ describe("ContentTranslationService (integration)", () => {
         );
     });
 
+    it("hides and then deletes the translations of a soft-deleted post", async () => {
+        const profileUserId = await createProfile();
+        const postId = await createPost(
+            "<p>Publicación borrada</p>",
+            profileUserId,
+        );
+        detectedLanguage = "es";
+        translations = {
+            en: "<p>Deleted post</p>",
+            "pt-BR": "<p>Post apagado</p>",
+        };
+        await service.process({
+            sourceType: ContentTranslationSourceType.POST,
+            sourceId: postId,
+        });
+        await dataSource.query(
+            "UPDATE post SET deletedAt = NOW() WHERE id = ?",
+            [postId],
+        );
+
+        const reader = new TranslationReadService(dataSource, {} as any);
+        await expect(
+            reader.findTranslations(undefined, {
+                sourceType: ContentTranslationSourceType.POST,
+                sourceIds: [postId],
+                targetLocale: "en",
+            }),
+        ).resolves.toEqual([]);
+
+        await service.process({
+            sourceType: ContentTranslationSourceType.POST,
+            sourceId: postId,
+        });
+        expect(await storedRows("postId", postId)).toHaveLength(0);
+    });
+
     it("makes zero provider calls when the text is unchanged", async () => {
         const profileUserId = await createProfile();
         const reviewId = await createReview(
@@ -357,6 +394,28 @@ describe("ContentTranslationService (integration)", () => {
         translations = {
             en: "<p>Post <b>with bold</b></p>",
             "pt-BR": "<p>Post <b>em negrito</p>",
+        };
+
+        await expect(
+            service.process({
+                sourceType: ContentTranslationSourceType.POST,
+                sourceId: postId,
+            }),
+        ).rejects.toThrow("changed the HTML tags");
+
+        expect(await storedRows("postId", postId)).toHaveLength(0);
+    });
+
+    it("throws when the output adds an attribute after a quoted >", async () => {
+        const profileUserId = await createProfile();
+        const postId = await createPost(
+            '<p><a title="1 > 0">Publicación</a></p>',
+            profileUserId,
+        );
+        detectedLanguage = "es";
+        translations = {
+            en: '<p><a title="1 > 0" href="/changed">Post</a></p>',
+            "pt-BR": '<p><a title="1 > 0">Publicação</a></p>',
         };
 
         await expect(
