@@ -11,6 +11,7 @@ import { AchievementsModule } from "../achievements/achievements.module";
 import { LevelModule } from "../level/level.module";
 import { NotificationsModule } from "../notifications/notifications.module";
 import { GuildQueueModule } from "../guild/guild-queue/guild-queue.module";
+import { ContentTranslationQueueModule } from "../translation/content-translation-queue.module";
 
 @Module({
     imports: [
@@ -22,6 +23,7 @@ import { GuildQueueModule } from "../guild/guild-queue/guild-queue.module";
         forwardRef(() => NotificationsModule),
         LevelModule,
         GuildQueueModule,
+        ContentTranslationQueueModule,
     ],
     controllers: [ReviewsController],
     providers: [ReviewsService],

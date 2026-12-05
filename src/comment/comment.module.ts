@@ -11,6 +11,7 @@ import { PostComment } from "./entity/post-comment.entity";
 import { PostsModule } from "../posts/posts.module";
 import { AchievementsModule } from "../achievements/achievements.module";
 import { LibrariesModule } from "../libraries/libraries.module";
+import { ContentTranslationQueueModule } from "../translation/content-translation-queue.module";
 
 /**
  * Module responsible for handling user comments.
@@ -24,6 +25,7 @@ import { LibrariesModule } from "../libraries/libraries.module";
         PostsModule,
         AchievementsModule,
         LibrariesModule,
+        ContentTranslationQueueModule,
     ],
     providers: [CommentService],
     controllers: [CommentController],

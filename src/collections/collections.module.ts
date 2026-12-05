@@ -9,6 +9,7 @@ import { NotificationsModule } from "../notifications/notifications.module";
 import { BillingModule } from "../billing/billing.module";
 import { LibrariesModule } from "../libraries/libraries.module";
 import { GuildQueueModule } from "../guild/guild-queue/guild-queue.module";
+import { ContentTranslationQueueModule } from "../translation/content-translation-queue.module";
 
 @Module({
     imports: [
@@ -18,6 +19,7 @@ import { GuildQueueModule } from "../guild/guild-queue/guild-queue.module";
         BillingModule,
         LibrariesModule,
         GuildQueueModule,
+        ContentTranslationQueueModule,
     ],
     controllers: [CollectionsController],
     providers: [CollectionsService],

@@ -182,6 +182,7 @@ describe("ProfileService.findAll", () => {
             {} as never,
             authService,
             {} as never,
+            { enqueue: jest.fn() } as never,
         );
 
         const result = await service.findAll();

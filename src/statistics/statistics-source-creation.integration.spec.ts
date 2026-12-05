@@ -49,12 +49,12 @@ describe("source creation after statistics retirement", () => {
             }
             const queue = { register: jest.fn(), addTrackingJob: jest.fn() };
             const lifecycle = new NotificationsLifecycleService(dataSource.getRepository(NotificationInbox), dataSource.getRepository(NotificationEvent), dataSource);
-            const posts = new PostsService(dataSource.getRepository(Post) as any, {} as any, queue as any, lifecycle);
+            const posts = new PostsService(dataSource.getRepository(Post) as any, {} as any, queue as any, { enqueue: jest.fn() } as any, lifecycle);
             await posts.create(owner, { content: "Required target", gameId: 1 });
             const post = await dataSource.getRepository(Post).findOneByOrFail({ profileUserId: owner });
             const reviews = new ReviewsService(dataSource.getRepository(Review), queue as any, {
                 findOneByUserIdAndGameIdOrFail: async () => ({ id: entryId }),
-            } as any, queue as any, { registerLevelExpIncreaseActivity: jest.fn() } as any, lifecycle);
+            } as any, queue as any, { registerLevelExpIncreaseActivity: jest.fn() } as any, { enqueue: jest.fn() } as any, lifecycle);
             await reviews.createOrUpdate(owner, { gameId: 1, rating: 4 } as any);
             const review = await dataSource.getRepository(Review).findOneByOrFail({ profileUserId: owner });
             const activities = new ActivitiesRepositoryService(dataSource.getRepository(Activity), reviews, {} as any,
@@ -63,6 +63,7 @@ describe("source creation after statistics retirement", () => {
             const comments = new CommentService(
                 dataSource,
                 createLibraryAccessService(dataSource),
+                { enqueue: jest.fn() } as any,
                 lifecycle,
             );
             const targetIds = [post.statisticsTargetId, review.statisticsTargetId, activity!.statisticsTargetId];
