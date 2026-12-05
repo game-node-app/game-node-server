@@ -158,6 +158,24 @@ describe("evaluateDaily", () => {
             expect(standalone.franchise).toEqual({ match: DailyMatch.NONE });
         });
 
+        it("matches every column, including empty ones, when the guess is the answer", () => {
+            const standalone = game(7);
+            const result = evaluateDaily({
+                mode: DailyMode.SPECS,
+                answer: standalone,
+                guesses: [standalone],
+                hintAt: null,
+                keywords,
+            });
+            const columns = result.feedback[0].columns!;
+            expect(columns.franchise).toEqual({ match: DailyMatch.MATCH });
+            expect(
+                Object.values(columns).every(
+                    (column) => column.match === DailyMatch.MATCH,
+                ),
+            ).toBe(true);
+        });
+
         it("is partial on overlap and none otherwise, with the guess's own values", () => {
             const columns = columnsFor(
                 game(2, {
