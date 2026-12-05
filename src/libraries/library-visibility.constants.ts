@@ -81,6 +81,11 @@ export function visibleEntryLevels(
         : [];
 }
 
+const sqlLevels = (audience: LibraryAudience) =>
+    levelsSatisfiedByAudience(audience)
+        .map((level) => `'${level}'`)
+        .join(", ");
+
 /**
  * SQL predicate for queries that span several owners. Access is relative to the value bound to
  * `viewerParam` (the viewer id, or null for an anonymous viewer). The owner is matched on
@@ -91,10 +96,6 @@ export function entryVisibilitySql(
     entryAlias = "entry",
     viewerParam = "viewerId",
 ): string {
-    const sqlLevels = (audience: LibraryAudience) =>
-        levelsSatisfiedByAudience(audience)
-            .map((level) => `'${level}'`)
-            .join(", ");
     const everyoneLevels = sqlLevels(LibraryAudience.Everyone);
     const followerLevels = sqlLevels(LibraryAudience.Follower);
 
@@ -121,5 +122,71 @@ export function entryVisibilitySql(
                     )
                 )
             )
+        )`;
+}
+
+/**
+ * SQL predicate for game-scoped library data (such as obtained game achievements) that may not have
+ * a `collection_entry` row. Mirrors `LibraryAccessService.hiddenGameIdsForViewer`: the owner always
+ * sees it; otherwise the owner's library ceiling must allow the viewer and no `collection_entry`
+ * for `(ownerExpr, gameIdExpr)` may hide that game from them.
+ */
+export function libraryGameVisibilitySql(
+    ownerExpr: string,
+    gameIdExpr: string,
+    viewerParam = "viewerId",
+): string {
+    const everyoneLevels = sqlLevels(LibraryAudience.Everyone);
+    const followerLevels = sqlLevels(LibraryAudience.Follower);
+
+    return `(
+            ${ownerExpr} = :${viewerParam}
+            OR EXISTS (
+                SELECT 1
+                FROM profile lv_profile
+                WHERE lv_profile.userId = ${ownerExpr}
+                AND (
+                    (
+                        lv_profile.libraryVisibility IN (${everyoneLevels})
+                        AND NOT EXISTS (
+                            SELECT 1
+                            FROM collection_entry lv_entry
+                            WHERE lv_entry.libraryUserId = ${ownerExpr}
+                            AND lv_entry.gameId = ${gameIdExpr}
+                            AND lv_entry.visibility NOT IN (${everyoneLevels})
+                        )
+                    )
+                    OR (
+                        lv_profile.libraryVisibility IN (${followerLevels})
+                        AND NOT EXISTS (
+                            SELECT 1
+                            FROM collection_entry lv_entry
+                            WHERE lv_entry.libraryUserId = ${ownerExpr}
+                            AND lv_entry.gameId = ${gameIdExpr}
+                            AND lv_entry.visibility NOT IN (${followerLevels})
+                        )
+                        AND EXISTS (
+                            SELECT 1
+                            FROM user_follow lv_follow
+                            WHERE lv_follow.followerUserId = :${viewerParam}
+                            AND lv_follow.followedUserId = ${ownerExpr}
+                        )
+                    )
+                )
+            )
+        )`;
+}
+
+/** SQL predicate checking viewer access to an activity's `ObtainedGameAchievementActivity`. */
+export function obtainedGameAchievementActivityVisibilitySql(
+    activityAlias = "activity",
+    viewerParam = "viewerId",
+): string {
+    return `EXISTS (
+            SELECT 1
+            FROM obtained_game_achievement_activity lv_oga
+            INNER JOIN game_external_game lv_eg ON lv_eg.id = lv_oga.externalGameId
+            WHERE lv_oga.id = ${activityAlias}.obtainedGameAchievementActivityId
+            AND ${libraryGameVisibilitySql("lv_oga.profileUserId", "lv_eg.gameId", viewerParam)}
         )`;
 }
