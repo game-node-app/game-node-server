@@ -1,6 +1,7 @@
 import { ValidationPipe } from "@nestjs/common";
 import { CollectionsService } from "./collections.service";
 import { UpdateCollectionDto } from "./dto/update-collection.dto";
+import { ContentTranslationSourceType } from "../translation/translation.registry";
 
 describe("collection update mass assignment", () => {
     test("ignores body keys that are not editable collection fields", async () => {
@@ -16,6 +17,7 @@ describe("collection update mass assignment", () => {
             merge: jest.fn((target, input) => Object.assign(target, input)),
             save: jest.fn(async (entity) => entity),
         };
+        const contentTranslation = { enqueue: jest.fn(async () => undefined) };
         const service = new CollectionsService(
             {
                 manager: {
@@ -26,6 +28,7 @@ describe("collection update mass assignment", () => {
             {} as any,
             undefined,
             {} as any,
+            contentTranslation as any,
         );
         // Same options as the global pipe in main.ts, which keeps unknown keys.
         const dto = await new ValidationPipe({
@@ -44,6 +47,10 @@ describe("collection update mass assignment", () => {
                 libraryUserId: "user",
                 name: "Renamed",
             }),
+        );
+        expect(contentTranslation.enqueue).toHaveBeenCalledWith(
+            ContentTranslationSourceType.COLLECTION_DESCRIPTION,
+            "own",
         );
     });
 });

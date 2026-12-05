@@ -11,6 +11,7 @@ import { ProfileVideoModule } from "./profile-video/profile-video.module";
 import { SupporterPreferencesModule } from "./supporter-preferences/supporter-preferences.module";
 import { LibrariesModule } from "../libraries/libraries.module";
 import { BillingModule } from "../billing/billing.module";
+import { ContentTranslationQueueModule } from "../translation/content-translation-queue.module";
 
 @Module({
     imports: [
@@ -25,6 +26,7 @@ import { BillingModule } from "../billing/billing.module";
         SupporterPreferencesModule,
         LibrariesModule,
         BillingModule,
+        ContentTranslationQueueModule,
     ],
     controllers: [ProfileController],
     providers: [ProfileService],

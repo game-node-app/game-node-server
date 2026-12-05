@@ -15,6 +15,8 @@ import { BillingService } from "../billing/billing.service";
 import { Library } from "../libraries/entities/library.entity";
 import { LibraryAccessService } from "../libraries/library-access.service";
 import { GuildQueueService } from "../guild/guild-queue/guild-queue.service";
+import { ContentTranslationQueueService } from "../translation/content-translation-queue.service";
+import { ContentTranslationSourceType } from "../translation/translation.registry";
 
 const FREE_COLLECTION_LIMIT = 5;
 
@@ -34,6 +36,7 @@ export class CollectionsService {
             | NotificationsLifecycleService
             | undefined,
         private readonly libraryAccessService: LibraryAccessService,
+        private readonly contentTranslationQueue: ContentTranslationQueueService,
         @Optional()
         private readonly guildQueueService?: GuildQueueService,
     ) {}
@@ -134,7 +137,7 @@ export class CollectionsService {
     }
 
     async create(userId: string, createCollectionDto: CreateCollectionDto) {
-        await this.collectionsRepository.manager.transaction(
+        const collection = await this.collectionsRepository.manager.transaction(
             async (manager) => {
                 const userLibrary = await manager
                     .getRepository(Library)
@@ -187,8 +190,13 @@ export class CollectionsService {
                     defaultEntryStatus: createCollectionDto.defaultEntryStatus,
                 });
 
-                await repository.save(collectionEntity);
+                return repository.save(collectionEntity);
             },
+        );
+
+        await this.contentTranslationQueue.enqueue(
+            ContentTranslationSourceType.COLLECTION_DESCRIPTION,
+            collection.id,
         );
 
         if (createCollectionDto.isPublic)
@@ -255,6 +263,10 @@ export class CollectionsService {
                     );
                 return saved;
             },
+        );
+        await this.contentTranslationQueue.enqueue(
+            ContentTranslationSourceType.COLLECTION_DESCRIPTION,
+            saved.id,
         );
         if (saved.isPublic)
             this.guildQueueService?.enqueueEvaluation(userId, "collection");

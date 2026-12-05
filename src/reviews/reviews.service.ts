@@ -22,6 +22,8 @@ import { LevelService } from "../level/level.service";
 import { LevelIncreaseActivities } from "../level/level.constants";
 import { NotificationsLifecycleService } from "../notifications/notifications-lifecycle.service";
 import { GuildQueueService } from "../guild/guild-queue/guild-queue.service";
+import { ContentTranslationQueueService } from "../translation/content-translation-queue.service";
+import { ContentTranslationSourceType } from "../translation/translation.registry";
 
 export class ReviewsService {
     private readonly logger = new Logger(ReviewsService.name);
@@ -37,6 +39,7 @@ export class ReviewsService {
         private readonly collectionsEntriesService: CollectionsEntriesService,
         private readonly achievementsQueueService: AchievementsQueueService,
         private readonly levelService: LevelService,
+        private readonly contentTranslationQueue: ContentTranslationQueueService,
         @Optional()
         private readonly notificationsLifecycleService?: NotificationsLifecycleService,
         @Optional()
@@ -201,6 +204,10 @@ export class ReviewsService {
                 content: createReviewDto.content,
                 rating: createReviewDto.rating,
             });
+            await this.contentTranslationQueue.enqueue(
+                ContentTranslationSourceType.REVIEW,
+                possibleExistingReview.id,
+            );
             // An edit can cross the minimum length a Guild review contract requires.
             this.guildQueueService?.enqueueEvaluation(userId, "review");
             return;
@@ -226,6 +233,11 @@ export class ReviewsService {
                 const review = await manager.getRepository(Review).save(reviewEntity);
                 return review;
             },
+        );
+
+        await this.contentTranslationQueue.enqueue(
+            ContentTranslationSourceType.REVIEW,
+            insertedEntry.id,
         );
 
         this.guildQueueService?.enqueueEvaluation(userId, "review");

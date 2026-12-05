@@ -15,6 +15,8 @@ import {
     deactivateStatisticsContent,
     createStatisticsTarget,
 } from "../statistics/statistics-target.repository";
+import { ContentTranslationQueueService } from "../translation/content-translation-queue.service";
+import { ContentTranslationSourceType } from "../translation/translation.registry";
 
 @Injectable()
 export class PostsService {
@@ -24,6 +26,7 @@ export class PostsService {
         private readonly postRepository: PostsRepository,
         private readonly uploadService: UploadService,
         private readonly activitiesQueueService: ActivitiesQueueService,
+        private readonly contentTranslationQueue: ContentTranslationQueueService,
         @Optional()
         private readonly notificationsLifecycleService?: NotificationsLifecycleService,
         @Optional()
@@ -66,6 +69,11 @@ export class PostsService {
             const created = await manager.getRepository(Post).save(post);
             return created;
         });
+
+        await this.contentTranslationQueue.enqueue(
+            ContentTranslationSourceType.POST,
+            createdPost.id,
+        );
 
         this.activitiesQueueService.register({
             type: ActivityType.POST,

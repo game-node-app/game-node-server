@@ -1,0 +1,74 @@
+import { Injectable } from "@nestjs/common";
+import { DataSource, EntityMetadata } from "typeorm";
+import { CollectionsService } from "../collections/collections.service";
+import {
+    FindTranslationsRequestDto,
+    TranslationResponseDto,
+} from "./dto/find-translations.dto";
+import { ContentTranslation } from "./entity/content-translation.entity";
+import {
+    ContentTranslationSourceType,
+    TRANSLATION_SOURCES,
+} from "./translation.registry";
+
+function columnName(metadata: EntityMetadata, property: string): string {
+    const column = metadata.findColumnWithPropertyName(property);
+    if (!column) {
+        throw new Error(
+            `Missing column ${metadata.tableName}.${property} in the translation registry`,
+        );
+    }
+    return column.databaseName;
+}
+
+@Injectable()
+export class TranslationReadService {
+    constructor(
+        private readonly dataSource: DataSource,
+        private readonly collectionsService: CollectionsService,
+    ) {}
+
+    async findTranslations(
+        viewerId: string | undefined,
+        dto: FindTranslationsRequestDto,
+    ): Promise<TranslationResponseDto[]> {
+        let sourceIds = dto.sourceIds;
+        if (
+            dto.sourceType ===
+            ContentTranslationSourceType.COLLECTION_DESCRIPTION
+        ) {
+            const visible = await Promise.allSettled(
+                sourceIds.map((id) =>
+                    this.collectionsService.findOneByIdWithPermissions(
+                        viewerId,
+                        id,
+                    ),
+                ),
+            );
+            sourceIds = sourceIds.filter(
+                (_, index) => visible[index].status === "fulfilled",
+            );
+            if (!sourceIds.length) return [];
+        }
+
+        const source = TRANSLATION_SOURCES[dto.sourceType];
+        const sourceMetadata = this.dataSource.getMetadata(source.entity);
+        const translationMetadata =
+            this.dataSource.getMetadata(ContentTranslation);
+        // Table and column names come from the registry and entity metadata, never the request.
+        const sourceTable = sourceMetadata.tableName;
+        const sourceId = columnName(sourceMetadata, source.idColumn);
+        const sourceText = columnName(sourceMetadata, source.textColumn);
+        const translationTable = translationMetadata.tableName;
+        const fkColumn = columnName(translationMetadata, source.fkColumn);
+
+        return this.dataSource.query(
+            `SELECT t.\`${fkColumn}\` AS sourceId, t.sourceLanguage, t.targetLocale, t.content
+            FROM \`${translationTable}\` t
+            INNER JOIN \`${sourceTable}\` src ON src.\`${sourceId}\` = t.\`${fkColumn}\`
+            WHERE t.\`${fkColumn}\` IN (?) AND t.targetLocale = ?
+                AND t.sourceChecksum = SHA2(src.\`${sourceText}\`, 256)`,
+            [sourceIds, dto.targetLocale],
+        );
+    }
+}
