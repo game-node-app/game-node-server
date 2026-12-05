@@ -42,6 +42,7 @@ describe("ProfileMetricsService overview access (MySQL)", () => {
             {} as any,
             undefined,
             libraryAccess,
+            { enqueue: jest.fn() } as any,
         );
         const entries = new CollectionsEntriesService(
             source.getRepository(CollectionEntry),
