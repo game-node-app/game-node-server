@@ -61,12 +61,14 @@ describe("Integrated end-to-end acceptance (Section 10)", () => {
             new PostsRepository(dataSource.manager),
             {} as any,
             { register: jest.fn() } as any,
+            { enqueue: jest.fn() } as any,
             lifecycleService,
         );
 
         commentService = new CommentService(
             dataSource,
             createLibraryAccessService(dataSource),
+            { enqueue: jest.fn() } as any,
             lifecycleService,
         );
 
@@ -75,6 +77,7 @@ describe("Integrated end-to-end acceptance (Section 10)", () => {
             { isSupporter: jest.fn() } as any,
             lifecycleService,
             createLibraryAccessService(dataSource),
+            { enqueue: jest.fn() } as any,
         );
     });
 

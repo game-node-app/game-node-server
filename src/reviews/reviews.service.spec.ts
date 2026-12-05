@@ -1,6 +1,7 @@
 import { ValidationPipe } from "@nestjs/common";
 import { ReviewsService } from "./reviews.service";
 import { CreateReviewDto } from "./dto/create-review.dto";
+import { ContentTranslationSourceType } from "../translation/translation.registry";
 
 function fixture(existing: any = null) {
     const events: string[] = [];
@@ -37,6 +38,7 @@ function fixture(existing: any = null) {
             return Promise.resolve();
         }),
     };
+    const contentTranslation = { enqueue: jest.fn(async () => undefined) };
     const service = new ReviewsService(
         repository as any,
         { register: jest.fn() } as any,
@@ -45,21 +47,26 @@ function fixture(existing: any = null) {
         } as any,
         { addTrackingJob: jest.fn() } as any,
         { registerLevelExpIncreaseActivity: jest.fn() } as any,
+        contentTranslation as any,
         undefined,
         guildQueue as any,
     );
-    return { service, repository, guildQueue, events };
+    return { service, repository, guildQueue, contentTranslation, events };
 }
 
 describe("guild contract evaluation hook", () => {
     test("schedules evaluation after the new review is committed", async () => {
-        const { service, guildQueue, events } = fixture();
+        const { service, guildQueue, contentTranslation, events } = fixture();
 
         await service.createOrUpdate("user", { gameId: 1, rating: 5 });
 
         expect(events).toEqual(["inserted", "committed", "enqueued"]);
         expect(guildQueue.enqueueEvaluation).toHaveBeenCalledWith(
             "user",
+            "review",
+        );
+        expect(contentTranslation.enqueue).toHaveBeenCalledWith(
+            ContentTranslationSourceType.REVIEW,
             "review",
         );
     });
@@ -76,12 +83,13 @@ describe("guild contract evaluation hook", () => {
     });
 
     test("schedules evaluation after an existing review is edited", async () => {
-        const { service, repository, guildQueue, events } = fixture({
-            id: "review",
-            rating: 3,
-            content: "<p>old</p>",
-            profile: { userId: "user", avatar: null },
-        });
+        const { service, repository, guildQueue, contentTranslation, events } =
+            fixture({
+                id: "review",
+                rating: 3,
+                content: "<p>old</p>",
+                profile: { userId: "user", avatar: null },
+            });
 
         await service.createOrUpdate("user", {
             gameId: 1,
@@ -96,6 +104,10 @@ describe("guild contract evaluation hook", () => {
         });
         expect(guildQueue.enqueueEvaluation).toHaveBeenCalledWith(
             "user",
+            "review",
+        );
+        expect(contentTranslation.enqueue).toHaveBeenCalledWith(
+            ContentTranslationSourceType.REVIEW,
             "review",
         );
     });
@@ -114,6 +126,7 @@ describe("review read relations", () => {
             {} as any,
             {} as any,
             {} as any,
+            { enqueue: jest.fn() } as any,
         );
         return { service, repository };
     }

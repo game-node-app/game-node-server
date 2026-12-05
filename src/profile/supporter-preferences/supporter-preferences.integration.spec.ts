@@ -26,6 +26,7 @@ describe("Supporter preferences persistence (MySQL)", () => {
             dataSource.getRepository(ProfileVideo),
             {} as any,
             { delete: jest.fn() } as any,
+            { enqueue: jest.fn() } as any,
         );
     });
 

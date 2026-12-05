@@ -579,6 +579,7 @@ describe("game cover options and choices on MySQL", () => {
                 source.getRepository(ProfileVideo),
                 {} as never,
                 { delete: jest.fn() } as never,
+                { enqueue: jest.fn() } as never,
             );
 
             await profileService.deleteByUserId(user);

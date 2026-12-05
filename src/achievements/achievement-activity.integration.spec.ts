@@ -74,6 +74,7 @@ describe("ACHIEVEMENT_UNLOCKED activities (integration)", () => {
         await new CommentService(
             ds,
             createLibraryAccessService(ds),
+            { enqueue: jest.fn() } as any,
         ).create(commenter, {
             sourceType: CommentSourceType.ACTIVITY,
             sourceId: activity.id,

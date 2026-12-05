@@ -14,6 +14,7 @@ import { UpdateProfileDto } from "./dto/update-profile.dto";
 import { CustomCoverMode } from "../game/game-cover/game-cover.constants";
 import { LibraryVisibility } from "../libraries/library-visibility.constants";
 import { lockoutAuthService } from "../../test/mocks/lockout-auth-service.mock";
+import { ContentTranslationSourceType } from "../translation/translation.registry";
 
 function imageFile(): Express.Multer.File {
     return {
@@ -105,6 +106,7 @@ function updateFixture() {
         {} as never,
         {} as never,
         upload as never,
+        { enqueue: jest.fn() } as never,
     );
 
     return {
@@ -173,6 +175,7 @@ function deletionFixture() {
         profileVideoRepository as never,
         {} as never,
         upload as never,
+        { enqueue: jest.fn() } as never,
         notifications as never,
     );
 
@@ -201,6 +204,7 @@ describe("ProfileService", () => {
                 { id: "banned", banned: true, banExpires: null },
             ]),
             {} as any,
+            { enqueue: jest.fn() } as any,
         );
 
         const result = await service.findAll();
@@ -380,9 +384,9 @@ describe("ProfileService", () => {
             };
             fixture.profileRepository.findOne.mockResolvedValue(profile);
 
-            await expect(
-                fixture.service.findOneById("user-1"),
-            ).resolves.toBe(profile);
+            await expect(fixture.service.findOneById("user-1")).resolves.toBe(
+                profile,
+            );
             expect(fixture.profileRepository.findOne).toHaveBeenCalledWith({
                 where: { userId: "user-1" },
                 relations: { avatar: true, banner: true },
@@ -399,6 +403,7 @@ describe("ProfileService", () => {
                 {} as never,
                 {} as never,
                 {} as never,
+                { enqueue: jest.fn() } as never,
             );
 
             await expect(
@@ -417,6 +422,7 @@ describe("ProfileService", () => {
                 {} as never,
                 {} as never,
                 {} as never,
+                { enqueue: jest.fn() } as never,
             );
 
             await expect(service.findManyByIds([])).resolves.toEqual([]);
@@ -481,6 +487,7 @@ describe("ProfileService", () => {
                 {} as never,
                 {} as never,
                 {} as never,
+                { enqueue: jest.fn() } as never,
             );
 
             await service.update("user-1", {
@@ -514,6 +521,37 @@ describe("ProfileService", () => {
         });
     });
 
+    describe("bio translation", () => {
+        it("enqueues the bio after saving it", async () => {
+            const profile = {
+                userId: "user-1",
+                username: "me",
+                bio: "old bio",
+            };
+            const profileRepository = {
+                findOne: jest.fn(async () => ({ ...profile })),
+                save: jest.fn(async (value) => value),
+            };
+            const contentTranslation = {
+                enqueue: jest.fn(async () => undefined),
+            };
+            const service = new ProfileService(
+                profileRepository as never,
+                {} as never,
+                {} as never,
+                {} as never,
+                contentTranslation as never,
+            );
+
+            await service.update("user-1", { bio: "new bio" });
+
+            expect(contentTranslation.enqueue).toHaveBeenCalledWith(
+                ContentTranslationSourceType.PROFILE_BIO,
+                "user-1",
+            );
+        });
+    });
+
     describe("libraryVisibility", () => {
         function fixtureFor(profile: Record<string, unknown>) {
             const profileRepository = {
@@ -528,6 +566,7 @@ describe("ProfileService", () => {
                 {} as never,
                 {} as never,
                 {} as never,
+                { enqueue: jest.fn() } as never,
                 notifications as never,
             );
 
