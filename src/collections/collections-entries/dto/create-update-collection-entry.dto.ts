@@ -31,6 +31,8 @@ export class CreateUpdateCollectionEntryDto {
     platformIds: number[];
     @IsOptional()
     finishedAt?: Date | null;
+    @IsOptional()
+    startedAt?: Date | null;
     @IsNotEmpty()
     @IsString()
     status: CollectionEntryStatus;

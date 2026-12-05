@@ -32,6 +32,7 @@ import { LibraryVisibility } from "../../../libraries/library-visibility.constan
     "visibility",
 ])
 @Index("IDX_collection_entry_library_game", ["libraryUserId", "gameId"])
+@Index("IDX_collection_entry_library_created", ["libraryUserId", "createdAt"])
 export class CollectionEntry {
     @PrimaryGeneratedColumn("uuid")
     id: string;

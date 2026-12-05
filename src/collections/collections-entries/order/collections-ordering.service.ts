@@ -3,10 +3,14 @@ import { InjectRepository } from "@nestjs/typeorm";
 import { CollectionEntryToCollection } from "../entities/collection-entry-to-collection.entity";
 import { In, Repository } from "typeorm";
 import { CollectionEntryUpdateOrderingDto } from "../dto/collection-entry-update-ordering.dto";
+import { CollectionEntryFullOrderingDto } from "../dto/collection-entry-full-ordering.dto";
+import { Collection } from "../../entities/collection.entity";
 import {
     DEFAULT_ORDERING_GAP,
     DEFAULT_ORDERING_NORMALIZATION_THRESHOLD,
 } from "../../../utils/ordering";
+
+const ORDERING_UPDATE_CHUNK_SIZE = 500;
 
 /**
  * Service responsible for handling collection to collection entry ordering.
@@ -86,6 +90,87 @@ export class CollectionsOrderingService {
         ) {
             await this.normalizeCollectionOrdering(collectionId);
         }
+    }
+
+    /**
+     * Saves a collection's complete custom order.
+     * The list must contain every current entry exactly once; otherwise nothing changes.
+     */
+    public async saveCollectionOrder(
+        userId: string,
+        collectionId: string,
+        dto: CollectionEntryFullOrderingDto,
+    ) {
+        const { entryIds } = dto;
+
+        await this.collectionEntryToCollectionRepository.manager.transaction(
+            async (manager) => {
+                const collection = await manager
+                    .getRepository(Collection)
+                    .findOne({
+                        where: { id: collectionId },
+                        lock: { mode: "pessimistic_write" },
+                    });
+                if (!collection) {
+                    throw new HttpException(
+                        "Collection not found.",
+                        HttpStatus.NOT_FOUND,
+                    );
+                }
+                if (collection.libraryUserId !== userId) {
+                    throw new HttpException(
+                        "User is not the owner of the library.",
+                        HttpStatus.FORBIDDEN,
+                    );
+                }
+
+                const mapRepository = manager.getRepository(
+                    CollectionEntryToCollection,
+                );
+                const currentEntries = await mapRepository.find({
+                    where: { collectionId },
+                    lock: { mode: "pessimistic_write" },
+                });
+                const currentEntryIds = new Set(
+                    currentEntries.map((entry) => entry.collectionEntryId),
+                );
+                const isSameEntrySet =
+                    new Set(entryIds).size === entryIds.length &&
+                    currentEntryIds.size === entryIds.length &&
+                    entryIds.every((entryId) => currentEntryIds.has(entryId));
+                if (!isSameEntrySet) {
+                    throw new HttpException(
+                        "The order must contain every entry of the collection exactly once.",
+                        HttpStatus.CONFLICT,
+                    );
+                }
+
+                for (
+                    let offset = 0;
+                    offset < entryIds.length;
+                    offset += ORDERING_UPDATE_CHUNK_SIZE
+                ) {
+                    const chunk = entryIds.slice(
+                        offset,
+                        offset + ORDERING_UPDATE_CHUNK_SIZE,
+                    );
+                    const orderCases = chunk
+                        .map(() => "WHEN ? THEN ?")
+                        .join(" ");
+                    await manager.query(
+                        `UPDATE \`collection_entry_collections_collection\` SET \`order\` = CASE \`collectionEntryId\` ${orderCases} END WHERE \`collectionId\` = ? AND \`collectionEntryId\` IN (${chunk.map(() => "?").join(", ")})`,
+                        [
+                            ...chunk.flatMap((entryId, index) => [
+                                entryId,
+                                (offset + index + 1) * DEFAULT_ORDERING_GAP,
+                            ]),
+                            collectionId,
+                            ...chunk,
+                        ],
+                    );
+                }
+            },
+        );
     }
 
     /**
