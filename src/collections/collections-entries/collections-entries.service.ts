@@ -68,7 +68,6 @@ const LISTING_SELECT: FindOptionsSelect<CollectionEntry> = {
     id: true,
     gameId: true,
     isFavorite: true,
-    isJournalPrivate: true,
     status: true,
     visibility: true,
     libraryUserId: true,
@@ -708,7 +707,6 @@ export class CollectionsEntriesService {
             status,
             relatedGameIds,
             visibility,
-            isJournalPrivate,
         } = createEntryDto;
 
         const uniqueCollectionIds = Array.from(new Set(collectionIds));
@@ -780,7 +778,6 @@ export class CollectionsEntriesService {
                 LibraryVisibility.Public,
             ...inferredStatusAndDates,
             ...storedStatusDates,
-            ...(isJournalPrivate !== undefined ? { isJournalPrivate } : {}),
             // A sent start date wins over the inferred one on a status change (spec: Start date editing).
             ...(startedAt !== undefined ? { startedAt } : {}),
         };
@@ -1260,26 +1257,6 @@ export class CollectionsEntriesService {
             await this.notificationsLifecycleService?.invalidateLibraryContent(
                 userId,
                 entity.id,
-            );
-        }
-    }
-
-    /**
-     * Changes whether one entry's journal is hidden from visitors. Touches no notifications.
-     */
-    async changeJournalVisibility(
-        userId: string,
-        gameId: number,
-        isJournalPrivate: boolean,
-    ) {
-        const result = await this.collectionEntriesRepository.update(
-            { libraryUserId: userId, gameId },
-            { isJournalPrivate },
-        );
-        if (!result.affected) {
-            throw new HttpException(
-                "Collection entry not found.",
-                HttpStatus.NOT_FOUND,
             );
         }
     }

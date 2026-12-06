@@ -896,30 +896,6 @@ describe("entry visibility writes", () => {
             looser.notifications.invalidateLibraryContent,
         ).not.toHaveBeenCalled();
     });
-
-    test("changing journal privacy updates only the column", async () => {
-        const { service, repository } = fixture();
-        repository.update.mockResolvedValue({ affected: 1 });
-
-        await service.changeJournalVisibility("owner", 7, true);
-
-        expect(repository.update).toHaveBeenCalledWith(
-            { libraryUserId: "owner", gameId: 7 },
-            { isJournalPrivate: true },
-        );
-        expect(repository.findOne).not.toHaveBeenCalled();
-    });
-
-    test("changing journal privacy of a game outside the library returns 404", async () => {
-        const { service, repository } = fixture();
-        repository.update.mockResolvedValue({ affected: 0 });
-
-        const error = await service
-            .changeJournalVisibility("owner", 7, true)
-            .catch((thrown) => thrown);
-
-        expect(error.getStatus()).toBe(404);
-    });
 });
 
 describe("library entries by game ids", () => {
@@ -928,11 +904,10 @@ describe("library entries by game ids", () => {
         item.id = `entry-${gameId}`;
         item.gameId = gameId;
         item.visibility = visibility;
-        item.isJournalPrivate = true;
         return item;
     }
 
-    test("returns visible entries with playtime and journal privacy from one grouped read", async () => {
+    test("returns visible entries with playtime from one grouped read", async () => {
         const { service, repository, manager } = fixture();
         repository.find.mockResolvedValue([
             entryFor(7, LibraryVisibility.Private),
@@ -949,7 +924,6 @@ describe("library entries by game ids", () => {
             expect.objectContaining({
                 id: "entry-7",
                 gameId: 7,
-                isJournalPrivate: true,
                 playtimeSeconds: 3600,
             }),
         ]);

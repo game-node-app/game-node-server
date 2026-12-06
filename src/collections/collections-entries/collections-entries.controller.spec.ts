@@ -13,7 +13,6 @@ describe("CollectionsEntriesController", () => {
     let app: INestApplication;
     let service: {
         changeVisibility: jest.Mock;
-        changeJournalVisibility: jest.Mock;
         findOwnByGameIds: jest.Mock;
         findByUserIdAndGameIdsForViewer: jest.Mock;
         findOneByIdForViewer: jest.Mock;
@@ -26,7 +25,6 @@ describe("CollectionsEntriesController", () => {
     beforeEach(async () => {
         service = {
             changeVisibility: jest.fn(),
-            changeJournalVisibility: jest.fn(),
             findOwnByGameIds: jest.fn().mockResolvedValue([]),
             findByUserIdAndGameIdsForViewer: jest.fn().mockResolvedValue([]),
             findOneByIdForViewer: jest.fn().mockResolvedValue({ id: "entry" }),
@@ -116,41 +114,6 @@ describe("CollectionsEntriesController", () => {
             .send({ visibility: "private" });
 
         expect(response.status).toBe(404);
-    });
-
-    describe("POST /collections-entries/game/:id/journal-visibility", () => {
-        it("changes the game's journal privacy for the session user with 204", async () => {
-            const response = await request(app.getHttpServer())
-                .post("/collections-entries/game/7/journal-visibility")
-                .send({ isJournalPrivate: true });
-
-            expect(response.status).toBe(204);
-            expect(service.changeJournalVisibility).toHaveBeenCalledWith(
-                "user",
-                7,
-                true,
-            );
-        });
-
-        it("rejects a missing value with 400 without writing", async () => {
-            const response = await request(app.getHttpServer())
-                .post("/collections-entries/game/7/journal-visibility")
-                .send({});
-
-            expect(response.status).toBe(400);
-            expect(service.changeJournalVisibility).not.toHaveBeenCalled();
-        });
-
-        it("rejects a signed-out change with 401", async () => {
-            getSession.mockResolvedValue(null);
-
-            const response = await request(app.getHttpServer())
-                .post("/collections-entries/game/7/journal-visibility")
-                .send({ isJournalPrivate: true });
-
-            expect(response.status).toBe(401);
-            expect(service.changeJournalVisibility).not.toHaveBeenCalled();
-        });
     });
 
     describe("POST /collections-entries/library/:userId/games", () => {

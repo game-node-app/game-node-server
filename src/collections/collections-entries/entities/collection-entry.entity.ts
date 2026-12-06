@@ -72,10 +72,6 @@ export class CollectionEntry {
     })
     isFavorite: boolean;
     @Column({
-        default: false,
-    })
-    isJournalPrivate: boolean;
-    @Column({
         nullable: false,
         default: CollectionEntryStatus.PLANNED,
         type: "varchar",

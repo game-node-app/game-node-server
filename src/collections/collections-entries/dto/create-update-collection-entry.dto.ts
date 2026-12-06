@@ -1,7 +1,6 @@
 import { Type } from "class-transformer";
 import {
     IsArray,
-    IsBoolean,
     IsDate,
     IsEnum,
     IsNotEmpty,
@@ -44,7 +43,4 @@ export class CreateUpdateCollectionEntryDto {
     @IsOptional()
     @IsEnum(LibraryVisibility)
     visibility?: LibraryVisibility;
-    @IsOptional()
-    @IsBoolean()
-    isJournalPrivate?: boolean;
 }
