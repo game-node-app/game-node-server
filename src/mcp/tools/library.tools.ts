@@ -423,7 +423,9 @@ export class LibraryTools {
             const dto = {
                 offset: input.offset,
                 limit: input.limit,
-                ...(input.status !== undefined && { status: input.status }),
+                ...(input.status !== undefined && {
+                    status: [input.status],
+                }),
                 // Same defaults the website's query DTO applies.
                 gameFilters: {
                     category: [

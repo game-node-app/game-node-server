@@ -17,6 +17,10 @@ import { NotificationsModule } from "../../notifications/notifications.module";
 import { UserGameCover } from "../../game/game-cover/entities/user-game-cover.entity";
 import { LibrariesModule } from "../../libraries/libraries.module";
 import { GuildQueueModule } from "../../guild/guild-queue/guild-queue.module";
+import { LibrarySummaryController } from "./summary/library-summary.controller";
+import { LibrarySummaryService } from "./summary/library-summary.service";
+import { CollectionsEntriesBulkController } from "./bulk/collections-entries-bulk.controller";
+import { CollectionsEntriesBulkService } from "./bulk/collections-entries-bulk.service";
 
 @Module({
     imports: [
@@ -36,8 +40,18 @@ import { GuildQueueModule } from "../../guild/guild-queue/guild-queue.module";
         LibrariesModule,
         GuildQueueModule,
     ],
-    controllers: [CollectionsEntriesController, CollectionsOrderingController],
-    providers: [CollectionsEntriesService, CollectionsOrderingService],
+    controllers: [
+        CollectionsEntriesController,
+        CollectionsOrderingController,
+        LibrarySummaryController,
+        CollectionsEntriesBulkController,
+    ],
+    providers: [
+        CollectionsEntriesService,
+        CollectionsOrderingService,
+        LibrarySummaryService,
+        CollectionsEntriesBulkService,
+    ],
     exports: [CollectionsEntriesService, CollectionsOrderingService],
 })
 export class CollectionsEntriesModule {}

@@ -286,10 +286,11 @@ describe("AchievementsAdminService (integration)", () => {
     it("simulates a draft without changing any user state", async () => {
         const user = await f.user();
         const game = await f.game([19]);
+        const secondGame = await f.game();
         await f.review(user, game);
-        await f.review(user, game);
+        await f.review(user, secondGame);
         const { id } = await service.createDefinition(
-            draft({ criteria: { gameIds: [game] } }),
+            draft({ criteria: { gameIds: [game, secondGame] } }),
         );
         const snapshot = () =>
             Promise.all([
