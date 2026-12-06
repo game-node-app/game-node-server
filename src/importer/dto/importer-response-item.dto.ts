@@ -1,5 +1,5 @@
 import { GameExternalGame } from "../../game/external-game/entity/game-external-game.entity";
-import { ApiProperty } from "@nestjs/swagger";
+import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 
 export class ImporterResponseItemDto extends GameExternalGame {
     /**
@@ -10,4 +10,10 @@ export class ImporterResponseItemDto extends GameExternalGame {
 
     @ApiProperty({ type: Boolean, required: true })
     isInLibrary?: boolean;
+
+    @ApiPropertyOptional({ type: Number, nullable: true })
+    playtimeMinutes?: number | null;
+
+    @ApiPropertyOptional({ type: String, format: "date-time", nullable: true })
+    lastPlayedAt?: string | null;
 }

@@ -2,13 +2,11 @@ import {
     Body,
     Controller,
     Get,
-    NotFoundException,
     Param,
     ParseEnumPipe,
     Post,
     Query,
     UseGuards,
-    UseInterceptors,
 } from "@nestjs/common";
 import {
     ApiCreatedResponse,
@@ -22,7 +20,6 @@ import { ImporterStatusUpdateRequestDto } from "./dto/importer-status-update-req
 import { Session, SessionContainer } from "../auth/session.decorator";
 import { EImporterSource } from "./importer.constants";
 import { ImporterUnprocessedRequestDto } from "./dto/importer-unprocessed-request.dto";
-import { PaginationInterceptor } from "../interceptor/pagination.interceptor";
 import { ImporterPaginatedResponseDto } from "./dto/importer-paginated-response.dto";
 import { CacheInterceptor, CacheTTL } from "@nestjs/cache-manager";
 import { minutes } from "@nestjs/throttler";
@@ -41,7 +38,6 @@ export class ImporterController {
     ) {}
 
     @Get(":source")
-    @UseInterceptors(PaginationInterceptor)
     @ApiOkResponse({
         type: ImporterPaginatedResponseDto,
     })
@@ -50,30 +46,11 @@ export class ImporterController {
         @Param("source") source: EImporterSource,
         @Query() dto: ImporterUnprocessedRequestDto,
     ) {
-        const userId = session.getUserId();
-        const result = await this.importerService.findUnprocessedEntries(
-            userId,
+        return this.importerService.findEntriesWithSummary(
+            session.getUserId(),
             source,
             dto,
         );
-        if (result[1] === 0) {
-            const total = dto.search
-                ? (
-                      await this.importerService.findUnprocessedEntries(
-                          userId,
-                          source,
-                          {
-                              offset: 0,
-                              limit: 1,
-                              excludeInLibrary: dto.excludeInLibrary,
-                          },
-                      )
-                  )[1]
-                : 0;
-            if (total === 0)
-                throw new NotFoundException("No unprocessed entries found");
-        }
-        return result as unknown as ImporterPaginatedResponseDto;
     }
 
     @Post("status")
