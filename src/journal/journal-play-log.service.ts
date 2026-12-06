@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { ForbiddenException, Injectable } from "@nestjs/common";
 import { CollectionsEntriesService } from "../collections/collections-entries/collections-entries.service";
 import { GameAchievementService } from "../game/game-achievement/game-achievement.service";
 import { PlaytimeHistoryService } from "../playtime/playtime-history.service";
@@ -38,6 +38,10 @@ export class JournalPlayLogService {
                       userId,
                       gameId,
                   );
+
+        if (viewerUserId !== userId && collectionEntry.isJournalPrivate) {
+            throw new ForbiddenException("Journal for this game is private.");
+        }
 
         const associatedDates = getAssociatedStatusDates(collectionEntry);
         const statusRelatedEntries = associatedDates.map(

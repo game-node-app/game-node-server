@@ -27,7 +27,9 @@ import { CollectionEntriesPaginatedResponseDto } from "./dto/collection-entries-
 import { Public } from "../../auth/public.decorator";
 import { FindCollectionEntriesForCollectionIdDto } from "./dto/find-collection-entries-for-collection-id.dto";
 import { CollectionEntryVisibilityDto } from "./dto/collection-entry-visibility.dto";
+import { CollectionEntryJournalVisibilityDto } from "./dto/collection-entry-journal-visibility.dto";
 import { FindOwnCollectionEntriesByGameIdsDto } from "./dto/find-own-collection-entries-by-game-ids.dto";
+import { CollectionEntryListItemDto } from "./dto/collection-entry-list-item.dto";
 
 @Controller("collections-entries")
 @ApiTags("collections-entries")
@@ -174,6 +176,36 @@ export class CollectionsEntriesController {
             session.getUserId(),
             gameId,
             dto.visibility,
+        );
+    }
+
+    @Post("/game/:id/journal-visibility")
+    @HttpCode(HttpStatus.NO_CONTENT)
+    async changeJournalVisibility(
+        @Session() session: SessionContainer,
+        @Param("id") gameId: number,
+        @Body() dto: CollectionEntryJournalVisibilityDto,
+    ) {
+        return await this.collectionsEntriesService.changeJournalVisibility(
+            session.getUserId(),
+            gameId,
+            dto.isJournalPrivate,
+        );
+    }
+
+    @Post("/library/:userId/games")
+    @HttpCode(HttpStatus.OK)
+    @ApiOkResponse({ type: [CollectionEntryListItemDto] })
+    @Public()
+    async findLibraryEntriesByGameIds(
+        @Session() session: SessionContainer | undefined,
+        @Param("userId") userId: string,
+        @Body() dto: FindOwnCollectionEntriesByGameIdsDto,
+    ): Promise<CollectionEntryListItemDto[]> {
+        return await this.collectionsEntriesService.findByUserIdAndGameIdsForViewer(
+            session?.getUserId(),
+            userId,
+            dto.gameIds,
         );
     }
 

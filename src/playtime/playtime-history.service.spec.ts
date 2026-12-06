@@ -35,6 +35,24 @@ test("stores the attempt observation time in the existing history timestamp", as
     });
 });
 
+test("counts sessions from the first positive observation and later increases", async () => {
+    const query = jest.fn().mockResolvedValue([{ total: "3" }]);
+    const service = new PlaytimeHistoryService({ query } as any, {} as any);
+
+    await expect(service.countSessionsForUserAndGame("user", 7)).resolves.toBe(
+        3,
+    );
+
+    const [sql, params] = query.mock.calls[0];
+    expect(sql).toContain("LAG(totalPlaytimeSeconds) OVER");
+    expect(sql).toContain(
+        "PARTITION BY source, platformId ORDER BY createdAt, id",
+    );
+    expect(sql).toContain("previous IS NULL AND totalPlaytimeSeconds > 0");
+    expect(sql).toContain("totalPlaytimeSeconds > previous");
+    expect(params).toEqual(["user", 7]);
+});
+
 test("period filtering uses observation time instead of provider played dates", async () => {
     const queryBuilder: any = {};
     const chain = jest.fn(() => queryBuilder);
