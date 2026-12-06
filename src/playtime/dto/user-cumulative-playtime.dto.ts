@@ -1,4 +1,4 @@
-import { PickType } from "@nestjs/swagger";
+import { ApiProperty, PickType } from "@nestjs/swagger";
 import { UserPlaytime } from "../entity/user-playtime.entity";
 
 /**
@@ -12,4 +12,7 @@ export class UserCumulativePlaytimeDto extends PickType(UserPlaytime, [
     "firstPlayedDate",
     "gameId",
     "profileUserId",
-]) {}
+]) {
+    @ApiProperty({ type: Number })
+    sessionCount: number;
+}

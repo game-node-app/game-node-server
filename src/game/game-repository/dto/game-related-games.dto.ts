@@ -1,6 +1,15 @@
 import { ApiProperty } from "@nestjs/swagger";
 import { Game } from "../entities/game.entity";
 
+export class GameRelatedFranchiseDto {
+    @ApiProperty({ type: Number })
+    id: number;
+    @ApiProperty({ type: String })
+    name: string;
+    @ApiProperty({ type: String })
+    slug: string;
+}
+
 export class GameRelatedGamesResponseDto {
     @ApiProperty({ type: () => Game, isArray: true })
     similarGames: Game[];
@@ -24,4 +33,12 @@ export class GameRelatedGamesResponseDto {
     remasters: Game[];
     @ApiProperty({ type: () => Game, isArray: true })
     remasterOf: Game[];
+    @ApiProperty({
+        type: () => GameRelatedFranchiseDto,
+        nullable: true,
+        required: false,
+    })
+    franchise?: GameRelatedFranchiseDto | null;
+    @ApiProperty({ type: () => Game, isArray: true, required: false })
+    franchiseGames?: Game[];
 }

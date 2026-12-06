@@ -47,6 +47,7 @@ export const toCumulativePlaytime = (
         recentPlaytimeSeconds: 0,
         totalPlayCount: 0,
         totalPlaytimeSeconds: 0,
+        sessionCount: 0,
         lastPlayedDate: undefined,
         firstPlayedDate: undefined,
     };

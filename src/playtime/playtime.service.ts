@@ -167,8 +167,18 @@ export class PlaytimeService {
             gameId,
             access,
         );
-
-        return toCumulativePlaytime(userId, gameId, playtimes);
+        const cumulative = toCumulativePlaytime(userId, gameId, playtimes);
+        if (playtimes.length > 0) {
+            // Providers' play counts are often absent; history deltas recover the real count.
+            cumulative.sessionCount = Math.max(
+                cumulative.totalPlayCount,
+                await this.playtimeHistoryService.countSessionsForUserAndGame(
+                    userId,
+                    gameId,
+                ),
+            );
+        }
+        return cumulative;
     }
 
     public async findAllByUserId(
@@ -280,10 +290,14 @@ export class PlaytimeService {
                 userId,
                 gameId,
             );
-            playtimeMap.set(
+            const cumulative = toCumulativePlaytime(
+                userId,
                 gameId,
-                toCumulativePlaytime(userId, gameId, entriesInGameId),
+                entriesInGameId,
             );
+            // Batch callers skip the history query: the stored count is the cheap answer.
+            cumulative.sessionCount = cumulative.totalPlayCount;
+            playtimeMap.set(gameId, cumulative);
         }
 
         return playtimeMap;
