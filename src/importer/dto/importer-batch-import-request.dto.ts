@@ -25,7 +25,8 @@ class ImportSelection implements ValidatorConstraintInterface {
         return dto.importAll === true
             ? dto.externalGameIds === undefined
             : Array.isArray(dto.externalGameIds) &&
-                  dto.externalGameIds.length > 0;
+                  dto.externalGameIds.length > 0 &&
+                  dto.excludeExternalGameIds === undefined;
     }
     defaultMessage() {
         return "Provide externalGameIds or importAll=true, but not both";
@@ -46,6 +47,15 @@ export class ImporterBatchImportRequestDto {
     @Max(Number.MAX_SAFE_INTEGER, { each: true })
     @MaxListSize()
     externalGameIds?: number[];
+
+    @ApiPropertyOptional({ type: [Number] })
+    @IsOptional()
+    @IsArray()
+    @IsInt({ each: true })
+    @Min(1, { each: true })
+    @Max(Number.MAX_SAFE_INTEGER, { each: true })
+    @MaxListSize()
+    excludeExternalGameIds?: number[];
 
     @ApiPropertyOptional({ type: Boolean, default: false })
     @IsOptional()

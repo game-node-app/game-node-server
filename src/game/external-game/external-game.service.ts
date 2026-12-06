@@ -100,18 +100,28 @@ export class ExternalGameService {
                 sourceIds.filter((id) => typeof id === "string" && id.trim()),
             ),
         ];
-        const externalGames: GameExternalGame[] = [];
+        if (!ids.length) return [];
+        // Only PSN rows can have extra mappings; skipping the LEFT JOIN avoids unnecessary work on other stores.
+        const relations =
+            category === EGameExternalGameCategory.PlaystationStoreUs
+                ? this.relations
+                : undefined;
+        const chunks: string[][] = [];
         for (let offset = 0; offset < ids.length; offset += 500) {
-            externalGames.push(
-                ...(await this.gameExternalGameRepository.find({
+            chunks.push(ids.slice(offset, offset + 500));
+        }
+        const pages = await Promise.all(
+            chunks.map((chunk) =>
+                this.gameExternalGameRepository.find({
                     where: {
-                        uid: In(ids.slice(offset, offset + 500)),
+                        uid: In(chunk),
                         category,
                     },
-                    relations: this.relations,
-                })),
-            );
-        }
+                    ...(relations ? { relations } : {}),
+                }),
+            ),
+        );
+        const externalGames = pages.flat();
         if (includeAllMappings) {
             const byUid = Map.groupBy(externalGames, (game) => game.uid);
             return ids.flatMap((id) => byUid.get(id) ?? []);
