@@ -378,6 +378,28 @@ describe("stored achievement catalog", () => {
         // A failed store isn't kept, so the next read tries it again.
         expect(catalogs.rows.has(500)).toBe(false);
     });
+
+    it("chunks stored catalog reads to avoid oversized IN queries", async () => {
+        const catalogs = catalogRepository();
+        const ids = Array.from({ length: 125 }, (_, i) => i + 1);
+        for (const id of ids) {
+            catalogs.rows.set(id, {
+                externalGameId: id,
+                achievements: [{ externalId: `a${id}` }],
+                fetchedAt: new Date(),
+            });
+        }
+        const { service } = build(catalogs);
+        const result = await service.findAllByExternalGameIds(ids);
+        expect(result.size).toBe(125);
+        expect(catalogs.findBy).toHaveBeenCalledTimes(3);
+        expect(
+            catalogs.findBy.mock.calls.map(
+                ([where]: [{ externalGameId: { value: number[] } }]) =>
+                    where.externalGameId.value.length,
+            ),
+        ).toEqual([50, 50, 25]);
+    });
 });
 
 describe("warming catalogs from sync", () => {
