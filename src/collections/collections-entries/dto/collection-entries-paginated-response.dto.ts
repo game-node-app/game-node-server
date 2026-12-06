@@ -1,7 +1,7 @@
 import { PaginationInfo } from "../../../utils/pagination/pagination-response.dto";
-import { CollectionEntry } from "../entities/collection-entry.entity";
+import { CollectionEntryListItemDto } from "./collection-entry-list-item.dto";
 
 export class CollectionEntriesPaginatedResponseDto {
-    data: CollectionEntry[];
+    data: CollectionEntryListItemDto[];
     pagination: PaginationInfo;
 }

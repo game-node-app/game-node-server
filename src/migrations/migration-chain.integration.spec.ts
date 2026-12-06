@@ -143,10 +143,10 @@ describe("migration chain on an empty database", () => {
             userId,
         ]);
         await source.query(
-            "INSERT INTO `game` (`id`, `name`, `slug`) VALUES (990001, 'History Game', 'history-game')",
+            "INSERT INTO `game` (`id`, `name`, `slug`) VALUES (990001, 'History Game', 'history-game'), (990002, 'History Game 2', 'history-game-2')",
         );
         await source.query(
-            "INSERT INTO `collection_entry` (`id`, `gameId`, `libraryUserId`, `status`, `finishedAt`, `createdAt`, `updatedAt`) VALUES ('history-with-date', 990001, ?, 'finished', '2020-02-03 04:05:06', '2019-01-01 00:00:00.000000', '2021-01-01 00:00:00.000000'), ('history-without-date', 990001, ?, 'finished', NULL, '2019-01-01 00:00:00.000000', '2022-02-03 04:05:06.000000')",
+            "INSERT INTO `collection_entry` (`id`, `gameId`, `libraryUserId`, `status`, `finishedAt`, `createdAt`, `updatedAt`) VALUES ('history-with-date', 990001, ?, 'finished', '2020-02-03 04:05:06', '2019-01-01 00:00:00.000000', '2021-01-01 00:00:00.000000'), ('history-without-date', 990002, ?, 'finished', NULL, '2019-01-01 00:00:00.000000', '2022-02-03 04:05:06.000000')",
             [userId, userId],
         );
 
@@ -180,5 +180,30 @@ describe("migration chain on an empty database", () => {
         } finally {
             await runner.release();
         }
+    });
+
+    it("rejects a second entry for the same game in a library", async () => {
+        const userId = "migration-unique-user";
+        await source.query(
+            "INSERT INTO `profile` (`userId`, `username`) VALUES (?, ?)",
+            [userId, "migration-unique"],
+        );
+        await source.query("INSERT INTO `library` (`userId`) VALUES (?)", [
+            userId,
+        ]);
+        await source.query(
+            "INSERT INTO `game` (`id`, `name`, `slug`) VALUES (990003, 'Unique Game', 'unique-game')",
+        );
+        await source.query(
+            "INSERT INTO `collection_entry` (`id`, `gameId`, `libraryUserId`) VALUES ('unique-first', 990003, ?)",
+            [userId],
+        );
+
+        await expect(
+            source.query(
+                "INSERT INTO `collection_entry` (`id`, `gameId`, `libraryUserId`) VALUES ('unique-second', 990003, ?)",
+                [userId],
+            ),
+        ).rejects.toMatchObject({ code: "ER_DUP_ENTRY" });
     });
 });

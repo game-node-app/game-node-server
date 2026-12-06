@@ -103,9 +103,10 @@ describe("AchievementsProgressService (integration)", () => {
     it("grants every reached tier at once with summed exp, one notification and one activity", async () => {
         const user = await f.user();
         const game = await f.game();
+        const secondGame = await f.game();
         const definition = await f.definition(
             "reviews_written",
-            { gameIds: [game] },
+            { gameIds: [game, secondGame] },
             [
                 [1, 50],
                 [2, 150],
@@ -113,7 +114,7 @@ describe("AchievementsProgressService (integration)", () => {
             ],
         );
         await f.review(user, game);
-        await f.review(user, game);
+        await f.review(user, secondGame);
         const increaseExp = jest.spyOn(levelService, "increaseExp");
 
         await service.evaluate(user, "reviews_written");
@@ -278,9 +279,10 @@ describe("AchievementsProgressService (integration)", () => {
     it("ignores drafts, archived definitions and definitions of unpublished events, and counts only facts in the event window", async () => {
         const user = await f.user();
         const game = await f.game();
-        const criteria = { gameIds: [game] };
+        const secondGame = await f.game();
+        const criteria = { gameIds: [game, secondGame] };
         await f.review(user, game, new Date("2026-10-10T00:00:00Z"));
-        await f.review(user, game, new Date("2026-09-10T00:00:00Z"));
+        await f.review(user, secondGame, new Date("2026-09-10T00:00:00Z"));
         const draft = await f.definition(
             "reviews_written",
             criteria,

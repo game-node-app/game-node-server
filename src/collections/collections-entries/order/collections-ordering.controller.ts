@@ -1,9 +1,10 @@
-import { Body, Controller, Patch, UseGuards } from "@nestjs/common";
+import { Body, Controller, Param, Patch, Put, UseGuards } from "@nestjs/common";
 import { ApiTags } from "@nestjs/swagger";
 import { AuthGuard } from "../../../auth/auth.guard";
 import { CollectionsOrderingService } from "./collections-ordering.service";
 import { Session, SessionContainer } from "../../../auth/session.decorator";
 import { CollectionEntryUpdateOrderingDto } from "../dto/collection-entry-update-ordering.dto";
+import { CollectionEntryFullOrderingDto } from "../dto/collection-entry-full-ordering.dto";
 
 @Controller("collections-entries/ordering")
 @ApiTags("collections-entries-ordering")
@@ -20,6 +21,19 @@ export class CollectionsOrderingController {
     ) {
         return this.collectionsOrderingService.reOrderEntryInCollection(
             session.getUserId(),
+            dto,
+        );
+    }
+
+    @Put(":collectionId")
+    async saveCollectionOrder(
+        @Session() session: SessionContainer,
+        @Param("collectionId") collectionId: string,
+        @Body() dto: CollectionEntryFullOrderingDto,
+    ) {
+        return this.collectionsOrderingService.saveCollectionOrder(
+            session.getUserId(),
+            collectionId,
             dto,
         );
     }

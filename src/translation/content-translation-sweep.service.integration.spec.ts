@@ -34,20 +34,32 @@ describe("ContentTranslationSweepService (integration)", () => {
         return userId;
     };
 
+    // One game per review: collection_entry is unique per (library, game).
+    let nextGameId = 2;
+
     const createReview = async (
         content: string | null,
         profileUserId: string,
     ): Promise<string> => {
         const id = randomUUID();
         const collectionEntryId = randomUUID();
+        const gameId = nextGameId++;
         await dataSource.query(
-            "INSERT INTO collection_entry (id, gameId, libraryUserId, status) VALUES (?, 1, ?, 'planned')",
-            [collectionEntryId, profileUserId],
+            "INSERT INTO game (id, name, slug) VALUES (?, ?, ?)",
+            [
+                gameId,
+                `Translation fixture ${gameId}`,
+                `translation-fixture-${gameId}`,
+            ],
+        );
+        await dataSource.query(
+            "INSERT INTO collection_entry (id, gameId, libraryUserId, status) VALUES (?, ?, ?, 'planned')",
+            [collectionEntryId, gameId, profileUserId],
         );
         await dataSource.query(
             `INSERT INTO review (id, content, rating, gameId, profileUserId, collectionEntryId, createdAt, updatedAt)
-             VALUES (?, ?, 4, 1, ?, ?, NOW(), NOW())`,
-            [id, content, profileUserId, collectionEntryId],
+             VALUES (?, ?, 4, ?, ?, ?, NOW(), NOW())`,
+            [id, content, gameId, profileUserId, collectionEntryId],
         );
         return id;
     };

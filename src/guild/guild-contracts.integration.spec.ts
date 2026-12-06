@@ -1869,14 +1869,18 @@ describe("Guild contracts (integration)", () => {
                 { boardEntryId: quest.id },
                 NOW,
             );
-            const gameId = await game();
-            const entryId = await entry(userId, gameId);
-            const secondEntryId = await entry(userId, gameId);
-            const thirdEntryId = await entry(userId, gameId);
+            // One library holds one entry per game, so a user can review a game only once.
+            // Three different games exercise the distinct-game count.
+            const firstGame = await game();
+            const secondGame = await game();
+            const thirdGame = await game();
+            const entryId = await entry(userId, firstGame);
+            const secondEntryId = await entry(userId, secondGame);
+            const thirdEntryId = await entry(userId, thirdGame);
 
             await review(
                 userId,
-                gameId,
+                firstGame,
                 entryId,
                 new Date(NOW.getTime() + 60_000),
                 "  short review  ",
@@ -1889,7 +1893,7 @@ describe("Guild contracts (integration)", () => {
 
             await review(
                 userId,
-                gameId,
+                secondGame,
                 secondEntryId,
                 new Date(NOW.getTime() + 180_000),
                 "x".repeat(80),
@@ -1900,10 +1904,10 @@ describe("Guild contracts (integration)", () => {
             );
             expect((await contractOf(contract.id)).progressCurrent).toBe(1);
 
-            // A second qualifying review for the same game counts once.
+            // Distinct games count once each; only the substantive reviews count.
             await review(
                 userId,
-                gameId,
+                thirdGame,
                 thirdEntryId,
                 new Date(NOW.getTime() + 300_000),
                 "y".repeat(120),
@@ -1913,7 +1917,7 @@ describe("Guild contracts (integration)", () => {
                 new Date(NOW.getTime() + 360_000),
             );
             const updated = await contractOf(contract.id);
-            expect(updated.progressCurrent).toBe(1);
+            expect(updated.progressCurrent).toBe(2);
             expect(updated.status).toBe(GuildContractStatus.ACTIVE);
         });
 

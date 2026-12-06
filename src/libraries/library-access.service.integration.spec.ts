@@ -50,6 +50,9 @@ describe("LibraryAccessService", () => {
             source.getRepository(CollectionEntry),
         );
 
+        await source.query(
+            "INSERT IGNORE INTO `game` (`id`, `name`, `slug`) VALUES (2, 'lv2', 'lv-2'), (3, 'lv3', 'lv-3')",
+        );
         for (const [index, owner] of owners.entries()) {
             await source.query(
                 "INSERT INTO `profile` (`userId`, `username`, `libraryVisibility`) VALUES (?, ?, ?)",
@@ -62,10 +65,10 @@ describe("LibraryAccessService", () => {
             await source.query("INSERT INTO `library` (`userId`) VALUES (?)", [
                 owner.userId,
             ]);
-            for (const entry of owner.entries) {
+            for (const [entryIndex, entry] of owner.entries.entries()) {
                 await source.query(
-                    "INSERT INTO `collection_entry` (`id`, `gameId`, `libraryUserId`, `visibility`) VALUES (?, 1, ?, ?)",
-                    [entry.id, owner.userId, entry.visibility],
+                    "INSERT INTO `collection_entry` (`id`, `gameId`, `libraryUserId`, `visibility`) VALUES (?, ?, ?, ?)",
+                    [entry.id, entryIndex + 1, owner.userId, entry.visibility],
                 );
             }
         }
