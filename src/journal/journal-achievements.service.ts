@@ -1,5 +1,8 @@
+import { promisify } from "node:util";
+import { gunzip, gzip } from "node:zlib";
 import { GameAchievementService } from "../game/game-achievement/game-achievement.service";
 import { GameObtainedAchievementService } from "../game/game-achievement/game-obtained-achievement.service";
+import { GameAchievementDto } from "../game/game-achievement/dto/game-achievement.dto";
 import {
     GetObtainedAchievementsJournalResponseDto,
     JournalAchievementsGameGroup,
@@ -32,12 +35,38 @@ import {
 } from "../utils/redis-semaphore";
 import { minutes } from "@nestjs/throttler";
 
+const gzipAsync = promisify(gzip);
+const gunzipAsync = promisify(gunzip);
+
 /** A build may still fetch games no one opened before from their stores; a crawl of many profiles shares these few slots. */
 const MAX_CONCURRENT_BUILDS = 4;
 /** Redis key of the build slots, shared by every API process. */
 export const JOURNAL_BUILDS_KEY = "journal-achievements:builds";
 /** A build holding its slot longer than this is presumed dead (its process exited) and the slot freed. */
 const BUILD_STALE_MS = minutes(5);
+/** Catalog rows fetched and filtered per batch so unobtained definitions are discarded incrementally and the event loop yields. */
+const CATALOG_BATCH_SIZE = 50;
+
+/** Serializes month-by-month with event-loop yields so multi-megabyte journals don't stall health checks or concurrent requests. */
+async function serializeJournal(
+    journal: GetObtainedAchievementsJournalResponseDto,
+): Promise<Buffer> {
+    if (journal.years.length === 0) return Buffer.from('{"years":[]}');
+    const parts: string[] = ['{"years":['];
+    for (let y = 0; y < journal.years.length; y++) {
+        const year = journal.years[y];
+        if (y > 0) parts.push(",");
+        parts.push(`{"year":${year.year},"months":[`);
+        for (let m = 0; m < year.months.length; m++) {
+            if (m > 0) parts.push(",");
+            parts.push(JSON.stringify(year.months[m]));
+            await new Promise<void>((resolve) => setImmediate(resolve));
+        }
+        parts.push(`],"totalObtained":${year.totalObtained}}`);
+    }
+    parts.push("]}");
+    return Buffer.from(parts.join(""));
+}
 
 @Injectable()
 export class JournalAchievementsService {
@@ -48,12 +77,16 @@ export class JournalAchievementsService {
         private readonly gameObtainedAchievementService: GameObtainedAchievementService,
     ) {}
 
+    /**
+     * Caches the gzipped JSON payload as base64 (~25x smaller in Redis than raw JSON) so hits avoid
+     * parsing and re-stringifying multi-megabyte journals on the main thread.
+     */
     @Cacheable(JournalAchievementsService.name, minutes(10))
-    public async buildObtainedAchievementsJournal(
+    public async buildObtainedAchievementsJournalPayload(
         userId: string,
         // Part of the cache key, so each audience gets its own cached journal.
         hiddenGameIds: number[] = [],
-    ): Promise<GetObtainedAchievementsJournalResponseDto> {
+    ): Promise<string> {
         const redis = limiterRedis();
         const slot = await waitForSlot(
             redis,
@@ -67,10 +100,36 @@ export class JournalAchievementsService {
                 "Too many journals are being built right now, try again shortly.",
             );
         try {
-            return await this.build(userId, hiddenGameIds);
+            const journal = await this.build(userId, hiddenGameIds);
+            const json = await serializeJournal(journal);
+            const gz = await gzipAsync(json, { level: 1 });
+            return gz.toString("base64");
         } finally {
             await releaseSlot(redis, JOURNAL_BUILDS_KEY, slot);
         }
+    }
+
+    public async buildObtainedAchievementsJournalGzip(
+        userId: string,
+        hiddenGameIds: number[] = [],
+    ): Promise<Buffer> {
+        const encoded = await this.buildObtainedAchievementsJournalPayload(
+            userId,
+            hiddenGameIds,
+        );
+        return Buffer.from(encoded, "base64");
+    }
+
+    public async buildObtainedAchievementsJournal(
+        userId: string,
+        hiddenGameIds: number[] = [],
+    ): Promise<GetObtainedAchievementsJournalResponseDto> {
+        const gz = await this.buildObtainedAchievementsJournalGzip(
+            userId,
+            hiddenGameIds,
+        );
+        const json = await gunzipAsync(gz);
+        return JSON.parse(json.toString("utf8"));
     }
 
     private async build(
@@ -92,16 +151,49 @@ export class JournalAchievementsService {
             (a) => a.externalGameId,
         );
 
-        const achievementsPerExternalGameId =
-            await this.gameAchievementService.findAllByExternalGameIds([
-                ...obtainedByExternalGameId.keys(),
-            ]);
-        const achievementByExternalId = new Map(
-            [...achievementsPerExternalGameId].map(([id, achievements]) => [
-                id,
-                new Map(achievements.map((a) => [a.externalId, a])),
-            ]),
-        );
+        const externalGameIds = [...obtainedByExternalGameId.keys()];
+        const gameMeta = new Map<
+            number,
+            {
+                isComplete: boolean;
+                isPlatinum: boolean;
+                definitions: Map<string, GameAchievementDto>;
+            }
+        >();
+
+        for (let i = 0; i < externalGameIds.length; i += CATALOG_BATCH_SIZE) {
+            const batchIds = externalGameIds.slice(i, i + CATALOG_BATCH_SIZE);
+            const batchCatalogs =
+                await this.gameAchievementService.findAllByExternalGameIds(
+                    batchIds,
+                );
+
+            for (const [externalGameId, gameAchievements] of batchCatalogs) {
+                if (gameAchievements.length === 0) continue;
+                const obtainedForGame =
+                    obtainedByExternalGameId.get(externalGameId)!;
+                const obtainedIds = new Set(
+                    obtainedForGame.map((a) => a.externalId),
+                );
+                const definitions = new Map<string, GameAchievementDto>();
+                for (const achievement of gameAchievements) {
+                    if (obtainedIds.has(achievement.externalId)) {
+                        definitions.set(achievement.externalId, achievement);
+                    }
+                }
+                gameMeta.set(externalGameId, {
+                    isComplete: checkIfGameIsComplete(
+                        gameAchievements,
+                        obtainedForGame,
+                    ),
+                    isPlatinum: checkIfGameIsPlatinum(
+                        gameAchievements,
+                        obtainedForGame,
+                    ),
+                    definitions,
+                });
+            }
+        }
 
         /**
          * Entries grouped by year, then by month, then by externalGameId.
@@ -147,30 +239,18 @@ export class JournalAchievementsService {
                     externalGameId,
                     obtainedAchievements,
                 ] of gameGroupsMap.entries()) {
-                    const gameAchievements =
-                        achievementsPerExternalGameId.get(externalGameId) ?? [];
-                    if (gameAchievements.length === 0) {
+                    const meta = gameMeta.get(externalGameId);
+                    if (!meta) {
                         this.logger.warn(
                             `No achievements found for gameId ${externalGameId}`,
                         );
                         continue;
                     }
 
-                    const isComplete = checkIfGameIsComplete(
-                        gameAchievements,
-                        obtainedByExternalGameId.get(externalGameId)!,
-                    );
-                    const isPlatinum = checkIfGameIsPlatinum(
-                        gameAchievements,
-                        obtainedByExternalGameId.get(externalGameId)!,
-                    );
-
-                    const definitions =
-                        achievementByExternalId.get(externalGameId)!;
                     // An achievement the store no longer lists has nothing to show.
                     const allObtainedWithInfoForGame: GameAchievementWithObtainedInfo[] =
                         obtainedAchievements.flatMap((obtained) => {
-                            const relatedAchievement = definitions.get(
+                            const relatedAchievement = meta.definitions.get(
                                 obtained.externalId,
                             );
                             return relatedAchievement
@@ -192,8 +272,8 @@ export class JournalAchievementsService {
                     gameGroups.push({
                         gameId: gameId,
                         externalGameId: externalGameId,
-                        isComplete,
-                        isPlatinum,
+                        isComplete: meta.isComplete,
+                        isPlatinum: meta.isPlatinum,
                         source,
                         sourceName:
                             getStoreNameForExternalGameCategory(source)!,

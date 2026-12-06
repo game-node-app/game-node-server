@@ -11,7 +11,7 @@ const inFlight = new Map<string, Promise<unknown>>();
 
 /** Waiters get their own copy, like the JSON a cache hit returns, so callers can't mutate each other's result. */
 function copyLikeCacheHit<T>(result: T): T {
-    if (result == null) return result;
+    if (result == null || typeof result !== "object") return result;
     try {
         return JSON.parse(JSON.stringify(result));
     } catch {
