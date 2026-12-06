@@ -21,4 +21,5 @@ RUN rm -f .env
 # Build app
 RUN pnpm build
 
-CMD ["pnpm", "start:prod"]
+# Run node directly: a pnpm parent costs ~100 MB per container and sits between Docker's SIGTERM and Nest's shutdown hooks.
+CMD ["node", "--max-old-space-size=2048", "dist/src/main"]
