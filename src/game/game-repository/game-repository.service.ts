@@ -79,9 +79,13 @@ const RELATED_GAME_FIELDS = [
 ].map((field) => `game.${field}`);
 
 // Each branch hits a covering index: PK (gameId_1, gameId_2) or secondary KEY (gameId_2).
+type RelatedGameBucket = Exclude<
+    keyof GameRelatedGamesResponseDto,
+    "franchise" | "franchiseGames"
+>;
 const RELATED_GAME_EDGES: ReadonlyArray<
     readonly [
-        keyof GameRelatedGamesResponseDto,
+        RelatedGameBucket,
         string,
         "gameId_1" | "gameId_2",
         "gameId_1" | "gameId_2",
@@ -104,6 +108,13 @@ const RELATED_GAMES_UNION_SQL = RELATED_GAME_EDGES.map(
     ([relation, table, matchCol, targetCol]) =>
         `SELECT '${relation}' AS relation, ${targetCol} AS relatedGameId FROM ${table} WHERE ${matchCol} = ?`,
 ).join(" UNION ALL ");
+
+const FRANCHISE_PREFERRED_CATEGORIES = [
+    EGameCategory.Main,
+    EGameCategory.Remaster,
+    EGameCategory.Remake,
+    EGameCategory.ExpandedGame,
+];
 
 // Lean collection projection: only the fields the release strip and calendar render.
 const COLLECTION_GAME_FIELDS = [
@@ -271,7 +282,7 @@ export class GameRepositoryService {
     async findRelatedGames(
         gameId: number,
     ): Promise<GameRelatedGamesResponseDto> {
-        const cacheKey = `game-repo:related:v1:${gameId}`;
+        const cacheKey = `game-repo:related:v2:${gameId}`;
         try {
             const cached =
                 await this.cacheManager.get<GameRelatedGamesResponseDto>(
@@ -296,20 +307,69 @@ export class GameRepositoryService {
             remasterOf: [],
         };
 
-        const edges = await this.dataSource.query<
-            Array<{
-                relation: keyof GameRelatedGamesResponseDto;
-                relatedGameId: string | number;
-            }>
-        >(
-            RELATED_GAMES_UNION_SQL,
-            RELATED_GAME_EDGES.map(() => gameId),
+        const [edges, franchiseRows] = await Promise.all([
+            this.dataSource.query<
+                Array<{
+                    relation: RelatedGameBucket;
+                    relatedGameId: string | number;
+                }>
+            >(
+                RELATED_GAMES_UNION_SQL,
+                RELATED_GAME_EDGES.map(() => gameId),
+            ),
+            this.dataSource.query<
+                Array<{
+                    id: string | number;
+                    name: string | null;
+                    slug: string | null;
+                }>
+            >(
+                `SELECT franchise.id, franchise.name, franchise.slug
+                 FROM game_franchises_game_franchise map
+                 INNER JOIN game_franchise franchise ON franchise.id = map.gameFranchiseId
+                 WHERE map.gameId = ?
+                 ORDER BY franchise.id ASC
+                 LIMIT 1`,
+                [gameId],
+            ),
+        ]);
+
+        const franchise = franchiseRows[0];
+        result.franchise = franchise
+            ? {
+                  id: Number(franchise.id),
+                  name: franchise.name ?? "",
+                  slug: franchise.slug ?? "",
+              }
+            : null;
+        result.franchiseGames = [];
+
+        // Covering-index top-12 pick avoids reading wide game/cover rows for large franchises.
+        const franchiseGameIds = franchise
+            ? (
+                  await this.dataSource.query<
+                      Array<{ gameId: string | number }>
+                  >(
+                      `SELECT map.gameId
+                       FROM game_franchises_game_franchise map
+                       INNER JOIN game USE INDEX (IDX_game_id_category_release) ON game.id = map.gameId
+                       WHERE map.gameFranchiseId = ? AND map.gameId != ?
+                       ORDER BY CASE WHEN game.category IN (${FRANCHISE_PREFERRED_CATEGORIES.map(() => "?").join(", ")}) THEN 0 ELSE 1 END ASC,
+                                game.firstReleaseDate DESC
+                       LIMIT 12`,
+                      [franchise.id, gameId, ...FRANCHISE_PREFERRED_CATEGORIES],
+                  )
+              ).map((row) => Number(row.gameId))
+            : [];
+
+        const uniqueIds = Array.from(
+            new Set([
+                ...edges.map((edge) => Number(edge.relatedGameId)),
+                ...franchiseGameIds,
+            ]),
         );
 
-        if (edges.length > 0) {
-            const uniqueIds = Array.from(
-                new Set(edges.map((edge) => Number(edge.relatedGameId))),
-            );
+        if (uniqueIds.length > 0) {
             const games = await this.gameRepository
                 .createQueryBuilder("game")
                 .select(RELATED_GAME_FIELDS)
@@ -326,13 +386,15 @@ export class GameRepositoryService {
                 const related = gamesById.get(Number(edge.relatedGameId));
                 if (related) result[edge.relation].push(related);
             }
+            for (const franchiseGameId of franchiseGameIds) {
+                const peer = gamesById.get(franchiseGameId);
+                if (peer) result.franchiseGames.push(peer);
+            }
         }
 
-        this.cacheManager
-            .set(cacheKey, result, minutes(5))
-            .catch((error) => {
-                this.logger.warn(`Related games cache write failed: ${error}`);
-            });
+        this.cacheManager.set(cacheKey, result, minutes(5)).catch((error) => {
+            this.logger.warn(`Related games cache write failed: ${error}`);
+        });
 
         return result;
     }

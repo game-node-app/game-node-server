@@ -14,6 +14,7 @@ describe("CollectionsEntriesController", () => {
     let service: {
         changeVisibility: jest.Mock;
         findOwnByGameIds: jest.Mock;
+        findByUserIdAndGameIdsForViewer: jest.Mock;
         findOneByIdForViewer: jest.Mock;
         findOneByUserIdAndGameIdForViewer: jest.Mock;
         findRelatedEntriesForViewer: jest.Mock;
@@ -25,6 +26,7 @@ describe("CollectionsEntriesController", () => {
         service = {
             changeVisibility: jest.fn(),
             findOwnByGameIds: jest.fn().mockResolvedValue([]),
+            findByUserIdAndGameIdsForViewer: jest.fn().mockResolvedValue([]),
             findOneByIdForViewer: jest.fn().mockResolvedValue({ id: "entry" }),
             findOneByUserIdAndGameIdForViewer: jest
                 .fn()
@@ -112,6 +114,51 @@ describe("CollectionsEntriesController", () => {
             .send({ visibility: "private" });
 
         expect(response.status).toBe(404);
+    });
+
+    describe("POST /collections-entries/library/:userId/games", () => {
+        it("returns the visible entries for the requested games", async () => {
+            const entries = [{ id: "entry-7", gameId: 7 }];
+            service.findByUserIdAndGameIdsForViewer.mockResolvedValue(entries);
+
+            const response = await request(app.getHttpServer())
+                .post("/collections-entries/library/owner/games")
+                .send({ gameIds: [7] })
+                .expect(200);
+
+            expect(response.body).toEqual(entries);
+            expect(
+                service.findByUserIdAndGameIdsForViewer,
+            ).toHaveBeenCalledWith("user", "owner", [7]);
+        });
+
+        it("serves a signed-out visitor with the anonymous session", async () => {
+            getSession.mockResolvedValue(null);
+
+            await request(app.getHttpServer())
+                .post("/collections-entries/library/owner/games")
+                .send({ gameIds: [7] })
+                .expect(200);
+
+            expect(
+                service.findByUserIdAndGameIdsForViewer,
+            ).toHaveBeenCalledWith(undefined, "owner", [7]);
+        });
+
+        it.each([
+            ["an empty array", []],
+            ["a non-integer id", [7, 8.5]],
+            ["more than 200 ids", Array.from({ length: 201 }, (_, i) => i + 1)],
+        ])("rejects %s with 400", async (_name, gameIds) => {
+            await request(app.getHttpServer())
+                .post("/collections-entries/library/owner/games")
+                .send({ gameIds })
+                .expect(400);
+
+            expect(
+                service.findByUserIdAndGameIdsForViewer,
+            ).not.toHaveBeenCalled();
+        });
     });
 
     it("passes the optional session to single-entry reads", async () => {

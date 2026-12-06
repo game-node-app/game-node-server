@@ -296,6 +296,40 @@ export class CollectionsEntriesService {
         });
     }
 
+    /**
+     * The owner's entries for the given games that the viewer may see, with one grouped
+     * playtime read; unlike the paginated listings, this never counts or orders.
+     */
+    async findByUserIdAndGameIdsForViewer(
+        viewerId: string | undefined,
+        userId: string,
+        gameIds: number[],
+    ): Promise<CollectionEntryListItemDto[]> {
+        if (gameIds.length === 0) return [];
+
+        const access = await this.libraryAccessService.resolve(
+            viewerId,
+            userId,
+        );
+        if (!access.canViewLibrary) return [];
+
+        const entries = await this.collectionEntriesRepository.find({
+            select: LISTING_SELECT,
+            where: {
+                libraryUserId: userId,
+                gameId: In([...new Set(gameIds)]),
+                visibility: In(access.visibleEntryLevels),
+            },
+            relations: this.relations,
+        });
+
+        return this.redactEntriesForViewer(
+            await this.attachListingMetadata(userId, entries),
+            viewerId,
+            access.canViewLibrary,
+        );
+    }
+
     async findOneByUserIdAndGameIdForViewer(
         viewerId: string | undefined,
         userId: string,
@@ -479,14 +513,16 @@ export class CollectionsEntriesService {
         if (entryIds.length === 0) return [];
 
         const manager = this.collectionEntriesRepository.manager;
-        const ratings = await manager.query(
-            "SELECT `collectionEntryId` AS `id`, `rating` FROM `review` WHERE `collectionEntryId` IN (?)",
-            [entryIds],
-        );
-        const playtimes = await manager.query(
-            "SELECT `gameId`, SUM(`totalPlaytimeSeconds`) AS `seconds` FROM `user_playtime` WHERE `profileUserId` = ? AND `gameId` IN (?) GROUP BY `gameId`",
-            [ownerId, gameIds],
-        );
+        const [ratings, playtimes] = await Promise.all([
+            manager.query(
+                "SELECT `collectionEntryId` AS `id`, `rating` FROM `review` WHERE `collectionEntryId` IN (?)",
+                [entryIds],
+            ),
+            manager.query(
+                "SELECT `gameId`, SUM(`totalPlaytimeSeconds`) AS `seconds` FROM `user_playtime` WHERE `profileUserId` = ? AND `gameId` IN (?) GROUP BY `gameId`",
+                [ownerId, gameIds],
+            ),
+        ]);
         const ratingByEntryId = new Map<string, number>(
             ratings.map((row: { id: string; rating: number }) => [
                 row.id,

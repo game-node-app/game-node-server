@@ -898,6 +898,91 @@ describe("entry visibility writes", () => {
     });
 });
 
+describe("library entries by game ids", () => {
+    function entryFor(gameId: number, visibility: LibraryVisibility) {
+        const item = entryWithCollections("owner", true);
+        item.id = `entry-${gameId}`;
+        item.gameId = gameId;
+        item.visibility = visibility;
+        return item;
+    }
+
+    test("returns visible entries with playtime from one grouped read", async () => {
+        const { service, repository, manager } = fixture();
+        repository.find.mockResolvedValue([
+            entryFor(7, LibraryVisibility.Private),
+        ]);
+        manager.query.mockImplementation(async (sql: string) =>
+            String(sql).includes("user_playtime")
+                ? [{ gameId: "7", seconds: "3600" }]
+                : [],
+        );
+
+        await expect(
+            service.findByUserIdAndGameIdsForViewer("owner", "owner", [7, 7]),
+        ).resolves.toEqual([
+            expect.objectContaining({
+                id: "entry-7",
+                gameId: 7,
+                playtimeSeconds: 3600,
+            }),
+        ]);
+        expect(repository.find).toHaveBeenCalledWith(
+            expect.objectContaining({
+                where: expect.objectContaining({
+                    libraryUserId: "owner",
+                    gameId: In([7]),
+                    visibility: In(OWNER_ACCESS.visibleEntryLevels),
+                }),
+            }),
+        );
+        expect(
+            manager.query.mock.calls.filter(([sql]) =>
+                String(sql).includes("user_playtime"),
+            ),
+        ).toHaveLength(1);
+    });
+
+    test("a visitor query keeps only the levels they may see", async () => {
+        const { service, repository } = fixture();
+        repository.find.mockResolvedValue([]);
+
+        await service.findByUserIdAndGameIdsForViewer("viewer", "owner", [7]);
+
+        expect(repository.find).toHaveBeenCalledWith(
+            expect.objectContaining({
+                where: expect.objectContaining({
+                    visibility: In([LibraryVisibility.Public]),
+                }),
+            }),
+        );
+    });
+
+    test("returns [] for a hidden library without querying entries", async () => {
+        const { service, repository, libraryAccess } = fixture(
+            undefined,
+            [],
+            HIDDEN_ACCESS,
+        );
+
+        await expect(
+            service.findByUserIdAndGameIdsForViewer("viewer", "owner", [7]),
+        ).resolves.toEqual([]);
+        expect(libraryAccess.resolve).toHaveBeenCalledWith("viewer", "owner");
+        expect(repository.find).not.toHaveBeenCalled();
+    });
+
+    test("returns [] for an empty game list without resolving access", async () => {
+        const { service, repository, libraryAccess } = fixture();
+
+        await expect(
+            service.findByUserIdAndGameIdsForViewer("owner", "owner", []),
+        ).resolves.toEqual([]);
+        expect(libraryAccess.resolve).not.toHaveBeenCalled();
+        expect(repository.find).not.toHaveBeenCalled();
+    });
+});
+
 describe("library listing visibility", () => {
     test("a visitor lists public entries without a collection condition", async () => {
         const { service, queryBuilder } = fixture();
