@@ -41,7 +41,7 @@ function buildImporterService(
     return new ImporterService(
         overrides.processed ?? ({ findBy: async () => [] } as any),
         overrides.ignored ?? ({ findBy: async () => [] } as any),
-        overrides.search ?? new ImporterSearchService(),
+        overrides.search ?? new ImporterSearchService({} as any),
         overrides.connections ??
             ({
                 findOneByUserIdAndTypeOrFail: async (
@@ -274,10 +274,23 @@ test("listing filters the user's library before search and pagination and hydrat
             cover: id === 3 ? null : { id },
         })),
     );
+    const searchRepository = {
+        createQueryBuilder: () => {
+            const builder = {
+                select: () => builder,
+                leftJoin: () => builder,
+                where: () => builder,
+                andWhere: () => builder,
+                distinct: () => builder,
+                getRawMany: async () => [{ id: 3 }],
+            };
+            return builder;
+        },
+    };
     const service = new ImporterService(
         {} as any,
         {} as any,
-        new ImporterSearchService(),
+        new ImporterSearchService(searchRepository as any),
         {} as any,
         {} as any,
         {} as any,

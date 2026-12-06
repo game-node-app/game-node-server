@@ -839,8 +839,6 @@ export class ImporterService {
 
         if (search) {
             uniqueEntries = await this.importerSearchService.search(
-                userId,
-                source,
                 uniqueEntries,
                 search,
             );
@@ -942,8 +940,6 @@ export class ImporterService {
 
         if (search) {
             uniqueEntries = await this.importerSearchService.search(
-                userId,
-                source,
                 uniqueEntries,
                 search,
             );
