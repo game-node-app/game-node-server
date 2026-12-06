@@ -7,3 +7,13 @@ export enum EImporterSource {
     GOG = "gog",
     AMAZON_GAMES = "amazongames",
 }
+
+export enum EImporterOrderBy {
+    PLAYTIME = "playtime",
+    LAST_PLAYED = "lastPlayed",
+    NAME = "name",
+}
+
+export enum EImporterErrorCode {
+    LIBRARY_PRIVATE = "LIBRARY_PRIVATE",
+}
