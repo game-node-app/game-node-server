@@ -1,15 +1,40 @@
-import { Controller, Get, Param, Query, UseGuards } from "@nestjs/common";
+import { promisify } from "node:util";
+import { gunzip } from "node:zlib";
+import {
+    Controller,
+    Get,
+    Headers,
+    Param,
+    Query,
+    Res,
+    StreamableFile,
+    UseGuards,
+} from "@nestjs/common";
+import type { Response } from "express";
 import { AuthGuard } from "../auth/auth.guard";
 import { Public } from "../auth/public.decorator";
 import { Session, SessionContainer } from "../auth/session.decorator";
 import { JournalService } from "./journal.service";
-import { ApiTags } from "@nestjs/swagger";
+import { ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { JournalPlayLogService } from "./journal-play-log.service";
 import { JournalHeatmapService } from "./journal-heatmap.service";
 import { JournalAchievementsService } from "./journal-achievements.service";
 import { GetJournalOverviewQueryDto } from "./dto/get-journal-overview.dto";
+import { GetObtainedAchievementsJournalResponseDto } from "./dto/get-obtained-achievements-journal.dto";
 import { seconds, Throttle } from "@nestjs/throttler";
 import { LibraryAccessService } from "../libraries/library-access.service";
+
+const gunzipAsync = promisify(gunzip);
+
+function acceptsGzip(header: string | undefined): boolean {
+    if (!header) return false;
+    return header.split(",").some((part) => {
+        const [encoding, ...params] = part.trim().toLowerCase().split(";");
+        if (encoding.trim() !== "gzip") return false;
+        const q = params.find((p) => p.trim().startsWith("q="));
+        return !q || Number.parseFloat(q.split("=")[1]) > 0;
+    });
+}
 
 @Controller("journal")
 @ApiTags("journal")
@@ -65,20 +90,37 @@ export class JournalController {
 
     @Get("achievements/:userId")
     @Public()
+    @ApiOkResponse({ type: GetObtainedAchievementsJournalResponseDto })
     // A cold build is expensive, so one client can't walk through many profiles.
     @Throttle({ default: { limit: 10, ttl: seconds(60) } })
     public async getObtainedAchievementsJournal(
         @Session() session: SessionContainer | undefined,
         @Param("userId") userId: string,
+        @Headers("accept-encoding") acceptEncoding: string | undefined,
+        @Res({ passthrough: true }) res: Response,
     ) {
         const hidden = await this.libraryAccessService.hiddenGameIdsForViewer(
             session?.getUserId(),
             userId,
         );
         if (hidden == null) return { years: [] };
-        return this.journalAchievementsService.buildObtainedAchievementsJournal(
-            userId,
-            hidden,
-        );
+        const gz =
+            await this.journalAchievementsService.buildObtainedAchievementsJournalGzip(
+                userId,
+                hidden,
+            );
+        res.vary("Accept-Encoding");
+        if (acceptsGzip(acceptEncoding)) {
+            res.setHeader("Content-Encoding", "gzip");
+            return new StreamableFile(gz, {
+                type: "application/json; charset=utf-8",
+                length: gz.length,
+            });
+        }
+        const json = await gunzipAsync(gz);
+        return new StreamableFile(json, {
+            type: "application/json; charset=utf-8",
+            length: json.length,
+        });
     }
 }
