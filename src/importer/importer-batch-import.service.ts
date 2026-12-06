@@ -41,11 +41,10 @@ export class ImporterBatchImportService {
         source: EImporterSource,
         dto: ImporterBatchImportRequestDto,
     ) {
-        const snapshot = await this.importer.findProviderSnapshot(
-            userId,
-            source,
-        );
-        const marked = await this.importer.getProcessedEntries(userId);
+        const [snapshot, marked] = await Promise.all([
+            this.importer.findProviderSnapshot(userId, source),
+            this.importer.getProcessedEntries(userId),
+        ]);
         const markedIds = new Set(
             marked.map((entry) => String(entry.gameExternalGameId)),
         );
@@ -153,6 +152,7 @@ export class ImporterBatchImportService {
                 );
         }
         if (candidates.length) {
+            // Batches are small (<= page size), so an indexed IN lookup beats loading every marked row.
             const where = {
                 libraryUserId: userId,
                 gameExternalGameId: In([
@@ -162,11 +162,11 @@ export class ImporterBatchImportService {
                     ]),
                 ]),
             };
-            const [processed, ignored] = await Promise.all([
-                this.processed.findBy(where),
-                this.ignored.findBy(where),
+            const [processedExists, ignoredExists] = await Promise.all([
+                this.processed.existsBy(where),
+                this.ignored.existsBy(where),
             ]);
-            if (processed.length || ignored.length)
+            if (processedExists || ignoredExists)
                 throw new HttpException(
                     "Candidate has already been processed",
                     HttpStatus.CONFLICT,

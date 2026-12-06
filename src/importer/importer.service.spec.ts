@@ -42,7 +42,13 @@ function buildImporterService(
         overrides.processed ?? ({ findBy: async () => [] } as any),
         overrides.ignored ?? ({ findBy: async () => [] } as any),
         overrides.search ?? new ImporterSearchService(),
-        overrides.connections ?? ({} as any),
+        overrides.connections ??
+            ({
+                findOneByUserIdAndTypeOrFail: async (
+                    _userId: string,
+                    type: string,
+                ) => ({ id: 1, sourceUserId: "source-user", type }),
+            } as any),
         overrides.steam ?? ({} as any),
         overrides.externalGames ??
             ({ getExternalGamesForSourceIds: async () => [] } as any),
@@ -1357,5 +1363,98 @@ describe("changeStatusBatch applyToAll", () => {
         expect(
             commit.mock.calls[0][2].map((candidate: any) => candidate.id),
         ).toEqual([1, 5]);
+    });
+});
+
+describe("importer candidate snapshot cache", () => {
+    const candidates = [
+        { id: 1, gameId: 10, name: "Alpha", playtimeMinutes: 5 },
+        { id: 2, gameId: 20, name: "Bravo", playtimeMinutes: 3 },
+    ];
+    const build = (
+        fetchLibraryGames: jest.Mock,
+        sourceUserIds: string[] = ["source-user"],
+    ) => {
+        const registry = new ConnectionProviderRegistry();
+        let call = 0;
+        const service = buildImporterService({
+            registry,
+            connections: {
+                findOneByUserIdAndTypeOrFail: async (
+                    _userId: string,
+                    type: string,
+                ) => ({
+                    id: 1,
+                    type,
+                    sourceUserId:
+                        sourceUserIds[
+                            Math.min(call++, sourceUserIds.length - 1)
+                        ],
+                }),
+            } as any,
+        });
+        registry.register({
+            ...registry.get("steam"),
+            syncHandlers: { fetchLibraryGames },
+        });
+        return service;
+    };
+
+    it("matches the provider library once for concurrent and follow-up pages", async () => {
+        const fetchLibraryGames = jest.fn(async () => candidates as any);
+        const service = build(fetchLibraryGames);
+        const [first, second] = await Promise.all([
+            service.findEntriesWithSummary("user", EImporterSource.STEAM, {
+                limit: 1,
+                offset: 0,
+            }),
+            service.findEntriesWithSummary("user", EImporterSource.STEAM, {
+                limit: 1,
+                offset: 1,
+            }),
+        ]);
+        await service.findEntriesWithSummary("user", EImporterSource.STEAM, {
+            limit: 1,
+            offset: 0,
+        });
+        expect(fetchLibraryGames).toHaveBeenCalledTimes(1);
+        expect(fetchLibraryGames).toHaveBeenCalledWith(
+            "user",
+            true,
+            "source-user",
+        );
+        expect(first.data.map((item) => item.id)).toEqual([1]);
+        expect(second.data.map((item) => item.id)).toEqual([2]);
+    });
+
+    it("does not cache provider failures", async () => {
+        const fetchLibraryGames = jest
+            .fn()
+            .mockRejectedValueOnce(new Error("provider down"))
+            .mockResolvedValue(candidates);
+        const service = build(fetchLibraryGames);
+        await expect(
+            service.findEntriesWithSummary("user", EImporterSource.STEAM, {}),
+        ).rejects.toThrow("provider down");
+        const result = await service.findEntriesWithSummary(
+            "user",
+            EImporterSource.STEAM,
+            {},
+        );
+        expect(result.summary?.totalFound).toBe(2);
+        expect(fetchLibraryGames).toHaveBeenCalledTimes(2);
+    });
+
+    it("re-matches when the connected account changes", async () => {
+        const fetchLibraryGames = jest.fn(async () => candidates as any);
+        const service = build(fetchLibraryGames, ["account-a", "account-b"]);
+        await service.findEntriesWithSummary("user", EImporterSource.STEAM, {});
+        await service.findEntriesWithSummary("user", EImporterSource.STEAM, {});
+        expect(fetchLibraryGames).toHaveBeenCalledTimes(2);
+        expect(fetchLibraryGames).toHaveBeenLastCalledWith(
+            "user",
+            true,
+            "account-b",
+        );
     });
 });
