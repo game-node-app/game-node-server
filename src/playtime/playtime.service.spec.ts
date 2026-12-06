@@ -307,6 +307,56 @@ describe("guild contract evaluation hook", () => {
     });
 });
 
+describe("accumulated session count", () => {
+    function accumulatedFixture(
+        playtimes: Array<{ totalPlayCount: number }>,
+        observedSessions: number,
+    ) {
+        const history = {
+            countSessionsForUserAndGame: jest
+                .fn()
+                .mockResolvedValue(observedSessions),
+        };
+        const service = new PlaytimeService({} as any, history as any);
+        jest.spyOn(service, "findAllByUserIdAndGameId").mockResolvedValue(
+            playtimes as any,
+        );
+        return { service, history };
+    }
+
+    it("uses observed history deltas when they exceed the stored play count", async () => {
+        const { service, history } = accumulatedFixture(
+            [{ totalPlayCount: 2 }],
+            5,
+        );
+
+        await expect(
+            service.findAccumulatedForUserIdAndGameId("user", 1),
+        ).resolves.toMatchObject({ totalPlayCount: 2, sessionCount: 5 });
+        expect(history.countSessionsForUserAndGame).toHaveBeenCalledWith(
+            "user",
+            1,
+        );
+    });
+
+    it("keeps the stored play count when it is larger", async () => {
+        const { service } = accumulatedFixture([{ totalPlayCount: 7 }], 3);
+
+        await expect(
+            service.findAccumulatedForUserIdAndGameId("user", 1),
+        ).resolves.toMatchObject({ totalPlayCount: 7, sessionCount: 7 });
+    });
+
+    it("returns zero sessions without querying history when the game has no playtime", async () => {
+        const { service, history } = accumulatedFixture([], 9);
+
+        await expect(
+            service.findAccumulatedForUserIdAndGameId("user", 1),
+        ).resolves.toMatchObject({ sessionCount: 0 });
+        expect(history.countSessionsForUserAndGame).not.toHaveBeenCalled();
+    });
+});
+
 describe("playtime filter ordering", () => {
     it("passes only known columns and ASC/DESC to the query builder", async () => {
         const qb: any = new Proxy(

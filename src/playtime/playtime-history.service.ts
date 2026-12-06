@@ -163,6 +163,32 @@ export class PlaytimeHistoryService {
         });
     }
 
+    /**
+     * Play sessions of one game: its first observation if it already had time, plus every
+     * later observation whose total grew.
+     */
+    public async countSessionsForUserAndGame(
+        userId: string,
+        gameId: number,
+    ): Promise<number> {
+        const rows = await this.playtimeHistoryRepository.query(
+            `SELECT COUNT(*) AS total
+             FROM (
+                 SELECT
+                     totalPlaytimeSeconds,
+                     LAG(totalPlaytimeSeconds) OVER (
+                         PARTITION BY source, platformId ORDER BY createdAt, id
+                     ) AS previous
+                 FROM user_playtime_history USE INDEX (IDX_playtime_observation_previous)
+                 WHERE profileUserId = ? AND gameId = ?
+             ) observations
+             WHERE (previous IS NULL AND totalPlaytimeSeconds > 0)
+                 OR totalPlaytimeSeconds > previous`,
+            [userId, gameId],
+        );
+        return Number(rows[0]?.total ?? 0);
+    }
+
     private previousPlaytimeSubQuery(qb: SelectQueryBuilder<any>) {
         return qb
             .subQuery()

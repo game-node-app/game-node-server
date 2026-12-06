@@ -572,6 +572,12 @@ describe("GameRepositoryService.findRelatedGames", () => {
     function relatedFixture(
         edges: Array<{ relation: string; relatedGameId: string | number }>,
         games: Game[] = [],
+        franchise: {
+            id: string | number;
+            name: string | null;
+            slug: string | null;
+        } | null = null,
+        franchiseGameIds: Array<string | number> = [],
     ) {
         const query: Record<string, jest.Mock> = {};
         for (const method of ["select", "leftJoin", "addSelect", "where"]) {
@@ -580,7 +586,15 @@ describe("GameRepositoryService.findRelatedGames", () => {
         query.getMany = jest.fn(async () => games);
 
         const dataSource = {
-            query: jest.fn(async (_sql: string, _params: unknown[]) => edges),
+            query: jest.fn(async (...[sql]: [string, unknown[]]) => {
+                if (sql.includes("INNER JOIN game_franchise")) {
+                    return franchise ? [franchise] : [];
+                }
+                if (sql.includes("IDX_game_id_category_release")) {
+                    return franchiseGameIds.map((gameId) => ({ gameId }));
+                }
+                return edges;
+            }),
         };
         const gameRepository = { createQueryBuilder: jest.fn(() => query) };
         const cache = cacheStub();
@@ -602,18 +616,71 @@ describe("GameRepositoryService.findRelatedGames", () => {
 
         const result = await service.findRelatedGames(7035);
 
-        expect(dataSource.query).toHaveBeenCalledTimes(1);
-        expect(dataSource.query.mock.calls[0][1]).toEqual(
-            Array(11).fill(7035),
-        );
+        expect(dataSource.query).toHaveBeenCalledTimes(2);
+        expect(dataSource.query.mock.calls[0][1]).toEqual(Array(11).fill(7035));
         expect(gameRepository.createQueryBuilder).not.toHaveBeenCalled();
         expect(result.expandedGames).toEqual([]);
         expect(result.expandedGameOf).toEqual([]);
+        expect(result.franchise).toBeNull();
+        expect(result.franchiseGames).toEqual([]);
         expect(cache.set).toHaveBeenCalledWith(
-            "game-repo:related:v1:7035",
+            "game-repo:related:v2:7035",
             result,
             minutes(5),
         );
+    });
+
+    it("adds the first franchise and up to 12 of its other games using the covering index and one batch game+cover lookup", async () => {
+        const main = game(100, {
+            category: 0,
+            firstReleaseDate: new Date("2001-01-01"),
+        });
+        const remaster = game(101, {
+            category: 9,
+            firstReleaseDate: new Date("2021-01-01"),
+        });
+        const { service, dataSource, query } = relatedFixture(
+            [],
+            [remaster, main],
+            { id: "77", name: "Franchise", slug: "franchise" },
+            ["100", "101"],
+        );
+
+        const result = await service.findRelatedGames(7035);
+
+        expect(result.franchise).toEqual({
+            id: 77,
+            name: "Franchise",
+            slug: "franchise",
+        });
+        // Preserves the SQL top-12 order even if the batch PK lookup returns rows out of order.
+        expect(result.franchiseGames).toEqual([main, remaster]);
+        expect(dataSource.query.mock.calls[1][0]).toContain(
+            "FROM game_franchises_game_franchise map",
+        );
+        expect(dataSource.query.mock.calls[1][0]).toContain(
+            "ORDER BY franchise.id ASC",
+        );
+        expect(dataSource.query.mock.calls[1][1]).toEqual([7035]);
+        expect(dataSource.query.mock.calls[2][0]).toContain(
+            "USE INDEX (IDX_game_id_category_release)",
+        );
+        expect(dataSource.query.mock.calls[2][0]).toContain("LIMIT 12");
+        expect(dataSource.query.mock.calls[2][1]).toEqual([
+            "77",
+            7035,
+            0,
+            9,
+            8,
+            10,
+        ]);
+        expect(query.where).toHaveBeenCalledWith("game.id IN (:...ids)", {
+            ids: [100, 101],
+        });
+        expect(query.select).toHaveBeenCalledWith(
+            expect.not.arrayContaining(["game.summary", "game.storyline"]),
+        );
+        expect(query.leftJoin).toHaveBeenCalledWith("game.cover", "cover");
     });
 
     it("deduplicates related ids into one lean game+cover query and maps each bucket", async () => {
