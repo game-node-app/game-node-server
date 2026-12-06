@@ -418,19 +418,10 @@ export class GameObtainedAchievementService {
         const baseOptions = buildBaseFindOptions(dto);
         // Lean projection with offset/limit (externalGame is many-to-one): skips TypeORM's
         // DISTINCTROW page wrapper, full game_external_game text columns, and entity hydration.
-        const baseQb = this.obtainedAchievementRepository
+        const rowsQb = this.obtainedAchievementRepository
             .createQueryBuilder("oga")
             .innerJoin("oga.externalGame", "eg")
-            .where("oga.profileUserId = :userId", { userId });
-
-        if (hiddenGameIds.length > 0) {
-            baseQb.andWhere("eg.gameId NOT IN (:...hiddenGameIds)", {
-                hiddenGameIds,
-            });
-        }
-
-        const rowsQb = baseQb
-            .clone()
+            .where("oga.profileUserId = :userId", { userId })
             .select("oga.externalGameId", "externalGameId")
             .addSelect("oga.externalAchievementId", "externalAchievementId")
             .addSelect("oga.obtainedAt", "obtainedAt")
@@ -438,6 +429,12 @@ export class GameObtainedAchievementService {
             .addSelect("eg.gameId", "gameId")
             .offset(baseOptions.skip)
             .limit(baseOptions.take);
+
+        if (hiddenGameIds.length > 0) {
+            rowsQb.andWhere("eg.gameId NOT IN (:...hiddenGameIds)", {
+                hiddenGameIds,
+            });
+        }
 
         const allowedOrderColumns = new Set([
             "obtainedAt",
@@ -465,6 +462,28 @@ export class GameObtainedAchievementService {
             rowsQb.addOrderBy(`oga.${col}`, dir);
         }
 
+        let countPromise: Promise<number> = Promise.resolve(0);
+        if (includeCount) {
+            // Skip the game_external_game join when nothing is hidden (externalGameId is a NOT NULL FK)
+            // and use COUNT(*) over the covering (profileUserId, deletedAt, obtainedAt) index.
+            const countQb = this.obtainedAchievementRepository
+                .createQueryBuilder("oga")
+                .select("COUNT(*)", "cnt")
+                .where("oga.profileUserId = :userId", { userId });
+
+            if (hiddenGameIds.length > 0) {
+                countQb
+                    .innerJoin("oga.externalGame", "eg")
+                    .andWhere("eg.gameId NOT IN (:...hiddenGameIds)", {
+                        hiddenGameIds,
+                    });
+            }
+
+            countPromise = countQb
+                .getRawOne<{ cnt: string | number }>()
+                .then((row) => Number(row?.cnt ?? 0));
+        }
+
         const [rawRows, count] = await Promise.all([
             rowsQb.getRawMany<{
                 externalGameId: number | string;
@@ -473,7 +492,7 @@ export class GameObtainedAchievementService {
                 source: number | string;
                 gameId: number | string;
             }>(),
-            includeCount ? baseQb.getCount() : Promise.resolve(0),
+            countPromise,
         ]);
 
         const itensDto = rawRows.map((item): GameObtainedAchievementDto => {

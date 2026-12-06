@@ -55,6 +55,7 @@ describe("persisted obtained reads", () => {
     };
     const andWhere = jest.fn();
     const getCount = jest.fn(async () => 1);
+    const getRawOne = jest.fn(async () => ({ cnt: "1" }));
     const getRawMany = jest.fn(async () => [
         {
             externalGameId: 10,
@@ -64,21 +65,37 @@ describe("persisted obtained reads", () => {
             gameId: externalGame.gameId,
         },
     ]);
+    type RecordedQb = {
+        joins: unknown[][];
+        selects: unknown[][];
+        andWheres: unknown[][];
+    };
+    const createdQbs: RecordedQb[] = [];
     const makeQb = () => {
+        const record: RecordedQb = { joins: [], selects: [], andWheres: [] };
+        createdQbs.push(record);
         const qb: any = {
-            innerJoin: () => qb,
+            innerJoin: (...args: any[]) => {
+                record.joins.push(args);
+                return qb;
+            },
             where: () => qb,
             andWhere: (...args: any[]) => {
+                record.andWheres.push(args);
                 andWhere(...args);
                 return qb;
             },
             clone: () => qb,
-            select: () => qb,
+            select: (...args: any[]) => {
+                record.selects.push(args);
+                return qb;
+            },
             addSelect: () => qb,
             offset: () => qb,
             limit: () => qb,
             addOrderBy: () => qb,
             getRawMany,
+            getRawOne,
             getCount,
         };
         return qb;
@@ -185,8 +202,10 @@ describe("persisted obtained reads", () => {
         library.visibility = LibraryVisibility.Public;
         library.privateGameIds = [];
         repository.createQueryBuilder.mockClear();
+        createdQbs.length = 0;
         andWhere.mockClear();
         getCount.mockClear();
+        getRawOne.mockClear();
         getRawMany.mockClear();
         admitted = false;
         queue.add.mockClear();
@@ -350,7 +369,52 @@ describe("persisted obtained reads", () => {
             expect(items).toHaveLength(1);
             expect(count).toBe(0);
             expect(getRawMany).toHaveBeenCalledTimes(1);
+            expect(getRawOne).not.toHaveBeenCalled();
             expect(getCount).not.toHaveBeenCalled();
+            expect(createdQbs).toHaveLength(1);
+        });
+
+        it("counts obtained achievements with COUNT(*) without joining game_external_game when no games are hidden", async () => {
+            getRawOne.mockResolvedValueOnce({ cnt: "42" });
+
+            const [items, count] = await obtained.findAllObtainedByUserId(
+                "owner",
+                { limit: 1 },
+                [],
+            );
+
+            expect(items).toHaveLength(1);
+            expect(count).toBe(42);
+            expect(getCount).not.toHaveBeenCalled();
+            expect(getRawOne).toHaveBeenCalledTimes(1);
+            expect(createdQbs).toHaveLength(2);
+            const [rowsQb, countQb] = createdQbs;
+            expect(rowsQb.joins).toEqual([["oga.externalGame", "eg"]]);
+            expect(countQb.joins).toEqual([]);
+            expect(countQb.selects).toEqual([["COUNT(*)", "cnt"]]);
+        });
+
+        it("joins game_external_game on count query only when hiddenGameIds is non-empty", async () => {
+            getRawOne.mockResolvedValueOnce({ cnt: "12" });
+
+            const [, count] = await obtained.findAllObtainedByUserId(
+                "owner",
+                { limit: 1 },
+                [7, 9],
+            );
+
+            expect(count).toBe(12);
+            expect(getCount).not.toHaveBeenCalled();
+            expect(createdQbs).toHaveLength(2);
+            const [, countQb] = createdQbs;
+            expect(countQb.joins).toEqual([["oga.externalGame", "eg"]]);
+            expect(countQb.selects).toEqual([["COUNT(*)", "cnt"]]);
+            expect(countQb.andWheres).toEqual([
+                [
+                    "eg.gameId NOT IN (:...hiddenGameIds)",
+                    { hiddenGameIds: [7, 9] },
+                ],
+            ]);
         });
 
         it("hides achievements of a game whose entry the viewer may not see", async () => {
