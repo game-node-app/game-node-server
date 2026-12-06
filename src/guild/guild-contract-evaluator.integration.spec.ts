@@ -424,20 +424,26 @@ describe("Guild contract evaluator (integration)", () => {
             ],
         );
         for (const gameId of gameIds) {
-            const entryId = randomUUID();
-            await source.query(
-                `INSERT INTO collection_entry
-                    (id, gameId, libraryUserId, status, createdAt, plannedAt)
-                 VALUES (?, ?, ?, ?, ?, ?)`,
-                [
-                    entryId,
-                    gameId,
-                    userId,
-                    CollectionEntryStatus.PLANNED,
-                    values.updatedAt,
-                    values.updatedAt,
-                ],
+            const [existing] = await source.query(
+                "SELECT id FROM collection_entry WHERE libraryUserId = ? AND gameId = ? LIMIT 1",
+                [userId, gameId],
             );
+            const entryId = existing?.id ?? randomUUID();
+            if (!existing) {
+                await source.query(
+                    `INSERT INTO collection_entry
+                        (id, gameId, libraryUserId, status, createdAt, plannedAt)
+                     VALUES (?, ?, ?, ?, ?, ?)`,
+                    [
+                        entryId,
+                        gameId,
+                        userId,
+                        CollectionEntryStatus.PLANNED,
+                        values.updatedAt,
+                        values.updatedAt,
+                    ],
+                );
+            }
             await source.query(
                 `INSERT INTO collection_entry_collections_collection
                     (collectionEntryId, collectionId, \`order\`, createdAt)

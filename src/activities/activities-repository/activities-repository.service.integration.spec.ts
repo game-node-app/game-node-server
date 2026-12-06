@@ -298,7 +298,7 @@ describe("ActivitiesRepositoryService (behavioral integration)", () => {
 
         const activityRepo = dataSource.getRepository(Activity);
         const t0 = Date.now() - 10_000;
-        const seeded = await activityRepo.save([
+        await activityRepo.save([
             activityRepo.create({
                 type: ActivityType.COLLECTION_ENTRY,
                 profileUserId: authorId,
@@ -513,15 +513,20 @@ describe("ActivitiesRepositoryService (behavioral integration)", () => {
             [followerId, ownerId],
         );
 
+        await dataSource.query(
+            "INSERT IGNORE INTO game (id, name, slug) VALUES (2, 'Visibility fixture 2', 'visibility-fixture-2'), (3, 'Visibility fixture 3', 'visibility-fixture-3')",
+        );
         const entryIds: Record<LibraryVisibility, string> = {
             [LibraryVisibility.Public]: randomUUID(),
             [LibraryVisibility.Followers]: randomUUID(),
             [LibraryVisibility.Private]: randomUUID(),
         };
-        for (const [visibility, entryId] of Object.entries(entryIds)) {
+        for (const [index, [visibility, entryId]] of Object.entries(
+            entryIds,
+        ).entries()) {
             await dataSource.query(
-                "INSERT INTO collection_entry (id, gameId, libraryUserId, status, visibility) VALUES (?, 1, ?, 'playing', ?)",
-                [entryId, ownerId, visibility],
+                "INSERT INTO collection_entry (id, gameId, libraryUserId, status, visibility) VALUES (?, ?, ?, 'playing', ?)",
+                [entryId, index + 1, ownerId, visibility],
             );
         }
 
@@ -654,13 +659,18 @@ describe("ActivitiesRepositoryService (behavioral integration)", () => {
             } else {
                 const entryId = randomUUID();
                 const reviewId = randomUUID();
+                const entryGameId = gameId + i;
+                await dataSource.query(
+                    "INSERT IGNORE INTO game (id, name, slug) VALUES (?, 'Review entry fixture', ?)",
+                    [entryGameId, `review-entry-${entryGameId}`],
+                );
                 await dataSource.query(
                     "INSERT INTO collection_entry (id, gameId, libraryUserId, status) VALUES (?, ?, ?, 'playing')",
-                    [entryId, gameId, authorId],
+                    [entryId, entryGameId, authorId],
                 );
                 await dataSource.query(
                     "INSERT INTO review (id, content, rating, gameId, profileUserId, collectionEntryId) VALUES (?, 'Review', 8, ?, ?, ?)",
-                    [reviewId, gameId, authorId, entryId],
+                    [reviewId, entryGameId, authorId, entryId],
                 );
                 await activityRepo.save(
                     activityRepo.create({

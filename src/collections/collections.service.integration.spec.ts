@@ -77,6 +77,9 @@ describe("CollectionsService limit (MySQL)", () => {
         await dataSource.query(
             "INSERT IGNORE INTO game_platform (id, name) VALUES (1, 'Test platform')",
         );
+        await dataSource.query(
+            "INSERT IGNORE INTO `game` (`id`, `name`, `slug`) VALUES (2, 'Collections fixture', 'collections-fixture')",
+        );
     });
 
     afterAll(async () => {
@@ -313,7 +316,7 @@ describe("CollectionsService limit (MySQL)", () => {
             );
             const privateEntryId = await createEntry(
                 ownerId,
-                1,
+                2,
                 LibraryVisibility.Private,
                 collectionId,
             );
