@@ -21,7 +21,11 @@ import {
 } from "../sync/steam/steam-sync.service";
 import { registerUnmappedEpicNamespaces } from "../sync/epic/register-unmapped-epic-namespaces";
 import { ImporterStatusUpdateRequestDto } from "./dto/importer-status-update-request.dto";
-import { EImporterSource } from "./importer.constants";
+import {
+    EImporterErrorCode,
+    EImporterOrderBy,
+    EImporterSource,
+} from "./importer.constants";
 import { EGameExternalGameCategory } from "../game/game-repository/game-repository.constants";
 import { ImporterUnprocessedRequestDto } from "./dto/importer-unprocessed-request.dto";
 import { TPaginationData } from "../utils/pagination/pagination-response.dto";
@@ -36,7 +40,6 @@ import { GogSyncService } from "../sync/gog/gog-sync.service";
 import { AmazonSyncService } from "../sync/amazon/amazon-sync.service";
 import { NintendoSyncService } from "../sync/nintendo/nintendo-sync.service";
 import { NINTENDO_PLATFORM_IDS } from "../sync/nintendo/nintendo-sync.types";
-import { toMap } from "../utils/toMap";
 import { ImporterSearchService } from "./importer-search/importer-search.service";
 import { PreferredPlatformService } from "../preferred-platform/preferred-platform.service";
 import { getPreferredXboxPlatformAbbreviation } from "../sync/xbox/util/get-preferred-xbox-platform-abbreviation";
@@ -48,6 +51,63 @@ import { Library } from "../libraries/entities/library.entity";
 import { UserConnection } from "../connection/entity/user-connection.entity";
 import { EConnectionAuthStatus } from "../connection/connections.constants";
 import { Transactional } from "typeorm-transactional";
+import { ImporterPaginatedResponseDto } from "./dto/importer-paginated-response.dto";
+import { buildPaginationResponse } from "../utils/pagination/buildPaginationResponse";
+import dayjs from "dayjs";
+import duration from "dayjs/plugin/duration";
+
+dayjs.extend(duration);
+
+type ImporterPlayMeta = Pick<
+    ImporterResponseItemDto,
+    "playtimeMinutes" | "lastPlayedAt"
+>;
+
+/** Sums playtime and keeps the latest play date across editions of the same game. */
+function mergePlayMeta(target: ImporterPlayMeta, source: ImporterPlayMeta) {
+    if (source.playtimeMinutes != null)
+        target.playtimeMinutes =
+            (target.playtimeMinutes ?? 0) + source.playtimeMinutes;
+    if (source.lastPlayedAt === null) {
+        target.lastPlayedAt ??= null;
+        return;
+    }
+    if (!source.lastPlayedAt) return;
+    const latest = Date.parse(source.lastPlayedAt);
+    if (
+        latest >
+        (target.lastPlayedAt
+            ? Date.parse(target.lastPlayedAt)
+            : Number.NEGATIVE_INFINITY)
+    )
+        target.lastPlayedAt = source.lastPlayedAt;
+}
+
+function sortImporterEntries(
+    entries: ImporterResponseItemDto[],
+    orderBy: EImporterOrderBy,
+) {
+    const playtime = (entry: ImporterResponseItemDto) =>
+        entry.playtimeMinutes ?? -1;
+    const lastPlayed = (entry: ImporterResponseItemDto) =>
+        entry.lastPlayedAt ? Date.parse(entry.lastPlayedAt) : -1;
+    const name = (entry: ImporterResponseItemDto) => entry.name ?? "";
+    if (orderBy === EImporterOrderBy.LAST_PLAYED)
+        return entries.sort(
+            (a, b) =>
+                lastPlayed(b) - lastPlayed(a) ||
+                playtime(b) - playtime(a) ||
+                name(a).localeCompare(name(b)),
+        );
+    if (orderBy === EImporterOrderBy.NAME)
+        return entries.sort((a, b) => name(a).localeCompare(name(b)));
+    return entries.sort(
+        (a, b) =>
+            playtime(b) - playtime(a) ||
+            lastPlayed(b) - lastPlayed(a) ||
+            name(a).localeCompare(name(b)),
+    );
+}
 
 @Injectable()
 export class ImporterService {
@@ -172,6 +232,7 @@ export class ImporterService {
         category: EGameExternalGameCategory,
         platformFor: (externalGame: GameExternalGame) => number,
         onUnmapped?: (uids: string[]) => Promise<void>,
+        metaFor?: (externalGame: GameExternalGame) => ImporterPlayMeta,
     ): Promise<ImporterResponseItemDto[]> {
         const processedEntries = includeMarked
             ? []
@@ -201,8 +262,28 @@ export class ImporterService {
                 (item): ImporterResponseItemDto => ({
                     ...item,
                     preferredPlatformId: platformFor(item),
+                    ...metaFor?.(item),
                 }),
             );
+    }
+
+    private dedupeCandidates(entries: ImporterResponseItemDto[]) {
+        const byGameId = new Map<number, ImporterResponseItemDto>();
+        for (const entry of entries) {
+            const existing = byGameId.get(entry.gameId);
+            if (existing) mergePlayMeta(existing, entry);
+            else byGameId.set(entry.gameId, entry);
+        }
+        return [...byGameId.values()];
+    }
+
+    private libraryPrivateError() {
+        return new BadRequestException({
+            statusCode: HttpStatus.BAD_REQUEST,
+            errorCode: EImporterErrorCode.LIBRARY_PRIVATE,
+            message:
+                "Your library is private. Set your profile and game details to public to import your games.",
+        });
     }
 
     private async findUnprocessedSteamEntries(
@@ -224,11 +305,28 @@ export class ImporterService {
                     error instanceof ProviderSyncError &&
                     error.outcome === "unavailable"
                 )
-                    throw new BadRequestException(
-                        "Your Steam game details are private. Set them to public on Steam to import your games.",
-                    );
+                    throw this.libraryPrivateError();
                 throw error;
             });
+
+        const metaByApp = new Map<string, ImporterPlayMeta>();
+        for (const item of games) {
+            const key = `${item.game.id}`;
+            const meta = metaByApp.get(key) ?? {};
+            mergePlayMeta(meta, {
+                playtimeMinutes:
+                    Number.isFinite(item.minutes) && item.minutes >= 0
+                        ? item.minutes
+                        : undefined,
+                lastPlayedAt:
+                    item.lastPlayedTimestamp && item.lastPlayedTimestamp > 0
+                        ? new Date(
+                              item.lastPlayedTimestamp * 1000,
+                          ).toISOString()
+                        : null,
+            });
+            metaByApp.set(key, meta);
+        }
 
         return this.matchUnprocessed(
             userId,
@@ -249,6 +347,7 @@ export class ImporterService {
                     ]),
                 ),
             ),
+            (externalGame) => metaByApp.get(externalGame.uid) ?? {},
         );
     }
 
@@ -278,6 +377,26 @@ export class ImporterService {
                 ([id, games]) => [id, games[0]],
             ),
         );
+        const metaByConcept = new Map<string, ImporterPlayMeta>();
+        for (const item of games) {
+            const key = `${item.concept.id}`;
+            const meta = metaByConcept.get(key) ?? {};
+            const minutes = item.playDuration
+                ? dayjs.duration(item.playDuration).asMinutes()
+                : undefined;
+            mergePlayMeta(meta, {
+                playtimeMinutes:
+                    minutes != null && Number.isFinite(minutes) && minutes >= 0
+                        ? Math.round(minutes)
+                        : undefined,
+                lastPlayedAt: Number.isFinite(
+                    Date.parse(item.lastPlayedDateTime),
+                )
+                    ? item.lastPlayedDateTime
+                    : null,
+            });
+            metaByConcept.set(key, meta);
+        }
         return this.matchUnprocessed(
             userId,
             includeMarked,
@@ -296,6 +415,7 @@ export class ImporterService {
                     [...gamesByConcept].map(([id, game]) => [id, game.name]),
                 ),
             ),
+            (externalGame) => metaByConcept.get(externalGame.uid) ?? {},
         );
     }
 
@@ -326,6 +446,16 @@ export class ImporterService {
                 ([id, games]) => [id, games[0]],
             ),
         );
+        const metaByProduct = new Map<string, ImporterPlayMeta>();
+        for (const game of allGames) {
+            const meta = metaByProduct.get(game.productId) ?? {
+                playtimeMinutes: null,
+            };
+            mergePlayMeta(meta, {
+                lastPlayedAt: game.titleHistory?.lastTimePlayed ?? null,
+            });
+            metaByProduct.set(game.productId, meta);
+        }
         return this.matchUnprocessed(
             userId,
             includeMarked,
@@ -344,6 +474,7 @@ export class ImporterService {
                     [...gamesByProduct].map(([id, game]) => [id, game.name]),
                 ),
             ),
+            (externalGame) => metaByProduct.get(externalGame.uid) ?? {},
         );
     }
 
@@ -432,6 +563,18 @@ export class ImporterService {
             sourceUserId,
         );
         const byTitle = Map.groupBy(entries, (entry) => entry.titleId);
+        const metaByTitle = new Map<string, ImporterPlayMeta>();
+        for (const entry of entries) {
+            const meta = metaByTitle.get(entry.titleId) ?? {};
+            mergePlayMeta(meta, {
+                playtimeMinutes:
+                    Number.isFinite(entry.minutes) && entry.minutes >= 0
+                        ? entry.minutes
+                        : undefined,
+                lastPlayedAt: entry.lastPlayedAt?.toISOString() ?? null,
+            });
+            metaByTitle.set(entry.titleId, meta);
+        }
         return this.matchUnprocessed(
             userId,
             includeMarked,
@@ -459,6 +602,7 @@ export class ImporterService {
                     ]),
                 ),
             ),
+            (externalGame) => metaByTitle.get(externalGame.uid) ?? {},
         );
     }
 
@@ -502,7 +646,7 @@ export class ImporterService {
         source: EImporterSource,
     ): Promise<ImporterResponseItemDto[]> {
         const entries = await this.findProviderCandidates(userId, source);
-        return Array.from(toMap(entries, "gameId").values());
+        return this.dedupeCandidates(entries);
     }
 
     public async findProviderCandidates(
@@ -519,9 +663,18 @@ export class ImporterService {
                 HttpStatus.BAD_REQUEST,
             );
         }
-        return includeMarked || sourceUserId !== undefined
-            ? handler(userId, includeMarked, sourceUserId)
-            : handler(userId);
+        try {
+            return includeMarked || sourceUserId !== undefined
+                ? await handler(userId, includeMarked, sourceUserId)
+                : await handler(userId);
+        } catch (error) {
+            if (
+                error instanceof ProviderSyncError &&
+                error.outcome === "unavailable"
+            )
+                throw this.libraryPrivateError();
+            throw error;
+        }
     }
 
     public async findProviderSnapshot(userId: string, source: EImporterSource) {
@@ -610,6 +763,8 @@ export class ImporterService {
             );
         }
 
+        if (dto.orderBy) sortImporterEntries(uniqueEntries, dto.orderBy);
+
         const slicedEntries = uniqueEntries.slice(
             offsetToUse,
             offsetToUse + limitToUse,
@@ -630,6 +785,120 @@ export class ImporterService {
             })),
             uniqueEntries.length,
         ];
+    }
+
+    public async findEntriesWithSummary(
+        userId: string,
+        source: EImporterSource,
+        dto: ImporterUnprocessedRequestDto,
+    ): Promise<ImporterPaginatedResponseDto> {
+        const candidates = await this.findProviderCandidates(
+            userId,
+            source,
+            true,
+        );
+        const [processedEntries, ignoredEntries] = await Promise.all([
+            this.processedEntryRepository.findBy({
+                libraryUserId: userId,
+            }),
+            this.ignoredEntryRepository.findBy({
+                libraryUserId: userId,
+            }),
+        ]);
+        const libraryEntries = candidates.length
+            ? await this.collectionEntryRepository.find({
+                  select: { gameId: true },
+                  where: {
+                      libraryUserId: userId,
+                      gameId: In(candidates.map((entry) => entry.gameId)),
+                  },
+              })
+            : [];
+        const libraryGameIds = new Set(
+            libraryEntries.map((entry) => entry.gameId),
+        );
+        const processedIds = new Set(
+            processedEntries.map((entry) => entry.gameExternalGameId),
+        );
+        const ignoredIds = new Set(
+            ignoredEntries.map((entry) => entry.gameExternalGameId),
+        );
+        const ignoredGameIds = new Set(
+            candidates
+                .filter((entry) => ignoredIds.has(entry.id))
+                .map((entry) => entry.gameId),
+        );
+        let uniqueEntries = this.dedupeCandidates(
+            candidates.filter((entry) => !ignoredGameIds.has(entry.gameId)),
+        ).filter(
+            (entry) =>
+                !processedIds.has(entry.id) || libraryGameIds.has(entry.gameId),
+        );
+        const summary = {
+            totalFound: uniqueEntries.length,
+            inLibraryCount: uniqueEntries.filter((entry) =>
+                libraryGameIds.has(entry.gameId),
+            ).length,
+            availableCount: uniqueEntries.filter(
+                (entry) => !libraryGameIds.has(entry.gameId),
+            ).length,
+            hasPlaytime: uniqueEntries.some(
+                (entry) => entry.playtimeMinutes != null,
+            ),
+        };
+        if (dto.excludeInLibrary) {
+            uniqueEntries = uniqueEntries.filter(
+                (entry) => !libraryGameIds.has(entry.gameId),
+            );
+        }
+        const { offset, limit, search } = dto;
+        const offsetToUse = offset || 0;
+        const limitToUse = limit || 20;
+
+        if (search) {
+            uniqueEntries = await this.importerSearchService.search(
+                userId,
+                source,
+                uniqueEntries,
+                search,
+            );
+        }
+
+        sortImporterEntries(
+            uniqueEntries,
+            dto.orderBy ??
+                (summary.hasPlaytime
+                    ? EImporterOrderBy.PLAYTIME
+                    : EImporterOrderBy.NAME),
+        );
+
+        const slicedEntries = uniqueEntries.slice(
+            offsetToUse,
+            offsetToUse + limitToUse,
+        );
+
+        const games = slicedEntries.length
+            ? await this.gameRepository.find({
+                  where: { id: In(slicedEntries.map((entry) => entry.gameId)) },
+                  relations: { cover: true },
+              })
+            : [];
+        const gamesById = new Map(games.map((game) => [game.id, game]));
+        const items = slicedEntries.map((entry) => ({
+            ...entry,
+            game: gamesById.get(entry.gameId)!,
+            isInLibrary: libraryGameIds.has(entry.gameId),
+        }));
+        const response = buildPaginationResponse(
+            [items, uniqueEntries.length],
+            {
+                offset: offsetToUse,
+                limit: limitToUse,
+            },
+        );
+        // Empty importers report zero pages, so clients can tell "all imported" from an empty page.
+        if (uniqueEntries.length === 0) response.pagination.totalPages = 0;
+        return { ...response, summary };
     }
 
     public async isProcessedOrIgnored(userId: string, externalGameId: number) {
@@ -659,10 +928,48 @@ export class ImporterService {
         dto: ImporterBatchStatusRequestDto,
     ) {
         const snapshot = await this.findProviderSnapshot(userId, dto.source);
-        const candidates = this.validateCandidateIds(
-            snapshot.candidates,
-            dto.externalGameIds,
-        );
+        let candidates: ImporterResponseItemDto[];
+        if (dto.applyToAll) {
+            const [marked, libraryEntries] = await Promise.all([
+                this.getProcessedEntries(userId),
+                snapshot.candidates.length
+                    ? this.collectionEntryRepository.find({
+                          select: { gameId: true },
+                          where: {
+                              libraryUserId: userId,
+                              gameId: In(
+                                  snapshot.candidates.map(
+                                      (candidate) => candidate.gameId,
+                                  ),
+                              ),
+                          },
+                      })
+                    : [],
+            ]);
+            const markedIds = new Set(
+                marked.map((entry) => String(entry.gameExternalGameId)),
+            );
+            const excludeIds = new Set(dto.excludeExternalGameIds ?? []);
+            const excludedGameIds = new Set(
+                snapshot.candidates
+                    .filter((candidate) => excludeIds.has(candidate.id))
+                    .map((candidate) => candidate.gameId),
+            );
+            const libraryGameIds = new Set(
+                libraryEntries.map((entry) => entry.gameId),
+            );
+            candidates = snapshot.candidates.filter(
+                (candidate) =>
+                    !markedIds.has(String(candidate.id)) &&
+                    !excludedGameIds.has(candidate.gameId) &&
+                    !libraryGameIds.has(candidate.gameId),
+            );
+        } else {
+            candidates = this.validateCandidateIds(
+                snapshot.candidates,
+                dto.externalGameIds!,
+            );
+        }
         return this.commitStatusBatch(
             userId,
             snapshot.connection,

@@ -60,10 +60,17 @@ export class ImporterBatchImportService {
         const visibleGames = new Set(
             visible.map((candidate) => candidate.gameId),
         );
+        const excludeIds = new Set(dto.excludeExternalGameIds ?? []);
+        const excludedGames = new Set(
+            snapshot.candidates
+                .filter((candidate) => excludeIds.has(candidate.id))
+                .map((candidate) => candidate.gameId),
+        );
         const selected = dto.importAll
             ? snapshot.candidates.filter(
                   (candidate) =>
                       visibleGames.has(candidate.gameId) &&
+                      !excludedGames.has(candidate.gameId) &&
                       !markedIds.has(String(candidate.id)),
               )
             : this.importer.validateCandidateIds(
