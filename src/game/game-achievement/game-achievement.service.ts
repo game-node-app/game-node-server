@@ -33,6 +33,8 @@ import { GameAchievementCatalog } from "./entity/game-achievement-catalog.entity
 
 /** How long a stored catalog is served before it is refreshed from the store; the stores' own caches lasted this long. */
 const CATALOG_FRESH_MS = hours(24);
+/** Stored catalogs read per SQL query, bounding wire size and per-tick JSON parsing. */
+const CATALOG_READ_CHUNK_SIZE = 50;
 /** Stores called at once for catalogs a request waits on (never fetched before). */
 const CATALOG_FETCH_BATCH_SIZE = 5;
 /** Stores called at once, per process, for background refreshes. */
@@ -94,7 +96,7 @@ export class GameAchievementService {
     }
 
     /**
-     * Achievements of many external games, keyed by id: stored catalogs in one query, the rest fetched from the
+     * Achievements of many external games, keyed by id: stored catalogs in bounded chunks, the rest fetched from the
      * stores a few at a time. Games whose store fails or lists nothing are left out.
      */
     public async findAllByExternalGameIds(
@@ -103,11 +105,14 @@ export class GameAchievementService {
         const result = new Map<number, GameAchievementDto[]>();
         const ids = [...new Set(externalGameIds)];
         if (ids.length === 0) return result;
-        const stored = await this.catalogRepository.findBy({
-            externalGameId: In(ids),
-        });
-        for (const catalog of stored)
-            result.set(catalog.externalGameId, this.served(catalog));
+        for (let i = 0; i < ids.length; i += CATALOG_READ_CHUNK_SIZE) {
+            const chunk = ids.slice(i, i + CATALOG_READ_CHUNK_SIZE);
+            const stored = await this.catalogRepository.findBy({
+                externalGameId: In(chunk),
+            });
+            for (const catalog of stored)
+                result.set(catalog.externalGameId, this.served(catalog));
+        }
 
         const missing = ids.filter((id) => !result.has(id));
         for (let i = 0; i < missing.length; i += CATALOG_FETCH_BATCH_SIZE) {

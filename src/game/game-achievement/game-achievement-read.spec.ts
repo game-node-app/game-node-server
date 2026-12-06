@@ -1,8 +1,10 @@
+import { gunzipSync, gzipSync } from "node:zlib";
 import { ConnectionProviderRegistry } from "../../connection/connection-provider.registry";
 import dayjs from "dayjs";
 import { Test } from "@nestjs/testing";
 import {
     INestApplication,
+    StreamableFile,
     ValidationPipe,
     VersioningType,
 } from "@nestjs/common";
@@ -437,11 +439,13 @@ describe("persisted obtained reads", () => {
             }
         });
 
-        it("journal achievements build per audience and skip hidden libraries", async () => {
+        it("journal achievements build per audience, negotiate gzip, and skip hidden libraries", async () => {
+            const payloadJson = JSON.stringify({ years: [{ year: 2026 }] });
+            const payloadGz = gzipSync(payloadJson);
             const journal = {
-                buildObtainedAchievementsJournal: jest.fn(async () => ({
-                    years: [{ year: 2026 }],
-                })),
+                buildObtainedAchievementsJournalGzip: jest.fn(
+                    async () => payloadGz,
+                ),
             };
             const controller = new JournalController(
                 {} as any,
@@ -451,29 +455,70 @@ describe("persisted obtained reads", () => {
                 libraryAccess,
             );
             const session = (id: string) => ({ getUserId: () => id }) as any;
+            const makeRes = () => ({
+                vary: jest.fn(),
+                setHeader: jest.fn(),
+            });
+            const readStream = async (file: StreamableFile) => {
+                const chunks: Buffer[] = [];
+                for await (const chunk of file.getStream())
+                    chunks.push(Buffer.from(chunk));
+                return Buffer.concat(chunks);
+            };
 
             library.privateGameIds = [7];
-            await controller.getObtainedAchievementsJournal(
+            const gzipRes = makeRes();
+            const gzipFile = (await controller.getObtainedAchievementsJournal(
                 session("other"),
                 "owner",
+                "gzip, deflate, br",
+                gzipRes as any,
+            )) as StreamableFile;
+            expect(gzipFile).toBeInstanceOf(StreamableFile);
+            expect(gzipRes.vary).toHaveBeenCalledWith("Accept-Encoding");
+            expect(gzipRes.setHeader).toHaveBeenCalledWith(
+                "Content-Encoding",
+                "gzip",
             );
-            await controller.getObtainedAchievementsJournal(
+            expect(
+                gunzipSync(await readStream(gzipFile)).toString("utf8"),
+            ).toBe(payloadJson);
+
+            const plainRes = makeRes();
+            const plainFile = (await controller.getObtainedAchievementsJournal(
                 session("owner"),
                 "owner",
+                "gzip;q=0, br",
+                plainRes as any,
+            )) as StreamableFile;
+            expect(plainFile).toBeInstanceOf(StreamableFile);
+            expect(plainRes.vary).toHaveBeenCalledWith("Accept-Encoding");
+            expect(plainRes.setHeader).not.toHaveBeenCalledWith(
+                "Content-Encoding",
+                "gzip",
             );
-            expect(journal.buildObtainedAchievementsJournal.mock.calls).toEqual(
-                [
-                    ["owner", [7]],
-                    ["owner", []],
-                ],
+            expect((await readStream(plainFile)).toString("utf8")).toBe(
+                payloadJson,
             );
+
+            expect(
+                journal.buildObtainedAchievementsJournalGzip.mock.calls,
+            ).toEqual([
+                ["owner", [7]],
+                ["owner", []],
+            ]);
 
             library.visibility = LibraryVisibility.Private;
             await expect(
-                controller.getObtainedAchievementsJournal(undefined, "owner"),
+                controller.getObtainedAchievementsJournal(
+                    undefined,
+                    "owner",
+                    "gzip",
+                    makeRes() as any,
+                ),
             ).resolves.toEqual({ years: [] });
             expect(
-                journal.buildObtainedAchievementsJournal,
+                journal.buildObtainedAchievementsJournalGzip,
             ).toHaveBeenCalledTimes(2);
         });
     });
