@@ -179,7 +179,7 @@ export class PlaytimeHistoryService {
                      LAG(totalPlaytimeSeconds) OVER (
                          PARTITION BY source, platformId ORDER BY createdAt, id
                      ) AS previous
-                 FROM user_playtime_history
+                 FROM user_playtime_history USE INDEX (IDX_playtime_observation_previous)
                  WHERE profileUserId = ? AND gameId = ?
              ) observations
              WHERE (previous IS NULL AND totalPlaytimeSeconds > 0)

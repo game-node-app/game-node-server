@@ -898,28 +898,27 @@ describe("entry visibility writes", () => {
     });
 
     test("changing journal privacy updates only the column", async () => {
-        const { service, repository } = fixture({
-            id: "entry",
-            isJournalPrivate: false,
-        });
+        const { service, repository } = fixture();
+        repository.update.mockResolvedValue({ affected: 1 });
 
         await service.changeJournalVisibility("owner", 7, true);
 
         expect(repository.update).toHaveBeenCalledWith(
-            { id: "entry" },
+            { libraryUserId: "owner", gameId: 7 },
             { isJournalPrivate: true },
         );
+        expect(repository.findOne).not.toHaveBeenCalled();
     });
 
     test("changing journal privacy of a game outside the library returns 404", async () => {
         const { service, repository } = fixture();
+        repository.update.mockResolvedValue({ affected: 0 });
 
         const error = await service
             .changeJournalVisibility("owner", 7, true)
             .catch((thrown) => thrown);
 
         expect(error.getStatus()).toBe(404);
-        expect(repository.update).not.toHaveBeenCalled();
     });
 });
 

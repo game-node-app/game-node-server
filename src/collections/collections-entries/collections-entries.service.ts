@@ -315,6 +315,7 @@ export class CollectionsEntriesService {
         if (!access.canViewLibrary) return [];
 
         const entries = await this.collectionEntriesRepository.find({
+            select: LISTING_SELECT,
             where: {
                 libraryUserId: userId,
                 gameId: In([...new Set(gameIds)]),
@@ -513,14 +514,16 @@ export class CollectionsEntriesService {
         if (entryIds.length === 0) return [];
 
         const manager = this.collectionEntriesRepository.manager;
-        const ratings = await manager.query(
-            "SELECT `collectionEntryId` AS `id`, `rating` FROM `review` WHERE `collectionEntryId` IN (?)",
-            [entryIds],
-        );
-        const playtimes = await manager.query(
-            "SELECT `gameId`, SUM(`totalPlaytimeSeconds`) AS `seconds` FROM `user_playtime` WHERE `profileUserId` = ? AND `gameId` IN (?) GROUP BY `gameId`",
-            [ownerId, gameIds],
-        );
+        const [ratings, playtimes] = await Promise.all([
+            manager.query(
+                "SELECT `collectionEntryId` AS `id`, `rating` FROM `review` WHERE `collectionEntryId` IN (?)",
+                [entryIds],
+            ),
+            manager.query(
+                "SELECT `gameId`, SUM(`totalPlaytimeSeconds`) AS `seconds` FROM `user_playtime` WHERE `profileUserId` = ? AND `gameId` IN (?) GROUP BY `gameId`",
+                [ownerId, gameIds],
+            ),
+        ]);
         const ratingByEntryId = new Map<string, number>(
             ratings.map((row: { id: string; rating: number }) => [
                 row.id,
@@ -1269,15 +1272,16 @@ export class CollectionsEntriesService {
         gameId: number,
         isJournalPrivate: boolean,
     ) {
-        const entity = await this.findOneByUserIdAndGameIdOrFail(
-            userId,
-            gameId,
-        );
-
-        await this.collectionEntriesRepository.update(
-            { id: entity.id },
+        const result = await this.collectionEntriesRepository.update(
+            { libraryUserId: userId, gameId },
             { isJournalPrivate },
         );
+        if (!result.affected) {
+            throw new HttpException(
+                "Collection entry not found.",
+                HttpStatus.NOT_FOUND,
+            );
+        }
     }
 
     /**
