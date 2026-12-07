@@ -2,6 +2,8 @@ import { BadRequestException } from "@nestjs/common";
 import sharp, { Metadata } from "sharp";
 import {
     CAPTURE_NON_SUPPORTER_MAX_DIMENSION,
+    CAPTURE_PREVIEW_MAX_BYTES,
+    CAPTURE_PREVIEW_MAX_DIMENSION,
     CapturesImageService,
     assertCapturableSource,
     buildCaptureDate,
@@ -43,6 +45,31 @@ describe("CapturesImageService", () => {
             expect(result.height).toBe(1800);
             expect((await sharp(result.outputBuffer).metadata()).format).toBe(
                 "webp",
+            );
+        });
+
+        it("renders a small link-preview JPEG", async () => {
+            const source = await sharp({
+                create: {
+                    width: 3840,
+                    height: 2160,
+                    channels: 3,
+                    background: "#336699",
+                    noise: { type: "gaussian", mean: 128, sigma: 60 },
+                },
+            })
+                .png()
+                .toBuffer();
+
+            const result = await service.processUpload(source, PNG_MIME, true);
+            const preview = await sharp(result.previewBuffer).metadata();
+
+            expect(preview.format).toBe("jpeg");
+            expect(preview.width).toBe(CAPTURE_PREVIEW_MAX_DIMENSION);
+            expect(preview.height).toBe(675);
+            expect(preview.exif).toBeUndefined();
+            expect(result.previewBuffer.length).toBeLessThanOrEqual(
+                CAPTURE_PREVIEW_MAX_BYTES,
             );
         });
 

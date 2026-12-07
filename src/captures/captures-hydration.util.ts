@@ -334,6 +334,7 @@ export class CapturesHydrationHelper {
                 platformLabel: capture.platformLabel,
                 storageKey: capture.storageKey,
                 imageUrl: capture.storageKey,
+                previewImageUrl: capture.previewStorageKey ?? null,
                 originalFilename: capture.originalFilename,
                 originalFormat: capture.originalFormat,
                 mimeType: capture.mimeType,

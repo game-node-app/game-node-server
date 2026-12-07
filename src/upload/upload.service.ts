@@ -2,6 +2,7 @@ import { Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import {
     DeleteObjectCommand,
+    GetObjectCommand,
     PutObjectCommand,
     S3Client,
 } from "@aws-sdk/client-s3";
@@ -127,6 +128,13 @@ export class UploadService {
             fileName,
             fileExt,
         } as const;
+    }
+
+    async read(key: string): Promise<Buffer> {
+        const response = await this.client.send(
+            new GetObjectCommand({ Bucket: this.BUCKET_NAME, Key: key }),
+        );
+        return Buffer.from(await response.Body!.transformToByteArray());
     }
 
     async delete(key: string) {
