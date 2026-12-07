@@ -70,6 +70,39 @@ export class UploadService {
         } as const;
     }
 
+    /**
+     * Stores an already-processed buffer (e.g. a capture's WebP rendition) without recompressing it.
+     */
+    async saveBuffer(
+        userId: string,
+        buffer: Buffer,
+        contentType: string,
+        extension?: string,
+    ) {
+        const fileName = crypto.randomBytes(16).toString("hex");
+        const fileExt = extension || mimetype.extension(contentType) || "webp";
+        const fileNameWithExtension = `${fileName}.${fileExt}`;
+
+        const command = new PutObjectCommand({
+            Bucket: this.BUCKET_NAME,
+            Body: buffer,
+            Key: fileNameWithExtension,
+            ContentType: contentType,
+            CacheControl: "public, max-age=31536000, immutable",
+            Metadata: {
+                userId: userId,
+            },
+        });
+
+        await this.client.send(command);
+
+        return {
+            fileNameWithExtension: fileNameWithExtension,
+            fileName,
+            fileExt,
+        } as const;
+    }
+
     async saveStoredFile(userId: string, path: string, contentType: string) {
         const fileName = crypto.randomBytes(16).toString("hex");
         const fileExt = mimetype.extension(contentType) || "bin";

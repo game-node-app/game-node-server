@@ -266,7 +266,12 @@ describe("ContentTranslationService (integration)", () => {
             [postId],
         );
 
-        const reader = new TranslationReadService(dataSource, {} as any);
+        const reader = new TranslationReadService(
+            dataSource,
+            {} as any,
+            {} as any,
+            {} as any,
+        );
         await expect(
             reader.findTranslations(undefined, {
                 sourceType: ContentTranslationSourceType.POST,
