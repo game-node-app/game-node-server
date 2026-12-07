@@ -17,6 +17,21 @@ import { JournalHeatmapService } from "./journal-heatmap.service";
 import { JournalPlayLogService } from "./journal-play-log.service";
 import { JournalOverviewResponseDto } from "./dto/get-journal-overview.dto";
 import { JournalPlaylogItemType } from "./journal.constants";
+import { CapturesService } from "../captures/captures.service";
+import { CaptureVisibility } from "../captures/captures.constants";
+import { Capture } from "../captures/entities/capture.entity";
+import { CaptureAlbumItem } from "../captures/entities/capture-album-item.entity";
+import { CaptureAlbum } from "../captures/entities/capture-album.entity";
+import { CaptureComment } from "../captures/entities/capture-comment.entity";
+import { CaptureLike } from "../captures/entities/capture-like.entity";
+import { CaptureReport } from "../captures/entities/capture-report.entity";
+import { CaptureSave } from "../captures/entities/capture-save.entity";
+import { CaptureShowcase } from "../captures/entities/capture-showcase.entity";
+import { CaptureSpoilerVote } from "../captures/entities/capture-spoiler-vote.entity";
+import { GameExternalGame } from "../game/external-game/entity/game-external-game.entity";
+import { Game } from "../game/game-repository/entities/game.entity";
+import { UserPlaytime } from "../playtime/entity/user-playtime.entity";
+import { UserConnection } from "../connection/entity/user-connection.entity";
 
 const FIXTURE_YEAR = 2024;
 const PUBLIC_GAME = 930001;
@@ -32,6 +47,10 @@ describe("Journal access (MySQL)", () => {
     let playlog: JournalPlayLogService;
     let ownerId: string;
     let followerId: string;
+    let publicCaptureId: string;
+    let followersCaptureId: string;
+    let privateCaptureId: string;
+    let otherGameCaptureId: string;
 
     beforeAll(async () => {
         source = await createNotificationTestDataSource();
@@ -70,6 +89,30 @@ describe("Journal access (MySQL)", () => {
             { findAllByGameId: async () => [] } as any,
             { findAllObtainedByGameId: async () => [] } as any,
             {} as any,
+            new CapturesService(
+                source.getRepository(Capture),
+                source.getRepository(CaptureLike),
+                source.getRepository(CaptureSave),
+                source.getRepository(CaptureComment),
+                source.getRepository(CaptureSpoilerVote),
+                source.getRepository(CaptureReport),
+                source.getRepository(CaptureShowcase),
+                source.getRepository(CaptureAlbum),
+                source.getRepository(CaptureAlbumItem),
+                source.getRepository(Profile),
+                source.getRepository(Game),
+                source.getRepository(GameExternalGame),
+                source.getRepository(UserPlaytime),
+                source.getRepository(UserFollow),
+                source.getRepository(CollectionEntry),
+                source.getRepository(UserConnection),
+                {} as any,
+                {} as any,
+                {} as any,
+                { findSupporterUserIdsIn: async () => new Set() } as any,
+                { enqueue: async () => undefined } as any,
+                {} as any,
+            ),
         );
 
         ownerId = randomUUID();
@@ -116,10 +159,98 @@ describe("Journal access (MySQL)", () => {
                 [randomUUID(), gameId, ownerId, finishedAt, visibility],
             );
         }
+
+        publicCaptureId = randomUUID();
+        followersCaptureId = randomUUID();
+        privateCaptureId = randomUUID();
+        otherGameCaptureId = randomUUID();
+        const captureCols =
+            "(id, profileUserId, gameId, platformId, storageKey, originalFormat, mimeType, sizeBytes, width, height, capturedAt, moments, palette, visibility, createdAt, updatedAt)";
+        await source.query(`INSERT INTO capture ${captureCols} VALUES ?`, [
+            [
+                [
+                    publicCaptureId,
+                    ownerId,
+                    PUBLIC_GAME,
+                    6,
+                    "journal-public.webp",
+                    "PNG",
+                    "image/webp",
+                    100_000,
+                    1920,
+                    1080,
+                    new Date(`${FIXTURE_YEAR}-05-02T12:00:00Z`),
+                    JSON.stringify(["landscape"]),
+                    JSON.stringify(["#1B1F2A"]),
+                    CaptureVisibility.PUBLIC,
+                    new Date(`${FIXTURE_YEAR}-05-03T12:00:00Z`),
+                    new Date(`${FIXTURE_YEAR}-05-03T12:00:00Z`),
+                ],
+                [
+                    followersCaptureId,
+                    ownerId,
+                    PUBLIC_GAME,
+                    null,
+                    "journal-followers.webp",
+                    "PNG",
+                    "image/webp",
+                    100_000,
+                    1920,
+                    1080,
+                    new Date(`${FIXTURE_YEAR}-05-02T13:00:00Z`),
+                    JSON.stringify(["boss"]),
+                    JSON.stringify(["#3A7BD5"]),
+                    CaptureVisibility.FOLLOWERS,
+                    new Date(`${FIXTURE_YEAR}-05-03T12:00:00Z`),
+                    new Date(`${FIXTURE_YEAR}-05-03T12:00:00Z`),
+                ],
+                // No capturedAt: the playlog falls back to createdAt for its date.
+                [
+                    privateCaptureId,
+                    ownerId,
+                    PUBLIC_GAME,
+                    null,
+                    "journal-private.webp",
+                    "PNG",
+                    "image/webp",
+                    100_000,
+                    1920,
+                    1080,
+                    null,
+                    JSON.stringify(["funny"]),
+                    JSON.stringify(["#C5D8F5"]),
+                    CaptureVisibility.PRIVATE,
+                    new Date(`${FIXTURE_YEAR}-06-07T12:00:00Z`),
+                    new Date(`${FIXTURE_YEAR}-06-07T12:00:00Z`),
+                ],
+                // Same day as the public shot but belongs to another game.
+                [
+                    otherGameCaptureId,
+                    ownerId,
+                    FOLLOWERS_GAME,
+                    null,
+                    "journal-other-game.webp",
+                    "PNG",
+                    "image/webp",
+                    100_000,
+                    1920,
+                    1080,
+                    new Date(`${FIXTURE_YEAR}-05-02T14:00:00Z`),
+                    JSON.stringify(["endgame"]),
+                    JSON.stringify(["#F2B35E"]),
+                    CaptureVisibility.PUBLIC,
+                    new Date(`${FIXTURE_YEAR}-05-03T12:00:00Z`),
+                    new Date(`${FIXTURE_YEAR}-05-03T12:00:00Z`),
+                ],
+            ],
+        ]);
     });
 
     afterAll(async () => {
         if (!source?.isInitialized) return;
+        await source.query("DELETE FROM capture WHERE profileUserId = ?", [
+            ownerId,
+        ]);
         await source.query("DELETE FROM library WHERE userId = ?", [ownerId]);
         await source.query("DELETE FROM profile WHERE userId IN (?, ?)", [
             ownerId,
@@ -202,11 +333,12 @@ describe("Journal access (MySQL)", () => {
             PUBLIC_GAME,
             undefined,
         );
-        expect(visitorLog).toHaveLength(1);
-        expect(visitorLog[0].type).toBe(
-            JournalPlaylogItemType.COLLECTION_ENTRY_STATUS,
+        const visitorStatusGroups = visitorLog.filter(
+            (group) =>
+                group.type === JournalPlaylogItemType.COLLECTION_ENTRY_STATUS,
         );
-        expect(visitorLog[0].entries[0].gameId).toBe(PUBLIC_GAME);
+        expect(visitorStatusGroups).toHaveLength(1);
+        expect(visitorStatusGroups[0].entries[0].gameId).toBe(PUBLIC_GAME);
 
         const ownerLog = await playlog.getPlaylog(
             ownerId,
@@ -214,5 +346,48 @@ describe("Journal access (MySQL)", () => {
             ownerId,
         );
         expect(ownerLog[0].entries[0].gameId).toBe(PRIVATE_GAME);
+    });
+
+    const captureIds = (log: Awaited<ReturnType<typeof playlog.getPlaylog>>) =>
+        log
+            .filter((group) => group.type === JournalPlaylogItemType.CAPTURE)
+            .flatMap((group) => group.entries)
+            .map((entry) => entry.capture!.id);
+
+    it("shows every capture of the game to its owner, newest shot first", async () => {
+        const log = await playlog.getPlaylog(ownerId, PUBLIC_GAME, ownerId);
+        expect(captureIds(log)).toEqual([
+            privateCaptureId,
+            followersCaptureId,
+            publicCaptureId,
+        ]);
+        expect(captureIds(log)).not.toContain(otherGameCaptureId);
+    });
+
+    it("shows only public captures to an anonymous viewer", async () => {
+        const log = await playlog.getPlaylog(ownerId, PUBLIC_GAME, undefined);
+        expect(captureIds(log)).toEqual([publicCaptureId]);
+
+        const [captureGroup] = log.filter(
+            (group) => group.type === JournalPlaylogItemType.CAPTURE,
+        );
+        expect(captureGroup.date).toBe(`${FIXTURE_YEAR}-05-02`);
+        expect(captureGroup.platformIds).toEqual([6]);
+    });
+
+    it("shows public and followers-only captures to a follower", async () => {
+        const log = await playlog.getPlaylog(ownerId, PUBLIC_GAME, followerId);
+        expect(captureIds(log)).toEqual([followersCaptureId, publicCaptureId]);
+    });
+
+    it("dates a capture without capturedAt by its createdAt", async () => {
+        const log = await playlog.getPlaylog(ownerId, PUBLIC_GAME, ownerId);
+        const privateGroup = log.find((group) =>
+            group.entries.some(
+                (entry) => entry.capture?.id === privateCaptureId,
+            ),
+        );
+        expect(privateGroup?.date).toBe(`${FIXTURE_YEAR}-06-07`);
+        expect(privateGroup?.type).toBe(JournalPlaylogItemType.CAPTURE);
     });
 });

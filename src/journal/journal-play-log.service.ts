@@ -11,6 +11,7 @@ import { JournalPlaylogItemType } from "./journal.constants";
 import dayjs from "dayjs";
 import { GameAchievementWithObtainedInfo } from "../game/game-achievement/dto/game-obtained-achievement.dto";
 import { GameObtainedAchievementService } from "../game/game-achievement/game-obtained-achievement.service";
+import { CapturesService } from "../captures/captures.service";
 
 @Injectable()
 export class JournalPlayLogService {
@@ -19,6 +20,7 @@ export class JournalPlayLogService {
         private readonly gameAchievementsService: GameAchievementService,
         private readonly gameAchievementsObtainedService: GameObtainedAchievementService,
         private readonly playtimeHistoryService: PlaytimeHistoryService,
+        private readonly capturesService: CapturesService,
     ) {}
 
     async getPlaylog(
@@ -54,13 +56,35 @@ export class JournalPlayLogService {
                 };
             },
         );
-        const playlogAchievements = await this.getPlaylogAchievements(
-            userId,
-            gameId,
-            viewerUserId,
+        const [playlogAchievements, playlogCaptures] = await Promise.all([
+            this.getPlaylogAchievements(userId, gameId, viewerUserId),
+            this.capturesService.findAllForJournal(
+                userId,
+                gameId,
+                viewerUserId,
+            ),
+        ]);
+
+        const captureEntries = playlogCaptures.map(
+            (capture): JournalPlaylogEntryDto => ({
+                date: dayjs(capture.capturedAt ?? capture.createdAt).format(
+                    "YYYY-MM-DD",
+                ),
+                type: JournalPlaylogItemType.CAPTURE,
+                capture,
+                // Captures without a platform must still group under the entry's platforms.
+                platformIds:
+                    capture.platformId != null
+                        ? [capture.platformId]
+                        : collectionEntry.ownedPlatforms.map((op) => op.id),
+                gameId,
+            }),
         );
 
-        const playlogEntries = statusRelatedEntries.concat(playlogAchievements);
+        const playlogEntries = statusRelatedEntries.concat(
+            playlogAchievements,
+            captureEntries,
+        );
 
         const groupedEntries = new Map<string, JournalPlaylogEntryDto[]>();
 

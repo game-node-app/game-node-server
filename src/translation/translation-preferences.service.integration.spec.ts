@@ -173,7 +173,12 @@ describe("Translation preferences persistence (MySQL)", () => {
             keepOriginal: ["pt"],
         });
 
-        const readService = new TranslationReadService(dataSource, {} as any);
+        const readService = new TranslationReadService(
+            dataSource,
+            {} as any,
+            {} as any,
+            {} as any,
+        );
 
         await expect(
             readService.findTranslations(userId, {
