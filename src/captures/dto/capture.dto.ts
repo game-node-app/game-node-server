@@ -319,6 +319,61 @@ export class CaptureResponseDto {
     hasViewerFlaggedSpoiler: boolean;
 }
 
+export class CaptureUploadAcceptedDto {
+    @ApiProperty()
+    id: string;
+
+    @ApiProperty({ enum: ["processing"] })
+    processingStatus: "processing";
+
+    @ApiPropertyOptional({ type: String, nullable: true, maxLength: 255 })
+    originalFilename: string | null;
+
+    @ApiProperty({ example: 2_048_576, description: "Original upload size" })
+    sizeBytes: number;
+}
+
+export class CaptureProcessingItemDto {
+    @ApiProperty()
+    id: string;
+
+    @ApiPropertyOptional({ type: String, nullable: true, maxLength: 255 })
+    originalFilename: string | null;
+
+    @ApiPropertyOptional({ type: Number, nullable: true })
+    gameId: number | null;
+
+    @ApiProperty({ enum: ["processing", "failed"] })
+    processingStatus: "processing" | "failed";
+
+    @ApiPropertyOptional({
+        type: String,
+        nullable: true,
+        enum: ["invalid_image", "processing_failed", null],
+    })
+    processingError: "invalid_image" | "processing_failed" | null;
+
+    @ApiProperty({ type: String, format: "date-time" })
+    createdAt: Date;
+}
+
+export class CaptureProcessingStatusResponseDto {
+    @ApiProperty({ type: [CaptureProcessingItemDto] })
+    processing: CaptureProcessingItemDto[];
+
+    @ApiProperty({ type: [CaptureProcessingItemDto] })
+    failed: CaptureProcessingItemDto[];
+
+    @ApiProperty()
+    processingCount: number;
+
+    @ApiProperty()
+    failedCount: number;
+
+    @ApiProperty({ example: 30 })
+    maxProcessing: number;
+}
+
 export class UploadCaptureBodyDto {
     @ApiPropertyOptional({ type: Number, example: 1029 })
     @IsOptional()

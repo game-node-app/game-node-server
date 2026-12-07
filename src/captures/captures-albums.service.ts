@@ -11,6 +11,7 @@ import { ContentTranslationQueueService } from "../translation/content-translati
 import { ContentTranslationSourceType } from "../translation/translation.registry";
 import {
     CAPTURE_FREE_ALBUM_LIMIT,
+    CaptureProcessingStatus,
     CaptureVisibility,
 } from "./captures.constants";
 import {
@@ -39,6 +40,7 @@ interface AlbumItemVisibilityRow {
     albumVisibility: CaptureVisibility;
     captureProfileUserId: string;
     captureVisibility: CaptureVisibility;
+    captureProcessingStatus: CaptureProcessingStatus;
 }
 
 @Injectable()
@@ -91,6 +93,7 @@ export class CapturesAlbumsService {
                     id: true,
                     profileUserId: true,
                     visibility: true,
+                    processingStatus: true,
                     storageKey: true,
                     capturedAt: true,
                     createdAt: true,
@@ -129,7 +132,14 @@ export class CapturesAlbumsService {
         );
         const itemsByAlbum = new Map<string, CaptureAlbumItem[]>();
         for (const item of items) {
-            if (!item.capture || !visibleIds.has(item.captureId)) continue;
+            if (
+                !item.capture ||
+                item.capture.processingStatus !==
+                    CaptureProcessingStatus.READY ||
+                !visibleIds.has(item.captureId)
+            ) {
+                continue;
+            }
             const list = itemsByAlbum.get(item.albumId) ?? [];
             list.push(item);
             itemsByAlbum.set(item.albumId, list);
@@ -316,6 +326,7 @@ export class CapturesAlbumsService {
             .addSelect("album.visibility", "albumVisibility")
             .addSelect("capture.profileUserId", "captureProfileUserId")
             .addSelect("capture.visibility", "captureVisibility")
+            .addSelect("capture.processingStatus", "captureProcessingStatus")
             .where("item.id IN (:...itemIds)", { itemIds })
             .getRawMany();
         const context = await this.hydrationHelper.resolveViewerContext(
@@ -329,6 +340,8 @@ export class CapturesAlbumsService {
         return rows
             .filter(
                 (row) =>
+                    row.captureProcessingStatus ===
+                        CaptureProcessingStatus.READY &&
                     this.canViewAlbum(
                         {
                             profileUserId: row.albumProfileUserId,
@@ -613,7 +626,10 @@ export class CapturesAlbumsService {
             viewerContext,
         );
         return items.filter(
-            (item) => item.capture && visibleIds.has(item.captureId),
+            (item) =>
+                item.capture?.processingStatus ===
+                    CaptureProcessingStatus.READY &&
+                visibleIds.has(item.captureId),
         );
     }
 
@@ -642,7 +658,8 @@ export class CapturesAlbumsService {
             coverCapture,
             coverImages: items
                 .slice(0, ALBUM_COVER_IMAGE_LIMIT)
-                .map((item) => item.capture.storageKey),
+                // Items are filtered to `ready` captures, so the key exists.
+                .map((item) => item.capture.storageKey!),
             earliestYear: years.length > 0 ? Math.min(...years) : null,
             latestYear: years.length > 0 ? Math.max(...years) : null,
             primaryGameName:
@@ -679,7 +696,10 @@ export class CapturesAlbumsService {
         if (captureIds.length === 0) return new Map();
 
         const captures = await this.captureRepository.find({
-            where: { id: In(captureIds) },
+            where: {
+                id: In(captureIds),
+                processingStatus: CaptureProcessingStatus.READY,
+            },
         });
         const captureById = new Map(
             captures.map((capture) => [capture.id, capture]),

@@ -3,7 +3,11 @@ import {
     ForbiddenException,
     NotFoundException,
 } from "@nestjs/common";
-import { CaptureVisibility, ShowcaseLayout } from "./captures.constants";
+import {
+    CaptureProcessingStatus,
+    CaptureVisibility,
+    ShowcaseLayout,
+} from "./captures.constants";
 import { CapturesAlbumsService } from "./captures-albums.service";
 import {
     CapturesShowcaseService,
@@ -29,6 +33,7 @@ function captureFixture(overrides: Record<string, unknown> = {}) {
         gameId: 10,
         gameName: "Hollow Knight",
         visibility: CaptureVisibility.PUBLIC,
+        processingStatus: CaptureProcessingStatus.READY,
         crop: null,
         storageKey: `${id}.webp`,
         isSpoiler: false,
@@ -1394,6 +1399,7 @@ describe("CapturesAlbumsService translation support", () => {
                 albumProfileUserId: "owner",
                 albumVisibility: CaptureVisibility.PUBLIC,
                 captureProfileUserId: "owner",
+                captureProcessingStatus: CaptureProcessingStatus.READY,
                 captureVisibility: CaptureVisibility.PUBLIC,
             },
             {
@@ -1401,6 +1407,7 @@ describe("CapturesAlbumsService translation support", () => {
                 albumProfileUserId: "owner",
                 albumVisibility: CaptureVisibility.PUBLIC,
                 captureProfileUserId: "owner",
+                captureProcessingStatus: CaptureProcessingStatus.READY,
                 captureVisibility: CaptureVisibility.FOLLOWERS,
             },
             {
@@ -1408,6 +1415,7 @@ describe("CapturesAlbumsService translation support", () => {
                 albumProfileUserId: "owner",
                 albumVisibility: CaptureVisibility.PUBLIC,
                 captureProfileUserId: "owner",
+                captureProcessingStatus: CaptureProcessingStatus.READY,
                 captureVisibility: CaptureVisibility.PRIVATE,
             },
             {
@@ -1415,6 +1423,7 @@ describe("CapturesAlbumsService translation support", () => {
                 albumProfileUserId: "owner",
                 albumVisibility: CaptureVisibility.FOLLOWERS,
                 captureProfileUserId: "owner",
+                captureProcessingStatus: CaptureProcessingStatus.READY,
                 captureVisibility: CaptureVisibility.PUBLIC,
             },
         ];
