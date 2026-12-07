@@ -67,13 +67,11 @@ export class ProfileService {
     private async storeImage(
         userId: string,
         file: Express.Multer.File,
-    ): Promise<{ fileName: string; fileExt: string }> {
+    ): Promise<{ fileName: string; fileExt: string; contentType?: string }> {
         try {
-            const { fileName, fileExt } = await this.uploadService.save(
-                userId,
-                file,
-            );
-            return { fileName, fileExt };
+            const { fileName, fileExt, contentType } =
+                await this.uploadService.save(userId, file);
+            return { fileName, fileExt, contentType };
         } catch (e) {
             if (e instanceof HttpException) throw e;
             this.logger.error(e);
@@ -130,7 +128,7 @@ export class ProfileService {
                     const imageDetails = {
                         encoding: file.encoding,
                         filename: stored.fileName,
-                        mimetype: file.mimetype,
+                        mimetype: stored.contentType ?? file.mimetype,
                         extension: stored.fileExt,
                         size: file.size,
                     };

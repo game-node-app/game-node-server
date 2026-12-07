@@ -93,10 +93,17 @@ function updateFixture() {
         },
     };
     const upload = {
-        save: jest.fn(async () => ({
-            fileName: "new-avatar",
-            fileExt: "png",
-        })),
+        save: jest.fn(
+            async (): Promise<{
+                fileName: string;
+                fileExt: string;
+                contentType?: string;
+            }> => ({
+                fileName: "new-avatar",
+                fileExt: "png",
+                contentType: "image/png",
+            }),
+        ),
         delete: jest.fn(async (key: string) => {
             events.push(`delete-object:${key}`);
         }),
@@ -365,6 +372,28 @@ describe("ProfileService", () => {
                 ["old-avatar.png"],
                 ["old-video.mp4"],
             ]);
+        });
+
+        it("persists the verified contentType returned by UploadService instead of the client MIME type", async () => {
+            const fixture = updateFixture();
+            fixture.upload.save.mockResolvedValue({
+                fileName: "new-avatar",
+                fileExt: "png",
+                contentType: "image/png",
+            });
+
+            await fixture.service.updateProfileImage("user-1", dto, {
+                ...imageFile(),
+                mimetype: "text/html",
+            });
+
+            expect(fixture.avatars.create).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    filename: "new-avatar",
+                    extension: "png",
+                    mimetype: "image/png",
+                }),
+            );
         });
     });
 

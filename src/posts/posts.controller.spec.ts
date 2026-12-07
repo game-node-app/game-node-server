@@ -42,4 +42,39 @@ describe("PostsController image upload", () => {
         expect(response.status).toBe(413);
         expect(uploadPostImage).not.toHaveBeenCalled();
     }, 30_000);
+
+    it.each([
+        ["image/svg+xml", "a.svg"],
+        ["text/html; x=image", "a.html"],
+    ])(
+        "rejects unsafe declared MIME type %s with 400",
+        async (contentType, filename) => {
+            const response = await request(app.getHttpServer())
+                .post("/posts/repository/image")
+                .attach("file", Buffer.from("<svg></svg>"), {
+                    filename,
+                    contentType,
+                });
+
+            expect(response.status).toBe(400);
+            expect(uploadPostImage).not.toHaveBeenCalled();
+        },
+    );
+
+    it.each([
+        ["image/jpeg", "a.jpg"],
+        ["image/png", "a.png"],
+        ["image/webp", "a.webp"],
+        ["image/gif", "a.gif"],
+    ])("accepts safe raster MIME type %s", async (contentType, filename) => {
+        const response = await request(app.getHttpServer())
+            .post("/posts/repository/image")
+            .attach("file", Buffer.from("img"), {
+                filename,
+                contentType,
+            });
+
+        expect(response.status).toBe(201);
+        expect(uploadPostImage).toHaveBeenCalledTimes(1);
+    });
 });
