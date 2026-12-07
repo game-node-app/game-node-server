@@ -173,6 +173,14 @@ export class CaptureResponseDto {
     @ApiProperty({ description: "Renderable image URL (the storage key)" })
     imageUrl: string;
 
+    @ApiPropertyOptional({
+        type: String,
+        nullable: true,
+        description:
+            "Storage key of the link-preview JPEG (at most 1200px and 300 KB)",
+    })
+    previewImageUrl: string | null;
+
     @ApiPropertyOptional({ type: String, nullable: true, maxLength: 255 })
     originalFilename: string | null;
 

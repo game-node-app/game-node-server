@@ -36,7 +36,8 @@
         "test:search:services:down": "docker compose -p search-api-test -f test/search/docker-compose.yml down -v",
         "test:search:integration": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config test/search/jest-integration.json --runInBand",
         "igdb:catalog": "ts-node scripts/igdb-catalog.ts",
-        "seed:notifications": "ts-node scripts/seed-example-notifications.ts"
+        "seed:notifications": "ts-node scripts/seed-example-notifications.ts",
+        "captures:previews": "ts-node scripts/capture-previews.ts"
     },
     "dependencies": {
         "@aws-sdk/client-s3": "^3.758.0",

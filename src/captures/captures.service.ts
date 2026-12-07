@@ -58,6 +58,8 @@ import {
     ShowcaseLayout,
 } from "./captures.constants";
 import {
+    CAPTURE_PREVIEW_EXTENSION,
+    CAPTURE_PREVIEW_MIME_TYPE,
     CapturesImageService,
     ParsedCaptureFilename,
 } from "./captures-image.service";
@@ -489,6 +491,7 @@ export class CapturesService {
                 storageKey: capture.storageKey,
                 // Clients render storage keys through the shared upload helper.
                 imageUrl: capture.storageKey,
+                previewImageUrl: capture.previewStorageKey ?? null,
                 originalFilename: capture.originalFilename ?? null,
                 originalFormat: capture.originalFormat,
                 mimeType: capture.mimeType,
@@ -742,12 +745,20 @@ export class CapturesService {
             quota.isSupporter,
         );
 
-        const stored = await this.uploadService.saveBuffer(
-            userId,
-            processed.outputBuffer,
-            processed.outputMimeType,
-            processed.outputExtension,
-        );
+        const [stored, storedPreview] = await Promise.all([
+            this.uploadService.saveBuffer(
+                userId,
+                processed.outputBuffer,
+                processed.outputMimeType,
+                processed.outputExtension,
+            ),
+            this.uploadService.saveBuffer(
+                userId,
+                processed.previewBuffer,
+                CAPTURE_PREVIEW_MIME_TYPE,
+                CAPTURE_PREVIEW_EXTENSION,
+            ),
+        ]);
 
         const parsed = this.capturesImageService.parseFilenameMetadata(
             file.originalname ?? "",
@@ -782,6 +793,7 @@ export class CapturesService {
                     platformId: null,
                     platformLabel: body.platformLabel ?? parsed.platformLabel,
                     storageKey: stored.fileNameWithExtension,
+                    previewStorageKey: storedPreview.fileNameWithExtension,
                     originalFilename: file.originalname ?? null,
                     originalFormat: processed.originalFormat,
                     mimeType: processed.outputMimeType,
@@ -816,15 +828,12 @@ export class CapturesService {
                     (error.driverError as { code?: string } | undefined)
                         ?.code === "ER_DUP_ENTRY"
                 ) {
-                    try {
-                        await this.uploadService.delete(
-                            stored.fileNameWithExtension,
-                        );
-                    } catch (cleanupError) {
-                        this.logger.warn(
-                            `Failed to delete duplicate capture object ${stored.fileNameWithExtension}: ${cleanupError}`,
-                        );
-                    }
+                    await Promise.all([
+                        this.deleteStorageObject(stored.fileNameWithExtension),
+                        this.deleteStorageObject(
+                            storedPreview.fileNameWithExtension,
+                        ),
+                    ]);
                     throw this.alreadyImportedException();
                 }
                 throw error;
@@ -1519,6 +1528,7 @@ export class CapturesService {
 
         await Promise.all([
             this.deleteStorageObject(capture.storageKey),
+            this.deleteStorageObject(capture.previewStorageKey),
             this.removeCaptureFromShowcase(userId, [capture.id]),
         ]);
         await this.captureRepository.delete({ id: capture.id });
@@ -1621,9 +1631,10 @@ export class CapturesService {
             }
             case CaptureBulkAction.DELETE: {
                 await Promise.all([
-                    ...captures.map((capture) =>
+                    ...captures.flatMap((capture) => [
                         this.deleteStorageObject(capture.storageKey),
-                    ),
+                        this.deleteStorageObject(capture.previewStorageKey),
+                    ]),
                     this.removeCaptureFromShowcase(userId, captureIds),
                 ]);
                 await this.captureRepository.delete({
@@ -2731,7 +2742,10 @@ export class CapturesService {
     }
 
     /** Missing S3 objects must never block the database delete. */
-    private async deleteStorageObject(storageKey: string): Promise<void> {
+    private async deleteStorageObject(
+        storageKey: string | null,
+    ): Promise<void> {
+        if (!storageKey) return;
         try {
             await this.uploadService.delete(storageKey);
         } catch (error) {
