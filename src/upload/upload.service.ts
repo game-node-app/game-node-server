@@ -9,7 +9,10 @@ import crypto from "crypto";
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import mimetype from "mime-types";
-import { ImageCompressorService } from "./image-compressor/image-compressor.service";
+import {
+    ALLOWED_IMAGE_FORMATS,
+    ImageCompressorService,
+} from "./image-compressor/image-compressor.service";
 
 @Injectable()
 export class UploadService {
@@ -39,19 +42,19 @@ export class UploadService {
     }
 
     async save(userId: string, file: Express.Multer.File) {
+        const { buffer: compressedBuffer, format } =
+            await this.imageCompressorService.compressWithFormat(file.buffer);
+        // Derive extension and Content-Type from the decoded bytes, never from the client's MIME header.
+        const { extension: fileExt, contentType } =
+            ALLOWED_IMAGE_FORMATS[format];
         const fileName = crypto.randomBytes(16).toString("hex");
-        const fileExt = mimetype.extension(file.mimetype) || "jpeg";
         const fileNameWithExtension = `${fileName}.${fileExt}`;
-
-        const compressedBuffer = await this.imageCompressorService.compress(
-            file.buffer,
-        );
 
         const command = new PutObjectCommand({
             Bucket: this.BUCKET_NAME,
             Body: compressedBuffer,
             Key: fileNameWithExtension,
-            ContentType: file.mimetype,
+            ContentType: contentType,
             Metadata: {
                 userId: userId,
             },
@@ -63,6 +66,7 @@ export class UploadService {
             fileNameWithExtension: fileNameWithExtension,
             fileName,
             fileExt,
+            contentType,
         } as const;
     }
 

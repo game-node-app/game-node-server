@@ -79,7 +79,7 @@ export class PostsController {
                 fileIsRequired: true,
                 validators: [
                     new FileTypeValidator({
-                        fileType: "image",
+                        fileType: /^image\/(jpe?g|png|webp|gif)$/i,
                     }),
                     new MaxFileSizeValidator({
                         maxSize: POST_IMAGE_MAX_BYTES,
