@@ -31,4 +31,35 @@ describe("ImageCompressorService", () => {
 
         expect((await sharp(output).metadata()).format).toBe("jpeg");
     });
+
+    it("rejects SVG uploads with 400", async () => {
+        const svg = Buffer.from(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><script>alert(1)</script></svg>',
+        );
+
+        await expect(service.compressWithFormat(svg)).rejects.toBeInstanceOf(
+            BadRequestException,
+        );
+    });
+
+    it("rejects undecodable non-image content with 400", async () => {
+        const html = Buffer.from("<html><script>alert(1)</script></html>");
+
+        await expect(service.compressWithFormat(html)).rejects.toBeInstanceOf(
+            BadRequestException,
+        );
+    });
+
+    it("accepts safe raster formats and reports the decoded format", async () => {
+        const webp = await sharp({
+            create: { width: 8, height: 8, channels: 3, background: "#000" },
+        })
+            .webp()
+            .toBuffer();
+
+        const result = await service.compressWithFormat(webp);
+
+        expect(result.format).toBe("webp");
+        expect(result.buffer).toEqual(webp);
+    });
 });
