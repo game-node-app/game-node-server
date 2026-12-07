@@ -126,6 +126,10 @@ export class Capture {
     @Column({ type: "varchar", length: 255 })
     storageKey: string;
 
+    /** Object key of the link-preview JPEG; null until `capture-previews` backfills old rows. */
+    @Column({ type: "varchar", length: 255, nullable: true })
+    previewStorageKey: string | null;
+
     @Column({ type: "varchar", length: 255, nullable: true })
     originalFilename: string | null;
 

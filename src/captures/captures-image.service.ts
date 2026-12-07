@@ -16,6 +16,14 @@ export const CAPTURE_OUTPUT_EXTENSION = "webp";
 export const CAPTURE_NON_SUPPORTER_QUALITY = 86;
 export const CAPTURE_SUPPORTER_QUALITY = 95;
 
+/** Link-preview rendition: JPEG because every chat app renders it. */
+export const CAPTURE_PREVIEW_MAX_DIMENSION = 1200;
+export const CAPTURE_PREVIEW_MIME_TYPE = "image/jpeg";
+export const CAPTURE_PREVIEW_EXTENSION = "jpg";
+/** WhatsApp and others drop link previews over roughly 300 KB. */
+export const CAPTURE_PREVIEW_MAX_BYTES = 300_000;
+const CAPTURE_PREVIEW_QUALITIES = [80, 60, 40];
+
 const PALETTE_SAMPLE_SIZE = 36;
 const PALETTE_SIZE = 6;
 const PALETTE_DISTINCT_THRESHOLD = 64;
@@ -36,6 +44,8 @@ export interface ProcessedCaptureImage {
     palette: string[];
     /** EXIF `DateTimeOriginal`/`DateTime`, when the source carries one. */
     capturedAt: Date | null;
+    /** Link-preview JPEG (see `createPreview`). */
+    previewBuffer: Buffer;
 }
 
 export interface ParsedCaptureFilename {
@@ -223,7 +233,7 @@ export class CapturesImageService {
         }
 
         // No `withMetadata()`: re-encoding drops EXIF, GPS and the ICC profile.
-        const [{ data, info }, palette] = await Promise.all([
+        const [{ data, info }, palette, previewBuffer] = await Promise.all([
             pipeline
                 .webp(
                     isSupporter
@@ -235,6 +245,7 @@ export class CapturesImageService {
                 )
                 .toBuffer({ resolveWithObject: true }),
             palettePromise,
+            this.createPreview(decoded),
         ]);
 
         return {
@@ -247,7 +258,30 @@ export class CapturesImageService {
             originalFormat,
             palette,
             capturedAt: extractExifDate(metadata.exif),
+            previewBuffer,
         };
+    }
+
+    /**
+     * Encodes the link-preview JPEG (at most 1200px, no metadata), lowering the quality until
+     * it fits `CAPTURE_PREVIEW_MAX_BYTES`. `source` must already be oriented.
+     */
+    async createPreview(source: sharp.Sharp): Promise<Buffer> {
+        let preview: Buffer = Buffer.alloc(0);
+        for (const quality of CAPTURE_PREVIEW_QUALITIES) {
+            preview = await source
+                .clone()
+                .resize({
+                    width: CAPTURE_PREVIEW_MAX_DIMENSION,
+                    height: CAPTURE_PREVIEW_MAX_DIMENSION,
+                    fit: "inside",
+                    withoutEnlargement: true,
+                })
+                .jpeg({ quality, mozjpeg: true })
+                .toBuffer();
+            if (preview.length <= CAPTURE_PREVIEW_MAX_BYTES) break;
+        }
+        return preview;
     }
 
     /**
