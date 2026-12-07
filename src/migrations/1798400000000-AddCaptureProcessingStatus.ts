@@ -23,9 +23,6 @@ export class AddCaptureProcessingStatus1798400000000
             "ALTER TABLE `capture` ADD `processingError` varchar(64) DEFAULT NULL",
         );
         await queryRunner.query(
-            "ALTER TABLE `capture` ADD `pinToShowcase` tinyint NOT NULL DEFAULT 0",
-        );
-        await queryRunner.query(
             "CREATE INDEX `IDX_capture_profile_status_created` ON `capture` (`profileUserId`, `processingStatus`, `createdAt`)",
         );
     }
@@ -43,9 +40,6 @@ export class AddCaptureProcessingStatus1798400000000
         }
         await queryRunner.query(
             "DROP INDEX `IDX_capture_profile_status_created` ON `capture`",
-        );
-        await queryRunner.query(
-            "ALTER TABLE `capture` DROP COLUMN `pinToShowcase`",
         );
         await queryRunner.query(
             "ALTER TABLE `capture` DROP COLUMN `processingError`",
