@@ -74,11 +74,13 @@ describe("TranslationReadService (MySQL)", () => {
             dataSource.getRepository(UserFollow),
             undefined as any,
             undefined as any,
+            dataSource,
             undefined as any,
             undefined as any,
             undefined as any,
             billingStub as any,
             { enqueue } as any,
+            undefined as any,
         );
         const capturesAlbumsService = new CapturesAlbumsService(
             dataSource.getRepository(CaptureAlbum),

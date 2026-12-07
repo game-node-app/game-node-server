@@ -150,6 +150,17 @@ describe("CapturesImageService", () => {
                 ),
             ).rejects.toBeInstanceOf(BadRequestException);
         });
+
+        it("treats a header-valid image with broken pixels as a client error", async () => {
+            const source = await solidPng(32, 32, "#000000");
+            const idatType = source.indexOf(Buffer.from("IDAT"));
+            const truncated = source.subarray(0, idatType + 4);
+
+            expect((await sharp(truncated).metadata()).width).toBe(32);
+            await expect(
+                service.processUpload(truncated, PNG_MIME, false),
+            ).rejects.toBeInstanceOf(BadRequestException);
+        });
     });
 
     describe("assertCapturableSource", () => {

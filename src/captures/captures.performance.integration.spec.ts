@@ -578,11 +578,13 @@ describe("captures endpoints performance (MySQL 8.4)", () => {
             source.getRepository(UserFollow),
             source.getRepository(CollectionEntry),
             source.getRepository(UserConnection),
+            source,
             uploadStub,
             imageService,
             steamSyncStub,
             billingStub,
             contentTranslationQueueStub,
+            { enqueue: async () => undefined } as any,
         );
 
         showcaseService = new CapturesShowcaseService(

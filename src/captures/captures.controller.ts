@@ -15,11 +15,13 @@ import {
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
 import {
+    ApiAcceptedResponse,
     ApiConsumes,
     ApiCreatedResponse,
     ApiNoContentResponse,
     ApiOkResponse,
     ApiTags,
+    ApiTooManyRequestsResponse,
 } from "@nestjs/swagger";
 import { AuthGuard } from "../auth/auth.guard";
 import { Public } from "../auth/public.decorator";
@@ -31,8 +33,10 @@ import {
     BulkCaptureActionResponseDto,
     CaptureCommentResponseDto,
     CaptureFeedQueryDto,
+    CaptureProcessingStatusResponseDto,
     CaptureQuotaResponseDto,
     CaptureResponseDto,
+    CaptureUploadAcceptedDto,
     CreateCaptureCommentDto,
     DetectCaptureContextRequestDto,
     DetectCaptureContextResponseDto,
@@ -75,7 +79,22 @@ export class CapturesController {
             limits: { fileSize: CAPTURE_MAX_FILE_SIZE_BYTES, files: 1 },
         }),
     )
-    @ApiCreatedResponse({ type: CaptureResponseDto })
+    @HttpCode(HttpStatus.ACCEPTED)
+    @ApiAcceptedResponse({ type: CaptureUploadAcceptedDto })
+    @ApiTooManyRequestsResponse({
+        description:
+            "The daily upload limit or the processing backlog limit was reached.",
+        schema: {
+            example: {
+                statusCode: 429,
+                code: "CAPTURE_PROCESSING_BACKLOG",
+                message: "Too many captures are still processing.",
+                processingCount: 30,
+                maxProcessing: 30,
+                retryAfterSeconds: 5,
+            },
+        },
+    })
     async upload(
         @Session() session: SessionContainer,
         @Body() body: UploadCaptureBodyDto,
@@ -98,6 +117,12 @@ export class CapturesController {
     @ApiOkResponse({ type: CaptureQuotaResponseDto })
     async getQuota(@Session() session: SessionContainer) {
         return this.capturesService.getQuota(session.getUserId());
+    }
+
+    @Get("processing")
+    @ApiOkResponse({ type: CaptureProcessingStatusResponseDto })
+    async getProcessingStatus(@Session() session: SessionContainer) {
+        return this.capturesService.getProcessingStatus(session.getUserId());
     }
 
     @Get("import/steam")

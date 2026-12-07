@@ -79,6 +79,7 @@ export class UploadService {
         buffer: Buffer,
         contentType: string,
         extension?: string,
+        cacheControl = "public, max-age=31536000, immutable",
     ) {
         const fileName = crypto.randomBytes(16).toString("hex");
         const fileExt = extension || mimetype.extension(contentType) || "webp";
@@ -89,7 +90,7 @@ export class UploadService {
             Body: buffer,
             Key: fileNameWithExtension,
             ContentType: contentType,
-            CacheControl: "public, max-age=31536000, immutable",
+            CacheControl: cacheControl,
             Metadata: {
                 userId: userId,
             },
