@@ -14,3 +14,24 @@ export interface GameStatsResponse {
         achievements: Achievement[];
     };
 }
+
+/** One `IPublishedFileService/GetUserFiles` item, screenshot fields only. */
+export interface SteamPublishedFile {
+    publishedfileid: string;
+    consumer_appid: number;
+    file_url: string;
+    preview_url?: string;
+    time_created: number;
+    title?: string;
+    /** 0 = public. */
+    visibility: number;
+    image_width?: number;
+    image_height?: number;
+    file_size?: string;
+    spoiler_tag?: boolean;
+}
+
+export interface SteamPublishedFilesResponse {
+    total: number;
+    items: SteamPublishedFile[];
+}

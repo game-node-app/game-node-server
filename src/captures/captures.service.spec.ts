@@ -1,0 +1,1594 @@
+import {
+    BadRequestException,
+    HttpException,
+    NotFoundException,
+    ServiceUnavailableException,
+} from "@nestjs/common";
+import { In, QueryFailedError } from "typeorm";
+import { BillingService } from "../billing/billing.service";
+import { Profile } from "../profile/entities/profile.entity";
+import { SteamSyncService } from "../sync/steam/steam-sync.service";
+import { ContentTranslationQueueService } from "../translation/content-translation-queue.service";
+import { ContentTranslationSourceType } from "../translation/translation.registry";
+import { UploadService } from "../upload/upload.service";
+import {
+    CAPTURE_COMMUNITY_SPOILER_FLAG_THRESHOLD,
+    CAPTURE_FREE_DAILY_UPLOAD_LIMIT,
+    CAPTURE_FREE_QUOTA_BYTES,
+    CAPTURE_JOURNAL_MAX_ITEMS,
+    CAPTURE_STEAM_IMPORT_PAGE_SIZE,
+    CAPTURE_SUPPORTER_QUOTA_BYTES,
+    CaptureBulkAction,
+    CaptureSource,
+    CaptureVisibility,
+} from "./captures.constants";
+import { CapturesImageService } from "./captures-image.service";
+import { CapturesService } from "./captures.service";
+import {
+    BulkCaptureActionDto,
+    CaptureFeedQueryDto,
+    FindUserCapturesQueryDto,
+    UploadCaptureBodyDto,
+} from "./dto/capture.dto";
+import { CaptureAlbumItem } from "./entities/capture-album-item.entity";
+import { CaptureAlbum } from "./entities/capture-album.entity";
+import { CaptureComment } from "./entities/capture-comment.entity";
+import { Capture } from "./entities/capture.entity";
+import { CaptureShowcase } from "./entities/capture-showcase.entity";
+
+const GIGABYTE = 1024 * 1024 * 1024;
+const NOW = new Date("2026-01-01T12:00:00.000Z");
+
+type RepositoryMock = {
+    find: jest.Mock;
+    findOne: jest.Mock;
+    findOneBy: jest.Mock;
+    findAndCount: jest.Mock;
+    create: jest.Mock;
+    save: jest.Mock;
+    insert: jest.Mock;
+    upsert: jest.Mock;
+    update: jest.Mock;
+    delete: jest.Mock;
+    count: jest.Mock;
+    createQueryBuilder: jest.Mock;
+};
+
+function repositoryMock(): RepositoryMock {
+    return {
+        find: jest.fn(),
+        findOne: jest.fn(),
+        findOneBy: jest.fn(),
+        findAndCount: jest.fn(),
+        create: jest.fn((value: unknown) => value),
+        save: jest.fn(async (value: unknown) => value),
+        insert: jest.fn(),
+        upsert: jest.fn(),
+        update: jest.fn(),
+        delete: jest.fn(),
+        count: jest.fn(),
+        createQueryBuilder: jest.fn(),
+    };
+}
+
+function queryBuilderMock() {
+    const builder: Record<string, jest.Mock> = {};
+    for (const method of [
+        "select",
+        "addSelect",
+        "where",
+        "andWhere",
+        "orWhere",
+        "innerJoin",
+        "innerJoinAndSelect",
+        "leftJoinAndSelect",
+        "orderBy",
+        "addOrderBy",
+        "offset",
+        "limit",
+        "getRawOne",
+        "getRawMany",
+        "getOne",
+        "getMany",
+        "getManyAndCount",
+    ]) {
+        builder[method] = jest.fn(() => builder);
+    }
+    return builder;
+}
+
+function profileMock(userId: string, username = "rook"): Partial<Profile> {
+    return {
+        userId,
+        username,
+        avatar: null,
+        banner: null,
+    };
+}
+
+function captureMock(overrides: Partial<Capture> = {}): Capture {
+    return {
+        id: "capture-1",
+        profileUserId: "author-1",
+        gameId: 1,
+        platformId: null,
+        platformLabel: null,
+        storageKey: "file.webp",
+        originalFilename: "file.png",
+        originalFormat: "PNG",
+        mimeType: "image/webp",
+        sizeBytes: 1024,
+        width: 1920,
+        height: 1080,
+        capturedAt: null,
+        playtimeMinutesAtCapture: null,
+        playtimeSource: null,
+        achievementName: null,
+        achievementUnlockedOffsetMinutes: null,
+        caption: null,
+        moments: [],
+        crop: null,
+        palette: ["#112233"],
+        isSpoiler: false,
+        spoilerThresholdMinutes: null,
+        communitySpoilerFlags: 0,
+        visibility: CaptureVisibility.PUBLIC,
+        source: CaptureSource.UPLOAD,
+        externalId: null,
+        detectionNote: null,
+        likesCount: 0,
+        commentsCount: 0,
+        savesCount: 0,
+        createdAt: NOW,
+        updatedAt: NOW,
+        ...overrides,
+    } as Capture;
+}
+
+function uploadedFile(
+    overrides: Partial<Express.Multer.File> = {},
+): Express.Multer.File {
+    return {
+        fieldname: "file",
+        originalname: "HollowKnight_20260101120000.png",
+        encoding: "7bit",
+        mimetype: "image/png",
+        size: 2048,
+        buffer: Buffer.from("capture"),
+        destination: "",
+        filename: "",
+        path: "",
+        stream: undefined as never,
+        ...overrides,
+    } as Express.Multer.File;
+}
+
+function processedImage() {
+    return {
+        outputBuffer: Buffer.from("webp"),
+        outputMimeType: "image/webp" as const,
+        outputExtension: "webp" as const,
+        width: 1920,
+        height: 1080,
+        sizeBytes: 1024,
+        originalFormat: "PNG" as const,
+        palette: ["#112233", "#445566"],
+        capturedAt: null,
+    };
+}
+
+describe("CapturesService", () => {
+    const repositories = {
+        capture: repositoryMock(),
+        like: repositoryMock(),
+        save: repositoryMock(),
+        comment: repositoryMock(),
+        spoilerVote: repositoryMock(),
+        report: repositoryMock(),
+        showcase: repositoryMock(),
+        album: repositoryMock(),
+        albumItem: repositoryMock(),
+        profile: repositoryMock(),
+        game: repositoryMock(),
+        gameExternalGame: repositoryMock(),
+        playtime: repositoryMock(),
+        follow: repositoryMock(),
+        collectionEntry: repositoryMock(),
+        connection: repositoryMock(),
+    };
+    const uploadService = {
+        saveBuffer: jest.fn(),
+        delete: jest.fn(),
+    };
+    const imageService = {
+        parseFilenameMetadata: jest.fn(),
+        processUpload: jest.fn(),
+    };
+    const steamSyncService = {
+        getPublicScreenshots: jest.fn(),
+    };
+    const billingService = {
+        isSupporter: jest.fn(),
+        findSupporterUserIdsIn: jest.fn(),
+    };
+    const contentTranslationQueue = {
+        enqueue: jest.fn(async () => undefined),
+    };
+
+    let service: CapturesService;
+
+    beforeEach(() => {
+        jest.clearAllMocks();
+        for (const repository of Object.values(repositories)) {
+            for (const mock of Object.values(repository)) {
+                mock.mockClear();
+            }
+            repository.find.mockResolvedValue([]);
+            repository.findOne.mockResolvedValue(null);
+            repository.findOneBy.mockResolvedValue(null);
+            repository.findAndCount.mockResolvedValue([[], 0]);
+            repository.count.mockResolvedValue(0);
+            repository.update.mockResolvedValue({ affected: 0 });
+            repository.delete.mockResolvedValue({ affected: 0 });
+            repository.create.mockImplementation((value: unknown) => value);
+            repository.save.mockImplementation(async (value: unknown) => value);
+            repository.createQueryBuilder.mockReset();
+        }
+
+        billingService.isSupporter.mockResolvedValue(false);
+        billingService.findSupporterUserIdsIn.mockResolvedValue(new Set());
+        uploadService.delete.mockResolvedValue(undefined);
+        steamSyncService.getPublicScreenshots.mockResolvedValue({
+            total: 0,
+            items: [],
+        });
+        imageService.parseFilenameMetadata.mockReturnValue({
+            titleQuery: null,
+            capturedAt: null,
+            platformLabel: null,
+            detectionMethod: "unrecognized",
+        });
+        // No captures uploaded in the last 24 hours unless a test says otherwise.
+        repositories.capture.count.mockResolvedValue(0);
+
+        service = new CapturesService(
+            repositories.capture as never,
+            repositories.like as never,
+            repositories.save as never,
+            repositories.comment as never,
+            repositories.spoilerVote as never,
+            repositories.report as never,
+            repositories.showcase as never,
+            repositories.album as never,
+            repositories.albumItem as never,
+            repositories.profile as never,
+            repositories.game as never,
+            repositories.gameExternalGame as never,
+            repositories.playtime as never,
+            repositories.follow as never,
+            repositories.collectionEntry as never,
+            repositories.connection as never,
+            uploadService as unknown as UploadService,
+            imageService as unknown as CapturesImageService,
+            steamSyncService as unknown as SteamSyncService,
+            billingService as unknown as BillingService,
+            contentTranslationQueue as unknown as ContentTranslationQueueService,
+        );
+    });
+
+    const quotaQuery = (usedBytes: number, totalCaptures: number) => {
+        const builder = queryBuilderMock();
+        builder.getRawOne.mockResolvedValue({
+            usedBytes: String(usedBytes),
+            totalCaptures: String(totalCaptures),
+        });
+        return builder;
+    };
+
+    describe("quota enforcement", () => {
+        it("rejects an upload that would exceed the free 1 GB quota", async () => {
+            repositories.capture.createQueryBuilder.mockReturnValue(
+                quotaQuery(CAPTURE_FREE_QUOTA_BYTES - 50, 12),
+            );
+
+            const error = await service
+                .upload(
+                    "user-1",
+                    uploadedFile({ size: 100 }),
+                    {} as UploadCaptureBodyDto,
+                )
+                .catch((caught: unknown) => caught);
+
+            expect(error).toBeInstanceOf(HttpException);
+            expect((error as HttpException).getStatus()).toBe(413);
+            expect((error as HttpException).getResponse()).toMatchObject({
+                code: "CAPTURE_QUOTA_EXCEEDED",
+                usedBytes: CAPTURE_FREE_QUOTA_BYTES - 50,
+                limitBytes: CAPTURE_FREE_QUOTA_BYTES,
+                totalCaptures: 12,
+                isSupporter: false,
+            });
+            expect(imageService.processUpload).not.toHaveBeenCalled();
+            expect(uploadService.saveBuffer).not.toHaveBeenCalled();
+        });
+
+        it("allows a supporter beyond 1 GB against the 50 GB quota", async () => {
+            billingService.isSupporter.mockResolvedValue(true);
+            repositories.capture.createQueryBuilder.mockReturnValue(
+                quotaQuery(6 * GIGABYTE, 40),
+            );
+            imageService.processUpload.mockResolvedValue(processedImage());
+            uploadService.saveBuffer.mockResolvedValue({
+                fileNameWithExtension: "stored.webp",
+                fileName: "stored",
+                fileExt: "webp",
+            });
+            repositories.profile.find.mockResolvedValue([
+                profileMock("user-1"),
+            ]);
+
+            const result = await service.upload(
+                "user-1",
+                uploadedFile({ size: 2048 }),
+                {} as UploadCaptureBodyDto,
+            );
+
+            expect(imageService.processUpload).toHaveBeenCalledWith(
+                expect.any(Buffer),
+                "image/png",
+                true,
+            );
+            expect(uploadService.saveBuffer).toHaveBeenCalledWith(
+                "user-1",
+                expect.any(Buffer),
+                "image/webp",
+                "webp",
+            );
+            expect(result.storageKey).toBe("stored.webp");
+            expect(result.imageUrl).toBe("stored.webp");
+            expect(result.author?.userId).toBe("user-1");
+
+            const quota = await service.getQuota("user-1");
+            expect(quota.limitBytes).toBe(CAPTURE_SUPPORTER_QUOTA_BYTES);
+            expect(quota.isSupporter).toBe(true);
+            // Supporters are not subject to the daily upload cap.
+            expect(repositories.capture.count).not.toHaveBeenCalled();
+        });
+
+        it("rejects a free upload once 300 captures were uploaded in 24 hours", async () => {
+            repositories.capture.createQueryBuilder.mockReturnValue(
+                quotaQuery(GIGABYTE / 2, 400),
+            );
+            repositories.capture.count.mockResolvedValue(
+                CAPTURE_FREE_DAILY_UPLOAD_LIMIT,
+            );
+
+            const error = await service
+                .upload(
+                    "user-1",
+                    uploadedFile({ size: 100 }),
+                    {} as UploadCaptureBodyDto,
+                )
+                .catch((caught: unknown) => caught);
+
+            expect(error).toBeInstanceOf(HttpException);
+            expect((error as HttpException).getStatus()).toBe(429);
+            expect((error as HttpException).getResponse()).toMatchObject({
+                code: "CAPTURE_DAILY_LIMIT_REACHED",
+                dailyLimit: CAPTURE_FREE_DAILY_UPLOAD_LIMIT,
+                uploadedInWindow: CAPTURE_FREE_DAILY_UPLOAD_LIMIT,
+            });
+            const where = repositories.capture.count.mock.calls[0][0].where;
+            expect(where.profileUserId).toBe("user-1");
+            const since = where.createdAt.value as Date;
+            expect(Date.now() - since.getTime()).toBeGreaterThanOrEqual(
+                24 * 60 * 60 * 1000,
+            );
+            expect(imageService.processUpload).not.toHaveBeenCalled();
+            expect(uploadService.saveBuffer).not.toHaveBeenCalled();
+        });
+
+        it("still accepts the 300th free upload of the day", async () => {
+            repositories.capture.createQueryBuilder.mockReturnValue(
+                quotaQuery(GIGABYTE / 2, 400),
+            );
+            repositories.capture.count.mockResolvedValue(
+                CAPTURE_FREE_DAILY_UPLOAD_LIMIT - 1,
+            );
+            imageService.processUpload.mockResolvedValue(processedImage());
+            uploadService.saveBuffer.mockResolvedValue({
+                fileNameWithExtension: "stored.webp",
+                fileName: "stored",
+                fileExt: "webp",
+            });
+            repositories.profile.find.mockResolvedValue([
+                profileMock("user-1"),
+            ]);
+
+            await service.upload(
+                "user-1",
+                uploadedFile({ size: 2048 }),
+                {} as UploadCaptureBodyDto,
+            );
+
+            expect(uploadService.saveBuffer).toHaveBeenCalled();
+        });
+    });
+
+    describe("smart spoiler evaluation", () => {
+        const spoiler = (overrides: Partial<Capture> = {}) =>
+            captureMock({
+                isSpoiler: true,
+                spoilerThresholdMinutes: 600,
+                ...overrides,
+            });
+
+        it("never blurs a capture for its owner", async () => {
+            const [result] = await service.hydrateCaptures(
+                [spoiler()],
+                "author-1",
+            );
+
+            expect(result.viewerShouldBlur).toBe(false);
+        });
+
+        it("does not blur for a visitor whose playtime reaches the threshold", async () => {
+            repositories.playtime.find.mockResolvedValue([
+                {
+                    gameId: 1,
+                    totalPlaytimeSeconds: 10 * 60 * 60,
+                    profileUserId: "viewer-1",
+                },
+            ]);
+
+            const [result] = await service.hydrateCaptures(
+                [spoiler()],
+                "viewer-1",
+            );
+
+            expect(result.viewerPlaytimeMinutes).toBe(600);
+            expect(result.viewerShouldBlur).toBe(false);
+        });
+
+        it("blurs for a visitor below the spoiler threshold", async () => {
+            repositories.playtime.find.mockResolvedValue([
+                {
+                    gameId: 1,
+                    totalPlaytimeSeconds: 2 * 60 * 60,
+                    profileUserId: "viewer-1",
+                },
+            ]);
+
+            const [result] = await service.hydrateCaptures(
+                [spoiler()],
+                "viewer-1",
+            );
+
+            expect(result.viewerPlaytimeMinutes).toBe(120);
+            expect(result.viewerShouldBlur).toBe(true);
+        });
+
+        it("blurs once the community flag threshold is reached", async () => {
+            const [result] = await service.hydrateCaptures(
+                [
+                    spoiler({
+                        isSpoiler: false,
+                        spoilerThresholdMinutes: null,
+                        communitySpoilerFlags:
+                            CAPTURE_COMMUNITY_SPOILER_FLAG_THRESHOLD,
+                    }),
+                ],
+                "viewer-1",
+            );
+
+            expect(result.viewerShouldBlur).toBe(true);
+        });
+    });
+
+    describe("visibility enforcement", () => {
+        it("hides a private capture from a non-owner", async () => {
+            repositories.capture.findOne.mockResolvedValue(
+                captureMock({ visibility: CaptureVisibility.PRIVATE }),
+            );
+
+            await expect(
+                service.findOneById("capture-1", "viewer-1"),
+            ).rejects.toBeInstanceOf(NotFoundException);
+        });
+
+        it("shows a followers-only capture to a follower", async () => {
+            repositories.capture.findOne.mockResolvedValue(
+                captureMock({ visibility: CaptureVisibility.FOLLOWERS }),
+            );
+            repositories.follow.findOne.mockResolvedValue({ id: 1 });
+            repositories.profile.find.mockResolvedValue([
+                profileMock("author-1"),
+            ]);
+
+            const result = await service.findOneById("capture-1", "viewer-1");
+
+            expect(result.id).toBe("capture-1");
+            expect(repositories.follow.findOne).toHaveBeenCalledWith({
+                where: {
+                    followerUserId: "viewer-1",
+                    followedUserId: "author-1",
+                },
+            });
+        });
+
+        it("hides a followers-only capture from a non-follower", async () => {
+            repositories.capture.findOne.mockResolvedValue(
+                captureMock({ visibility: CaptureVisibility.FOLLOWERS }),
+            );
+            repositories.follow.findOne.mockResolvedValue(null);
+
+            await expect(
+                service.findOneById("capture-1", "viewer-1"),
+            ).rejects.toBeInstanceOf(NotFoundException);
+        });
+
+        it("filters the profile gallery to public captures for anonymous viewers", async () => {
+            const builder = queryBuilderMock();
+            builder.getMany.mockResolvedValue([]);
+            builder.getRawOne.mockResolvedValue({ total: "0" });
+            repositories.capture.createQueryBuilder.mockReturnValue(builder);
+
+            const result = await service.findAllForUser(
+                "author-1",
+                {} as FindUserCapturesQueryDto,
+            );
+
+            expect(result.total).toBe(0);
+            expect(builder.andWhere).toHaveBeenCalledWith(
+                "capture.visibility IN (:...visibilityLevels)",
+                {
+                    visibilityLevels: [CaptureVisibility.PUBLIC],
+                },
+            );
+        });
+
+        it("scopes the journal listing to the game and the viewer's visibility levels", async () => {
+            const builder = queryBuilderMock();
+            builder.getMany.mockResolvedValue([]);
+            repositories.capture.createQueryBuilder.mockReturnValue(builder);
+
+            const result = await service.findAllForJournal("author-1", 7);
+
+            expect(result).toEqual([]);
+            expect(builder.andWhere).toHaveBeenCalledWith(
+                "capture.visibility IN (:...visibilityLevels)",
+                {
+                    visibilityLevels: [CaptureVisibility.PUBLIC],
+                },
+            );
+            expect(builder.andWhere).toHaveBeenCalledWith(
+                "capture.gameId = :gameId",
+                { gameId: 7 },
+            );
+            expect(builder.orderBy).toHaveBeenCalledWith(
+                "COALESCE(capture.capturedAt, capture.createdAt)",
+                "DESC",
+            );
+            expect(builder.limit).toHaveBeenCalledWith(
+                CAPTURE_JOURNAL_MAX_ITEMS,
+            );
+        });
+    });
+
+    describe("feed grouping", () => {
+        const formatCursorTs = (date: Date) =>
+            `${date.toISOString().replace("T", " ").replace("Z", "")}000`;
+
+        const mockKeysetFeed = (allRows: Capture[]) => {
+            repositories.capture.createQueryBuilder.mockImplementation(() => {
+                const qb = queryBuilderMock();
+                let currentLimit = 64;
+                let cursor: { createdAt: string; id: string } | null = null;
+                qb.limit.mockImplementation((value: number) => {
+                    currentLimit = value;
+                    return qb;
+                });
+                qb.andWhere.mockImplementation(
+                    (
+                        clause: unknown,
+                        params?: {
+                            cursorCreatedAt?: string;
+                            cursorId?: string;
+                        },
+                    ) => {
+                        if (
+                            typeof clause === "string" &&
+                            clause.includes(
+                                "capture.createdAt <= :cursorCreatedAt",
+                            ) &&
+                            params?.cursorCreatedAt &&
+                            params?.cursorId
+                        ) {
+                            cursor = {
+                                createdAt: params.cursorCreatedAt,
+                                id: params.cursorId,
+                            };
+                        }
+                        return qb;
+                    },
+                );
+                qb.getRawMany.mockImplementation(async () => {
+                    const filtered = cursor
+                        ? allRows.filter((row) => {
+                              const ts = formatCursorTs(row.createdAt);
+                              return (
+                                  ts < cursor!.createdAt ||
+                                  (ts === cursor!.createdAt &&
+                                      row.id < cursor!.id)
+                              );
+                          })
+                        : allRows;
+                    return filtered.slice(0, currentLimit).map((row) => ({
+                        id: row.id,
+                        profileUserId: row.profileUserId,
+                        gameId: row.gameId,
+                        capturedAt: row.capturedAt,
+                        createdAt: row.createdAt,
+                        createdAtCursor: formatCursorTs(row.createdAt),
+                    }));
+                });
+                return qb;
+            });
+            repositories.capture.find.mockImplementation(
+                async (options?: { where?: { id?: { value?: string[] } } }) => {
+                    const ids = new Set(options?.where?.id?.value ?? []);
+                    return allRows.filter((row) => ids.has(row.id));
+                },
+            );
+        };
+
+        it("groups consecutive captures from the same author and game within two hours", async () => {
+            const author = profileMock("author-1");
+            const first = captureMock({
+                id: "capture-1",
+                createdAt: new Date("2026-01-01T15:00:00.000Z"),
+            });
+            const second = captureMock({
+                id: "capture-2",
+                createdAt: new Date("2026-01-01T14:30:00.000Z"),
+            });
+            const earlier = captureMock({
+                id: "capture-3",
+                createdAt: new Date("2026-01-01T11:00:00.000Z"),
+            });
+
+            mockKeysetFeed([first, second, earlier]);
+            repositories.profile.find.mockResolvedValue([author]);
+
+            const result = await service.getFeed({
+                criteria: "all",
+                limit: 10,
+            } as CaptureFeedQueryDto);
+
+            expect(result.data).toHaveLength(2);
+            expect(result.hasNextPage).toBe(false);
+            expect(result.nextCursor).toBeNull();
+            expect(result.data[0].captures.map((item) => item.id)).toEqual([
+                "capture-1",
+                "capture-2",
+            ]);
+            expect(result.data[1].captures).toHaveLength(1);
+            expect(result.data[0].author.userId).toBe("author-1");
+        });
+
+        it("paginates by feed groups using keyset cursors without splitting bursts or duplicating across pages", async () => {
+            const authorA = profileMock("author-a");
+            const authorB = profileMock("author-b");
+            const post1 = Array.from({ length: 5 }, (_, i) =>
+                captureMock({
+                    id: `p1-${i}`,
+                    profileUserId: "author-a",
+                    gameId: 100,
+                    createdAt: new Date(
+                        Date.parse("2026-01-03T12:00:00.000Z") - i * 60_000,
+                    ),
+                }),
+            );
+            const post2 = Array.from({ length: 4 }, (_, i) =>
+                captureMock({
+                    id: `p2-${i}`,
+                    profileUserId: "author-b",
+                    gameId: 200,
+                    createdAt: new Date(
+                        Date.parse("2026-01-02T12:00:00.000Z") - i * 60_000,
+                    ),
+                }),
+            );
+            const post3 = Array.from({ length: 2 }, (_, i) =>
+                captureMock({
+                    id: `p3-${i}`,
+                    profileUserId: "author-a",
+                    gameId: 300,
+                    createdAt: new Date(
+                        Date.parse("2026-01-01T12:00:00.000Z") - i * 60_000,
+                    ),
+                }),
+            );
+            mockKeysetFeed([...post1, ...post2, ...post3]);
+            repositories.profile.find.mockResolvedValue([authorA, authorB]);
+
+            const page1 = await service.getFeed({
+                criteria: "all",
+                limit: 2,
+            } as CaptureFeedQueryDto);
+
+            expect(page1.data).toHaveLength(2);
+            expect(page1.data[0].captures).toHaveLength(5);
+            expect(page1.data[1].captures).toHaveLength(4);
+            expect(page1.hasNextPage).toBe(true);
+            expect(page1.nextCursor).toEqual(expect.any(String));
+
+            const page2 = await service.getFeed({
+                criteria: "all",
+                cursor: page1.nextCursor!,
+                limit: 2,
+            } as CaptureFeedQueryDto);
+
+            expect(page2.data).toHaveLength(1);
+            expect(page2.data[0].captures.map((c) => c.id)).toEqual([
+                "p3-0",
+                "p3-1",
+            ]);
+            expect(page2.hasNextPage).toBe(false);
+            expect(page2.nextCursor).toBeNull();
+        });
+
+        it("scans across multiple keyset chunks when a single burst exceeds one batch", async () => {
+            const authorA = profileMock("author-a");
+            const authorB = profileMock("author-b");
+            const giantBurst = Array.from({ length: 75 }, (_, i) =>
+                captureMock({
+                    id: `burst-${String(i).padStart(3, "0")}`,
+                    profileUserId: "author-a",
+                    gameId: 100,
+                    createdAt: new Date(
+                        Date.parse("2026-01-03T12:00:00.000Z") - i * 30_000,
+                    ),
+                }),
+            );
+            const secondPost = captureMock({
+                id: "next-post",
+                profileUserId: "author-b",
+                gameId: 200,
+                createdAt: new Date("2026-01-02T12:00:00.000Z"),
+            });
+            mockKeysetFeed([...giantBurst, secondPost]);
+            repositories.profile.find.mockResolvedValue([authorA, authorB]);
+
+            const page = await service.getFeed({
+                criteria: "all",
+                limit: 2,
+            } as CaptureFeedQueryDto);
+
+            expect(page.data).toHaveLength(2);
+            expect(page.data[0].captures).toHaveLength(75);
+            expect(page.data[1].captures.map((c) => c.id)).toEqual([
+                "next-post",
+            ]);
+            expect(page.hasNextPage).toBe(false);
+            expect(page.nextCursor).toBeNull();
+        });
+
+        it("rejects malformed feed cursors with 400 BadRequestException", async () => {
+            await expect(
+                service.getFeed({
+                    criteria: "all",
+                    cursor: "not-a-valid-cursor",
+                } as CaptureFeedQueryDto),
+            ).rejects.toBeInstanceOf(BadRequestException);
+        });
+    });
+
+    describe("saved captures list", () => {
+        const formatSavedAt = (date: Date) =>
+            `${date.toISOString().replace("T", " ").replace("Z", "")}000`;
+
+        const mockSavedList = (
+            saves: { capture: Capture; savedAt: Date }[],
+        ) => {
+            const builder = queryBuilderMock();
+            let currentLimit = 25;
+            let cursor: { savedAt: string; captureId: string } | null = null;
+
+            builder.limit.mockImplementation((value: number) => {
+                currentLimit = value;
+                return builder;
+            });
+            builder.andWhere.mockImplementation(
+                (
+                    clause: unknown,
+                    params?: {
+                        cursorSavedAt?: string;
+                        cursorCaptureId?: string;
+                    },
+                ) => {
+                    if (
+                        typeof clause === "string" &&
+                        clause.includes("save.createdAt <= :cursorSavedAt") &&
+                        params?.cursorSavedAt &&
+                        params.cursorCaptureId
+                    ) {
+                        cursor = {
+                            savedAt: params.cursorSavedAt,
+                            captureId: params.cursorCaptureId,
+                        };
+                    }
+                    return builder;
+                },
+            );
+            builder.getRawMany.mockImplementation(async () =>
+                saves
+                    .map(({ capture, savedAt }) => ({
+                        captureId: capture.id,
+                        savedAtCursor: formatSavedAt(savedAt),
+                    }))
+                    .sort(
+                        (a, b) =>
+                            b.savedAtCursor.localeCompare(a.savedAtCursor) ||
+                            b.captureId.localeCompare(a.captureId),
+                    )
+                    .filter(
+                        (row) =>
+                            !cursor ||
+                            row.savedAtCursor < cursor.savedAt ||
+                            (row.savedAtCursor === cursor.savedAt &&
+                                row.captureId < cursor.captureId),
+                    )
+                    .slice(0, currentLimit),
+            );
+            repositories.save.createQueryBuilder.mockReturnValue(builder);
+            // Deliberately unrelated order: the service must restore save order.
+            repositories.capture.find.mockResolvedValue(
+                saves
+                    .map(({ capture }) => capture)
+                    .sort((a, b) => b.id.localeCompare(a.id)),
+            );
+            return builder;
+        };
+
+        it("scopes the list to the viewer's saves and filters visibility in SQL", async () => {
+            const builder = mockSavedList([]);
+
+            const result = await service.findSaved("viewer-1", {});
+
+            expect(result).toEqual({
+                data: [],
+                nextCursor: null,
+                hasNextPage: false,
+            });
+            expect(builder.innerJoin).toHaveBeenCalledWith(
+                Capture,
+                "capture",
+                "capture.id = save.captureId",
+            );
+            expect(builder.where).toHaveBeenCalledWith(
+                "save.profileUserId = :viewerUserId",
+                { viewerUserId: "viewer-1" },
+            );
+            expect(builder.andWhere).toHaveBeenCalledWith(
+                "capture.profileUserId <> :viewerUserId",
+            );
+            expect(builder.andWhere).toHaveBeenCalledWith(
+                expect.stringContaining("EXISTS (SELECT 1 FROM user_follow"),
+                {
+                    publicVisibility: CaptureVisibility.PUBLIC,
+                    followersVisibility: CaptureVisibility.FOLLOWERS,
+                },
+            );
+            expect(builder.orderBy).toHaveBeenCalledWith(
+                "save.createdAt",
+                "DESC",
+            );
+            expect(builder.addOrderBy).toHaveBeenCalledWith(
+                "save.captureId",
+                "DESC",
+            );
+            expect(builder.limit).toHaveBeenCalledWith(25);
+        });
+
+        it("orders by save time and pages with the keyset cursor", async () => {
+            const older = captureMock({
+                id: "capture-a",
+                createdAt: new Date("2026-01-05T12:00:00.000Z"),
+            });
+            const middle = captureMock({
+                id: "capture-b",
+                createdAt: new Date("2026-01-04T12:00:00.000Z"),
+            });
+            const newestSave = captureMock({
+                id: "capture-c",
+                createdAt: new Date("2026-01-03T12:00:00.000Z"),
+            });
+            mockSavedList([
+                {
+                    capture: older,
+                    savedAt: new Date("2026-01-01T10:00:00.000Z"),
+                },
+                {
+                    capture: middle,
+                    savedAt: new Date("2026-01-02T10:00:00.000Z"),
+                },
+                {
+                    capture: newestSave,
+                    savedAt: new Date("2026-01-03T10:00:00.000Z"),
+                },
+            ]);
+            repositories.profile.find.mockResolvedValue([
+                profileMock("author-1"),
+            ]);
+
+            const firstPage = await service.findSaved("viewer-1", {
+                limit: 2,
+            });
+
+            expect(firstPage.data.map((capture) => capture.id)).toEqual([
+                "capture-c",
+                "capture-b",
+            ]);
+            expect(firstPage.hasNextPage).toBe(true);
+            expect(firstPage.nextCursor).toEqual(expect.any(String));
+
+            const secondPage = await service.findSaved("viewer-1", {
+                limit: 2,
+                cursor: firstPage.nextCursor!,
+            });
+
+            expect(secondPage.data.map((capture) => capture.id)).toEqual([
+                "capture-a",
+            ]);
+            expect(secondPage.hasNextPage).toBe(false);
+            expect(secondPage.nextCursor).toBeNull();
+        });
+
+        it("rejects malformed saved cursors with 400 BadRequestException", async () => {
+            await expect(
+                service.findSaved("viewer-1", { cursor: "not-a-valid-cursor" }),
+            ).rejects.toBeInstanceOf(BadRequestException);
+
+            await expect(
+                service.findSaved("viewer-1", {
+                    cursor: Buffer.from("nope|capture-a").toString("base64url"),
+                }),
+            ).rejects.toBeInstanceOf(BadRequestException);
+        });
+    });
+
+    describe("savesCount visibility", () => {
+        it("returns savesCount only to the capture's owner", async () => {
+            repositories.capture.findOne.mockResolvedValue(
+                captureMock({ savesCount: 3 }),
+            );
+            repositories.profile.find.mockResolvedValue([
+                profileMock("author-1"),
+            ]);
+
+            const visitorView = await service.findOneById(
+                "capture-1",
+                "viewer-1",
+            );
+            expect(visitorView.savesCount).toBeNull();
+
+            const ownerView = await service.findOneById(
+                "capture-1",
+                "author-1",
+            );
+            expect(ownerView.savesCount).toBe(3);
+        });
+    });
+
+    describe("social actions", () => {
+        beforeEach(() => {
+            repositories.capture.findOne.mockResolvedValue(captureMock());
+        });
+
+        it("likes idempotently and recomputes the counter", async () => {
+            repositories.like.count.mockResolvedValue(4);
+
+            const liked = await service.like("viewer-1", "capture-1");
+            expect(repositories.like.upsert).toHaveBeenCalledWith(
+                { captureId: "capture-1", profileUserId: "viewer-1" },
+                ["captureId", "profileUserId"],
+            );
+            expect(liked).toEqual({
+                likesCount: 4,
+                isLikedByViewer: true,
+            });
+            expect(repositories.capture.update).toHaveBeenCalledWith(
+                { id: "capture-1" },
+                { likesCount: 4 },
+            );
+        });
+
+        it("unlikes idempotently and recomputes the counter", async () => {
+            repositories.like.count.mockResolvedValue(3);
+
+            const unliked = await service.unlike("viewer-1", "capture-1");
+            expect(repositories.like.delete).toHaveBeenCalledWith({
+                captureId: "capture-1",
+                profileUserId: "viewer-1",
+            });
+            expect(unliked).toEqual({
+                likesCount: 3,
+                isLikedByViewer: false,
+            });
+        });
+
+        it("saves idempotently and recomputes the counter", async () => {
+            repositories.save.count.mockResolvedValue(2);
+
+            const saved = await service.save("viewer-1", "capture-1");
+            expect(saved).toEqual({ isSavedByViewer: true });
+            expect(repositories.save.upsert).toHaveBeenCalledWith(
+                { captureId: "capture-1", profileUserId: "viewer-1" },
+                ["captureId", "profileUserId"],
+            );
+            expect(repositories.capture.update).toHaveBeenCalledWith(
+                { id: "capture-1" },
+                { savesCount: 2 },
+            );
+        });
+
+        it("rejects saving the viewer's own capture", async () => {
+            await expect(service.save("author-1", "capture-1")).rejects.toThrow(
+                "You cannot save your own capture.",
+            );
+            expect(repositories.save.upsert).not.toHaveBeenCalled();
+            expect(repositories.capture.update).not.toHaveBeenCalled();
+        });
+
+        it("still unsaves a legacy self-save and recomputes the counter", async () => {
+            repositories.save.count.mockResolvedValue(0);
+
+            const unsaved = await service.unsave("author-1", "capture-1");
+            expect(unsaved).toEqual({ isSavedByViewer: false });
+            expect(repositories.save.delete).toHaveBeenCalledWith({
+                captureId: "capture-1",
+                profileUserId: "author-1",
+            });
+            expect(repositories.capture.update).toHaveBeenCalledWith(
+                { id: "capture-1" },
+                { savesCount: 0 },
+            );
+        });
+
+        it("adds a comment with a hydrated author and updates the counter", async () => {
+            const comment = {
+                id: "comment-1",
+                captureId: "capture-1",
+                profileUserId: "viewer-1",
+                content: "Great shot!",
+                createdAt: NOW,
+                updatedAt: NOW,
+            } as CaptureComment;
+            repositories.comment.save.mockResolvedValue(comment);
+            repositories.comment.count.mockResolvedValue(1);
+            repositories.profile.find.mockResolvedValue([
+                profileMock("viewer-1", "viewer"),
+            ]);
+
+            const result = await service.addComment("viewer-1", "capture-1", {
+                content: "Great shot!",
+            });
+
+            expect(result.author?.username).toBe("viewer");
+            expect(repositories.capture.update).toHaveBeenCalledWith(
+                { id: "capture-1" },
+                { commentsCount: 1 },
+            );
+            expect(contentTranslationQueue.enqueue).toHaveBeenCalledWith(
+                ContentTranslationSourceType.CAPTURE_COMMENT,
+                "comment-1",
+            );
+        });
+    });
+
+    describe("bulk actions", () => {
+        it("pins captures into the showcase up to the slot cap", async () => {
+            const records = [
+                captureMock({ id: "capture-1" }),
+                captureMock({ id: "capture-2" }),
+            ];
+            repositories.capture.find.mockResolvedValue(records);
+
+            const result = await service.bulkAction("user-1", {
+                captureIds: ["capture-1", "capture-2"],
+                action: CaptureBulkAction.PIN_TO_SHOWCASE,
+            } as BulkCaptureActionDto);
+
+            expect(result.affectedCount).toBe(2);
+            const saved = repositories.showcase.save.mock
+                .calls[0][0] as CaptureShowcase;
+            expect(saved.slots.map((slot) => slot.captureId)).toEqual([
+                "capture-1",
+                "capture-2",
+            ]);
+        });
+
+        it("deletes owned captures, their objects and their showcase slots", async () => {
+            const record = captureMock({ id: "capture-1" });
+            repositories.capture.find.mockResolvedValue([record]);
+            repositories.showcase.findOne.mockResolvedValue({
+                profileUserId: "user-1",
+                slots: [{ captureId: "capture-1" }],
+                coverCaptureId: "capture-1",
+            });
+
+            const result = await service.bulkAction("user-1", {
+                captureIds: ["capture-1"],
+                action: CaptureBulkAction.DELETE,
+            } as BulkCaptureActionDto);
+
+            expect(result.affectedCount).toBe(1);
+            expect(uploadService.delete).toHaveBeenCalledWith("file.webp");
+            expect(repositories.capture.delete).toHaveBeenCalledWith({
+                id: expect.anything(),
+                profileUserId: "user-1",
+            });
+            const saved = repositories.showcase.save.mock
+                .calls[0][0] as CaptureShowcase;
+            expect(saved.slots).toEqual([]);
+            expect(saved.coverCaptureId).toBeNull();
+        });
+
+        it("adds captures to an owned album only once", async () => {
+            const records = [captureMock({ id: "capture-1" })];
+            repositories.capture.find.mockResolvedValue(records);
+            repositories.album.findOne.mockResolvedValue({
+                id: "album-1",
+                profileUserId: "user-1",
+            } as CaptureAlbum);
+            repositories.albumItem.find.mockResolvedValue([
+                { captureId: "capture-1" } as CaptureAlbumItem,
+            ]);
+
+            const result = await service.bulkAction("user-1", {
+                captureIds: ["capture-1"],
+                action: CaptureBulkAction.ADD_TO_ALBUM,
+                albumId: "album-1",
+            } as BulkCaptureActionDto);
+
+            expect(result.affectedCount).toBe(0);
+            expect(repositories.albumItem.save).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("steam import preview", () => {
+        const steamFile = (overrides: Record<string, unknown> = {}) => ({
+            publishedfileid: "123456789",
+            consumer_appid: 367520,
+            file_url: "https://images.steamusercontent.com/ugc/123/ABC/",
+            preview_url:
+                "https://images.steamusercontent.com/ugc/123/ABC/?imw=512",
+            time_created: Date.UTC(2023, 7, 19, 14, 22, 1) / 1000,
+            title: "  Hollow Knight  ",
+            visibility: 0,
+            image_width: 2560,
+            image_height: 1440,
+            file_size: "524288",
+            spoiler_tag: false,
+            ...overrides,
+        });
+
+        const connectSteam = () =>
+            repositories.connection.findOne.mockResolvedValue({
+                type: "steam",
+                sourceUsername: "rook",
+                sourceUserId: "7656119",
+            });
+
+        it("reports a missing Steam connection", async () => {
+            repositories.connection.findOne.mockResolvedValue(null);
+
+            const result = await service.getSteamImportPreview("user-1", {
+                page: 1,
+            });
+
+            expect(result).toMatchObject({
+                connected: false,
+                steamUsername: null,
+                items: [],
+                page: 1,
+                totalCount: 0,
+                hasNextPage: false,
+            });
+            expect(
+                steamSyncService.getPublicScreenshots,
+            ).not.toHaveBeenCalled();
+        });
+
+        it("maps, filters and dedupes a page of public screenshots", async () => {
+            connectSteam();
+            steamSyncService.getPublicScreenshots.mockResolvedValue({
+                total: 137,
+                items: [
+                    steamFile(),
+                    steamFile({ publishedfileid: "private", visibility: 1 }),
+                    steamFile({
+                        publishedfileid: "evil-host",
+                        file_url: "https://evil.example.com/shot.jpg",
+                    }),
+                    steamFile({
+                        publishedfileid: "insecure",
+                        file_url: "http://images.steamusercontent.com/x.jpg",
+                    }),
+                ],
+            });
+            repositories.gameExternalGame.find.mockResolvedValue([
+                { uid: "367520", gameId: 1029 },
+            ]);
+            repositories.game.find.mockResolvedValue([
+                {
+                    id: 1029,
+                    name: "Hollow Knight",
+                    cover: {
+                        id: 1,
+                        url: "//images.igdb.com/igdb/image/upload/t_thumb/co1.jpg",
+                    },
+                },
+            ]);
+            repositories.playtime.find.mockResolvedValue([
+                {
+                    gameId: 1029,
+                    totalPlaytimeSeconds: 3600,
+                    profileUserId: "user-1",
+                },
+            ]);
+            repositories.capture.find.mockResolvedValue([
+                { externalId: "123456789" },
+            ]);
+            imageService.parseFilenameMetadata.mockReturnValue({
+                titleQuery: null,
+                capturedAt: null,
+                platformLabel: null,
+                detectionMethod: "unrecognized",
+            });
+
+            const result = await service.getSteamImportPreview("user-1", {
+                page: 1,
+            });
+
+            expect(steamSyncService.getPublicScreenshots).toHaveBeenCalledWith(
+                "7656119",
+                1,
+                CAPTURE_STEAM_IMPORT_PAGE_SIZE,
+            );
+            expect(result).toMatchObject({
+                connected: true,
+                steamUsername: "rook",
+                page: 1,
+                totalCount: 137,
+                hasNextPage: true,
+                message: null,
+            });
+            expect(result.items).toHaveLength(1);
+            expect(result.items[0]).toMatchObject({
+                filename: "367520_20230819142201_1.jpg",
+                publishedFileId: "123456789",
+                steamAppId: 367520,
+                imageUrl: "https://images.steamusercontent.com/ugc/123/ABC/",
+                thumbnailUrl:
+                    "https://images.steamusercontent.com/ugc/123/ABC/?imw=512",
+                width: 2560,
+                height: 1440,
+                sizeBytes: 524288,
+                caption: "Hollow Knight",
+                isSpoiler: false,
+                alreadyImported: true,
+                gameId: 1029,
+                gameName: "Hollow Knight",
+                gameCoverUrl:
+                    "https://images.igdb.com/igdb/image/upload/t_cover_big/co1.jpg",
+                capturedAt: new Date("2023-08-19T14:22:01.000Z"),
+                playtimeMinutes: 60,
+                achievementName: null,
+            });
+            expect(repositories.capture.find).toHaveBeenCalledWith({
+                select: { externalId: true },
+                where: {
+                    profileUserId: "user-1",
+                    source: CaptureSource.STEAM_PUBLIC,
+                    externalId: In(["123456789"]),
+                },
+            });
+        });
+
+        it("round-trips the synthesized filename through the upload detector", () => {
+            const parsed = new CapturesImageService().parseFilenameMetadata(
+                "367520_20230819142201_1.jpg",
+            );
+
+            expect(parsed).toMatchObject({
+                steamAppId: 367520,
+                platformLabel: "PC · Steam",
+                capturedAt: new Date("2023-08-19T14:22:01.000Z"),
+                detectionMethod: "steam_filename",
+            });
+        });
+
+        it("explains the public-only caveat when a page has no items", async () => {
+            connectSteam();
+            steamSyncService.getPublicScreenshots.mockResolvedValue({
+                total: 0,
+                items: [],
+            });
+
+            const result = await service.getSteamImportPreview("user-1", {
+                page: 1,
+            });
+
+            expect(result.items).toEqual([]);
+            expect(result.hasNextPage).toBe(false);
+            expect(result.message).toContain("set to Public");
+            expect(result.message).toContain("Steam screenshots folder");
+        });
+
+        it("maps a Steam failure to a 503", async () => {
+            connectSteam();
+            steamSyncService.getPublicScreenshots.mockRejectedValue(
+                new Error("steam down"),
+            );
+
+            const error = await service
+                .getSteamImportPreview("user-1", { page: 1 })
+                .catch((caught: unknown) => caught);
+
+            expect(error).toBeInstanceOf(ServiceUnavailableException);
+            expect((error as HttpException).getStatus()).toBe(503);
+        });
+    });
+
+    describe("import upload dedupe", () => {
+        it("rejects an externalId on a non-Steam source before touching storage", async () => {
+            const error = await service
+                .upload("user-1", uploadedFile(), {
+                    externalId: "123456789",
+                } as UploadCaptureBodyDto)
+                .catch((caught: unknown) => caught);
+
+            expect(error).toBeInstanceOf(BadRequestException);
+            expect((error as HttpException).getStatus()).toBe(400);
+            expect(repositories.capture.findOne).not.toHaveBeenCalled();
+            expect(imageService.processUpload).not.toHaveBeenCalled();
+        });
+
+        it("returns 409 before quota or transcoding when the item was imported", async () => {
+            repositories.capture.findOne.mockResolvedValue(
+                captureMock({ externalId: "123456789" }),
+            );
+
+            const error = await service
+                .upload("user-1", uploadedFile(), {
+                    externalId: "123456789",
+                    source: CaptureSource.STEAM_PUBLIC,
+                } as UploadCaptureBodyDto)
+                .catch((caught: unknown) => caught);
+
+            expect(error).toBeInstanceOf(HttpException);
+            expect((error as HttpException).getStatus()).toBe(409);
+            expect((error as HttpException).getResponse()).toMatchObject({
+                statusCode: 409,
+                code: "CAPTURE_ALREADY_IMPORTED",
+            });
+            expect(repositories.capture.findOne).toHaveBeenCalledWith({
+                where: {
+                    profileUserId: "user-1",
+                    source: CaptureSource.STEAM_PUBLIC,
+                    externalId: "123456789",
+                },
+            });
+            expect(imageService.processUpload).not.toHaveBeenCalled();
+            expect(uploadService.saveBuffer).not.toHaveBeenCalled();
+        });
+
+        it("deletes the stored object and returns 409 on a concurrent duplicate insert", async () => {
+            repositories.capture.createQueryBuilder.mockReturnValue(
+                quotaQuery(0, 0),
+            );
+            imageService.processUpload.mockResolvedValue(processedImage());
+            uploadService.saveBuffer.mockResolvedValue({
+                fileNameWithExtension: "stored.webp",
+                fileName: "stored",
+                fileExt: "webp",
+            });
+            repositories.capture.save.mockRejectedValueOnce(
+                new QueryFailedError("INSERT", [], {
+                    code: "ER_DUP_ENTRY",
+                } as unknown as Error),
+            );
+
+            const error = await service
+                .upload("user-1", uploadedFile(), {
+                    externalId: "123456789",
+                    source: CaptureSource.STEAM_PUBLIC,
+                } as UploadCaptureBodyDto)
+                .catch((caught: unknown) => caught);
+
+            expect(error).toBeInstanceOf(HttpException);
+            expect((error as HttpException).getStatus()).toBe(409);
+            expect((error as HttpException).getResponse()).toMatchObject({
+                code: "CAPTURE_ALREADY_IMPORTED",
+            });
+            expect(uploadService.delete).toHaveBeenCalledWith("stored.webp");
+        });
+
+        it("stores the externalId on a successful Steam import", async () => {
+            repositories.capture.createQueryBuilder.mockReturnValue(
+                quotaQuery(0, 0),
+            );
+            imageService.processUpload.mockResolvedValue(processedImage());
+            uploadService.saveBuffer.mockResolvedValue({
+                fileNameWithExtension: "stored.webp",
+                fileName: "stored",
+                fileExt: "webp",
+            });
+            repositories.profile.find.mockResolvedValue([
+                profileMock("user-1"),
+            ]);
+
+            const result = await service.upload("user-1", uploadedFile(), {
+                externalId: "123456789",
+                source: CaptureSource.STEAM_PUBLIC,
+            } as UploadCaptureBodyDto);
+
+            expect(repositories.capture.create).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    externalId: "123456789",
+                    source: CaptureSource.STEAM_PUBLIC,
+                }),
+            );
+            expect(result.storageKey).toBe("stored.webp");
+        });
+    });
+
+    describe("translation enqueue", () => {
+        const queueUploadDependencies = () => {
+            repositories.capture.createQueryBuilder.mockReturnValue(
+                quotaQuery(0, 0),
+            );
+            imageService.processUpload.mockResolvedValue(processedImage());
+            uploadService.saveBuffer.mockResolvedValue({
+                fileNameWithExtension: "stored.webp",
+                fileName: "stored",
+                fileExt: "webp",
+            });
+            repositories.profile.find.mockResolvedValue([
+                profileMock("user-1"),
+            ]);
+            repositories.capture.save.mockImplementation(
+                async (value: any) => ({
+                    ...value,
+                    id: "capture-1",
+                }),
+            );
+        };
+
+        it("enqueues the caption translation on upload when one is set", async () => {
+            queueUploadDependencies();
+
+            await service.upload("user-1", uploadedFile(), {
+                caption: "  Uma legenda  ",
+            } as UploadCaptureBodyDto);
+
+            expect(contentTranslationQueue.enqueue).toHaveBeenCalledWith(
+                ContentTranslationSourceType.CAPTURE_CAPTION,
+                "capture-1",
+            );
+        });
+
+        it("does not enqueue on upload without a caption", async () => {
+            queueUploadDependencies();
+
+            await service.upload(
+                "user-1",
+                uploadedFile(),
+                {} as UploadCaptureBodyDto,
+            );
+
+            expect(contentTranslationQueue.enqueue).not.toHaveBeenCalled();
+        });
+
+        it("enqueues an edited caption and skips clearing or repeating it", async () => {
+            repositories.capture.findOne.mockImplementation(async () =>
+                captureMock({ caption: "Antiga" }),
+            );
+            repositories.profile.find.mockResolvedValue([
+                profileMock("author-1"),
+            ]);
+
+            await service.update("author-1", "capture-1", {
+                caption: "Nova",
+            });
+            expect(contentTranslationQueue.enqueue).toHaveBeenCalledWith(
+                ContentTranslationSourceType.CAPTURE_CAPTION,
+                "capture-1",
+            );
+
+            contentTranslationQueue.enqueue.mockClear();
+            await service.update("author-1", "capture-1", {
+                caption: "Antiga",
+            });
+            expect(contentTranslationQueue.enqueue).not.toHaveBeenCalled();
+
+            contentTranslationQueue.enqueue.mockClear();
+            await service.update("author-1", "capture-1", { caption: "  " });
+            expect(contentTranslationQueue.enqueue).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("batched visibility for translations", () => {
+        it("keeps public and owned captures and followers-only ones for followers", async () => {
+            repositories.capture.find.mockResolvedValue([
+                captureMock({
+                    id: "public",
+                    profileUserId: "owner",
+                    visibility: CaptureVisibility.PUBLIC,
+                }),
+                captureMock({
+                    id: "followers",
+                    profileUserId: "owner",
+                    visibility: CaptureVisibility.FOLLOWERS,
+                }),
+                captureMock({
+                    id: "private",
+                    profileUserId: "owner",
+                    visibility: CaptureVisibility.PRIVATE,
+                }),
+                captureMock({
+                    id: "owned",
+                    profileUserId: "viewer",
+                    visibility: CaptureVisibility.PRIVATE,
+                }),
+            ]);
+            const ids = ["public", "followers", "private", "owned"];
+
+            await expect(
+                service.filterVisibleCaptureIds("viewer", ids),
+            ).resolves.toEqual(["public", "owned"]);
+            await expect(
+                service.filterVisibleCaptureIds(undefined, ids),
+            ).resolves.toEqual(["public"]);
+
+            repositories.follow.find.mockResolvedValue([
+                { followedUserId: "owner" },
+            ]);
+            await expect(
+                service.filterVisibleCaptureIds("viewer", ids),
+            ).resolves.toEqual(["public", "followers", "owned"]);
+        });
+
+        it("derives comment visibility from the comment's capture", async () => {
+            const builder = queryBuilderMock();
+            builder.getRawMany.mockResolvedValue([
+                { id: "public", profileUserId: "owner", visibility: "public" },
+                {
+                    id: "followers",
+                    profileUserId: "owner",
+                    visibility: "followers",
+                },
+                {
+                    id: "private",
+                    profileUserId: "owner",
+                    visibility: "private",
+                },
+            ]);
+            repositories.comment.createQueryBuilder.mockReturnValue(builder);
+            const ids = ["public", "followers", "private"];
+
+            await expect(
+                service.filterVisibleCommentIds("viewer", ids),
+            ).resolves.toEqual(["public"]);
+
+            repositories.follow.find.mockResolvedValue([
+                { followedUserId: "owner" },
+            ]);
+            await expect(
+                service.filterVisibleCommentIds("viewer", ids),
+            ).resolves.toEqual(["public", "followers"]);
+        });
+    });
+});

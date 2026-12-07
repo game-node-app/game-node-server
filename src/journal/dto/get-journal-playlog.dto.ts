@@ -1,6 +1,7 @@
 import { JournalPlaylogItemType } from "../journal.constants";
 import { CollectionEntryStatus } from "../../collections/collections-entries/collections-entries.constants";
 import { GameAchievementWithObtainedInfo } from "../../game/game-achievement/dto/game-obtained-achievement.dto";
+import { CaptureResponseDto } from "../../captures/dto/capture.dto";
 
 export class JournalPlaylogGroupDto {
     /**
@@ -33,6 +34,10 @@ export class JournalPlaylogEntryDto {
      * Only available for 'type' of 'obtained_achievement'
      */
     obtainedAchievement?: GameAchievementWithObtainedInfo;
+    /**
+     * Only available for 'type' of 'capture'
+     */
+    capture?: CaptureResponseDto;
     /**
      * The {@link GamePlatform}s this entry relates to.
      */
