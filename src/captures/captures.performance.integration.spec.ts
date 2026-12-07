@@ -630,6 +630,34 @@ describe("captures endpoints performance (MySQL 8.4)", () => {
         };
         const deepAllCursor = await advanceFeedCursor("all", 20);
         const deepFollowingCursor = await advanceFeedCursor("following", 20);
+        const advanceGalleryCursor = async (
+            sort: CaptureSort,
+            pages: number,
+        ): Promise<string> => {
+            let cursor: string | undefined;
+            for (let page = 0; page < pages; page++) {
+                const res = await capturesService.findAllForUser(
+                    OWNER,
+                    { sort, cursor, limit: 100 },
+                    VIEWER,
+                );
+                if (!res.nextCursor) break;
+                cursor = res.nextCursor;
+            }
+            return cursor!;
+        };
+        const deepNewestCursor = await advanceGalleryCursor(
+            CaptureSort.NEWEST,
+            20,
+        );
+        const deepOldestCursor = await advanceGalleryCursor(
+            CaptureSort.OLDEST,
+            20,
+        );
+        const deepLikedCursor = await advanceGalleryCursor(
+            CaptureSort.MOST_LIKED,
+            20,
+        );
 
         const cases: [string, () => Promise<unknown>][] = [
             ["GET /captures/quota", () => capturesService.getQuota(OWNER)],
@@ -640,6 +668,41 @@ describe("captures endpoints performance (MySQL 8.4)", () => {
             [
                 "GET /captures/user/:id (visitor newest)",
                 () => capturesService.findAllForUser(OWNER, {}, VIEWER),
+            ],
+            [
+                "GET /captures/user/:id (newest, cursor page 21)",
+                () =>
+                    capturesService.findAllForUser(
+                        OWNER,
+                        { cursor: deepNewestCursor, limit: 60 },
+                        VIEWER,
+                    ),
+            ],
+            [
+                "GET /captures/user/:id (oldest, cursor page 21)",
+                () =>
+                    capturesService.findAllForUser(
+                        OWNER,
+                        {
+                            sort: CaptureSort.OLDEST,
+                            cursor: deepOldestCursor,
+                            limit: 60,
+                        },
+                        VIEWER,
+                    ),
+            ],
+            [
+                "GET /captures/user/:id (most_liked, cursor page 21)",
+                () =>
+                    capturesService.findAllForUser(
+                        OWNER,
+                        {
+                            sort: CaptureSort.MOST_LIKED,
+                            cursor: deepLikedCursor,
+                            limit: 60,
+                        },
+                        VIEWER,
+                    ),
             ],
             [
                 "GET /captures/user/:id (anon most_liked)",
@@ -782,6 +845,32 @@ describe("captures endpoints performance (MySQL 8.4)", () => {
             expect(p95).toBeLessThan(P95_CEILING_MS);
         }
     }, 300_000);
+
+    it("pages the profile gallery with a keyset cursor without gaps or repeats", async () => {
+        const walk = async (sort: CaptureSort) => {
+            const seen: string[] = [];
+            let cursor: string | undefined;
+            for (let page = 0; page < 60; page++) {
+                const res = await capturesService.findAllForUser(
+                    OWNER,
+                    { sort, cursor, limit: 100 },
+                    OWNER,
+                );
+                seen.push(...res.data.map((capture) => capture.id));
+                cursor = res.nextCursor ?? undefined;
+                if (!cursor) break;
+            }
+            return seen;
+        };
+
+        const newest = await walk(CaptureSort.NEWEST);
+        expect(newest).toEqual([...ownerCaptureIds].reverse());
+        expect(new Set(newest).size).toBe(OWNER_CAPTURE_COUNT);
+
+        const mostLiked = await walk(CaptureSort.MOST_LIKED);
+        expect(mostLiked).toHaveLength(OWNER_CAPTURE_COUNT);
+        expect(new Set(mostLiked).size).toBe(OWNER_CAPTURE_COUNT);
+    }, 120_000);
 
     it("lists saved captures with read-time visibility and keyset paging", async () => {
         const firstPage = await capturesService.findSaved(VIEWER, { limit: 2 });
