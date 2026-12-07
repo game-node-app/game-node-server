@@ -16,6 +16,15 @@ export enum CaptureVisibility {
     PRIVATE = "private",
 }
 
+/** Upload row lifecycle: only `ready` rows are served or interactable. */
+export enum CaptureProcessingStatus {
+    PROCESSING = "processing",
+    READY = "ready",
+    FAILED = "failed",
+}
+
+export type CaptureProcessingError = "invalid_image" | "processing_failed";
+
 /** Where the image came from, kept for provenance and future importers. */
 export enum CaptureSource {
     UPLOAD = "upload",
@@ -84,6 +93,14 @@ export const CAPTURE_ALLOWED_MIME_TYPES = [
 ] as const;
 
 export const CAPTURE_MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024;
+/** Concurrent processing rows a user may have before uploads are throttled. */
+export const CAPTURE_MAX_PROCESSING_PER_USER = 30;
+/** A processing row older than this with no live job is re-enqueued. */
+export const CAPTURE_PROCESSING_REQUEUE_MS = 15 * 60 * 1000;
+/** A row stuck in `processing` longer than this is failed. */
+export const CAPTURE_PROCESSING_FAIL_MS = 2 * 60 * 60 * 1000;
+/** Failed rows are hidden from the client after this long and then deleted. */
+export const CAPTURE_FAILED_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 export const CAPTURE_FREE_QUOTA_BYTES = 1 * 1024 * 1024 * 1024;
 export const CAPTURE_SUPPORTER_QUOTA_BYTES = 50 * 1024 * 1024 * 1024;
 /** Captures a free account may upload in any rolling 24 hours (supporters are not capped). */

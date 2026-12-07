@@ -14,6 +14,8 @@ import { Game } from "../../game/game-repository/entities/game.entity";
 import {
     CaptureCropAspect,
     CaptureMoment,
+    CaptureProcessingError,
+    CaptureProcessingStatus,
     CaptureSource,
     CaptureVisibility,
 } from "../captures.constants";
@@ -88,6 +90,12 @@ const sizeBytesTransformer: ValueTransformer = {
     ["profileUserId", "source", "externalId"],
     { unique: true },
 )
+// Owner's processing/failed lists and the sweeper scan.
+@Index("IDX_capture_profile_status_created", [
+    "profileUserId",
+    "processingStatus",
+    "createdAt",
+])
 export class Capture {
     @PrimaryGeneratedColumn("uuid")
     id: string;
@@ -122,9 +130,24 @@ export class Capture {
     @Column({ type: "varchar", length: 64, nullable: true })
     platformLabel: string | null;
 
-    /** Object key in the uploads bucket; the renderable image URL is derived from it. */
-    @Column({ type: "varchar", length: 255 })
-    storageKey: string;
+    /** Object key in the uploads bucket; null until the worker finishes processing. */
+    @Column({ type: "varchar", length: 255, nullable: true })
+    storageKey: string | null;
+
+    /** Original upload staged for the worker; null once processed, failed or deleted. */
+    @Column({ type: "varchar", length: 255, nullable: true })
+    stagingStorageKey: string | null;
+
+    @Column({
+        type: "varchar",
+        length: 16,
+        default: CaptureProcessingStatus.READY,
+    })
+    processingStatus: CaptureProcessingStatus;
+
+    /** Why processing failed; null while processing or when ready. */
+    @Column({ type: "varchar", length: 64, nullable: true })
+    processingError: CaptureProcessingError | null;
 
     /** Object key of the link-preview JPEG; null until `capture-previews` backfills old rows. */
     @Column({ type: "varchar", length: 255, nullable: true })

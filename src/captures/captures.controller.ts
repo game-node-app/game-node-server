@@ -15,6 +15,7 @@ import {
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
 import {
+    ApiAcceptedResponse,
     ApiConsumes,
     ApiCreatedResponse,
     ApiNoContentResponse,
@@ -31,8 +32,10 @@ import {
     BulkCaptureActionResponseDto,
     CaptureCommentResponseDto,
     CaptureFeedQueryDto,
+    CaptureProcessingStatusResponseDto,
     CaptureQuotaResponseDto,
     CaptureResponseDto,
+    CaptureUploadAcceptedDto,
     CreateCaptureCommentDto,
     DetectCaptureContextRequestDto,
     DetectCaptureContextResponseDto,
@@ -75,7 +78,8 @@ export class CapturesController {
             limits: { fileSize: CAPTURE_MAX_FILE_SIZE_BYTES, files: 1 },
         }),
     )
-    @ApiCreatedResponse({ type: CaptureResponseDto })
+    @HttpCode(HttpStatus.ACCEPTED)
+    @ApiAcceptedResponse({ type: CaptureUploadAcceptedDto })
     async upload(
         @Session() session: SessionContainer,
         @Body() body: UploadCaptureBodyDto,
@@ -98,6 +102,12 @@ export class CapturesController {
     @ApiOkResponse({ type: CaptureQuotaResponseDto })
     async getQuota(@Session() session: SessionContainer) {
         return this.capturesService.getQuota(session.getUserId());
+    }
+
+    @Get("processing")
+    @ApiOkResponse({ type: CaptureProcessingStatusResponseDto })
+    async getProcessingStatus(@Session() session: SessionContainer) {
+        return this.capturesService.getProcessingStatus(session.getUserId());
     }
 
     @Get("import/steam")

@@ -263,6 +263,29 @@ export class CapturesImageService {
     }
 
     /**
+     * Header-only validation for the upload fast path: rejects files sharp cannot decode and
+     * reports the original dimensions/format without transcoding the pixels.
+     */
+    async probeUpload(buffer: Buffer): Promise<{
+        width: number;
+        height: number;
+        originalFormat: CaptureOriginalFormat;
+    }> {
+        let metadata: Metadata;
+        try {
+            metadata = await sharp(buffer).metadata();
+        } catch {
+            throw new BadRequestException("Could not read the image.");
+        }
+        assertCapturableSource(metadata);
+        return {
+            width: metadata.width!,
+            height: metadata.height!,
+            originalFormat: captureOriginalFormat(metadata),
+        };
+    }
+
+    /**
      * Encodes the link-preview JPEG (at most 1200px, no metadata), lowering the quality until
      * it fits `CAPTURE_PREVIEW_MAX_BYTES`. `source` must already be oriented.
      */

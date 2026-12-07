@@ -654,11 +654,13 @@ describe("journal playlog performance (MySQL 8.4)", () => {
             source.getRepository(UserFollow),
             source.getRepository(CollectionEntry),
             source.getRepository(UserConnection),
+            source,
             uploadStub,
             new CapturesImageService(),
             steamSyncStub,
             billingStub,
             contentTranslationQueueStub,
+            { enqueue: async () => undefined } as any,
         );
 
         // Real achievement services: they read MySQL (external games, catalog, obtained rows)
