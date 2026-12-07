@@ -349,7 +349,7 @@ export class CaptureProcessingItemDto {
     @ApiPropertyOptional({
         type: String,
         nullable: true,
-        enum: ["invalid_image", "processing_failed"],
+        enum: ["invalid_image", "processing_failed", null],
     })
     processingError: "invalid_image" | "processing_failed" | null;
 

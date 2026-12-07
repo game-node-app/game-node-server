@@ -15,6 +15,7 @@ import { UnrecoverableError } from "bullmq";
 import {
     Brackets,
     DataSource,
+    EntityManager,
     In,
     LessThan,
     MoreThanOrEqual,
@@ -615,9 +616,15 @@ export class CapturesService {
     /**
      * Storage usage and entitlement for the capture gallery header.
      */
-    async getQuota(userId: string): Promise<CaptureQuotaResponseDto> {
-        const [raw, isSupporter] = await Promise.all([
-            this.captureRepository
+    async getQuota(
+        userId: string,
+        manager?: EntityManager,
+        isSupporter?: boolean,
+    ): Promise<CaptureQuotaResponseDto> {
+        const repository =
+            manager?.getRepository(Capture) ?? this.captureRepository;
+        const [raw, supporter] = await Promise.all([
+            repository
                 .createQueryBuilder("capture")
                 // Processing rows reserve their original size; failed rows were zeroed.
                 .select(
@@ -633,16 +640,16 @@ export class CapturesService {
                     usedBytes: string | number;
                     totalCaptures: string | number;
                 }>(),
-            this.billingService.isSupporter(userId),
+            isSupporter ?? this.billingService.isSupporter(userId),
         ]);
 
         return {
             usedBytes: Number(raw?.usedBytes ?? 0),
-            limitBytes: isSupporter
+            limitBytes: supporter
                 ? CAPTURE_SUPPORTER_QUOTA_BYTES
                 : CAPTURE_FREE_QUOTA_BYTES,
             totalCaptures: Number(raw?.totalCaptures ?? 0),
-            isSupporter,
+            isSupporter: supporter,
         };
     }
 
@@ -810,38 +817,54 @@ export class CapturesService {
             userId,
             file.buffer,
             normalizedMime,
+            undefined,
+            "private, no-store",
         );
 
         let saved: Capture;
         try {
-            saved = await this.withUserUploadLock(userId, async () => {
-                const lockedQuota = await this.getQuota(userId);
+            saved = await this.withUserUploadLock(userId, async (manager) => {
+                const lockedQuota = await this.getQuota(
+                    userId,
+                    manager,
+                    quota.isSupporter,
+                );
                 this.assertQuotaFits(lockedQuota, fileSize);
                 if (!lockedQuota.isSupporter) {
-                    await this.assertFreeDailyUploadLimit(userId);
+                    await this.assertFreeDailyUploadLimit(userId, manager);
                 }
-                await this.assertProcessingBacklog(userId);
+                await this.assertProcessingBacklog(userId, manager);
 
-                return this.insertProcessingCapture({
-                    userId,
-                    file,
-                    body,
-                    normalizedMime,
-                    fileSize,
-                    parsed,
-                    probe,
-                    stagingStorageKey: staged.fileNameWithExtension,
-                });
+                return this.insertProcessingCapture(
+                    {
+                        userId,
+                        file,
+                        body,
+                        normalizedMime,
+                        fileSize,
+                        parsed,
+                        probe,
+                        stagingStorageKey: staged.fileNameWithExtension,
+                    },
+                    manager,
+                );
             });
         } catch (error) {
             await this.deleteStorageObject(staged.fileNameWithExtension);
             throw error;
         }
 
-        await this.captureProcessingQueue.enqueue(
-            saved.id,
-            Boolean(body.pinToShowcase),
-        );
+        try {
+            await this.captureProcessingQueue.enqueue(
+                saved.id,
+                saved.pinToShowcase,
+            );
+        } catch (error) {
+            // The row is durable and the sweeper re-enqueues it; never reject a committed upload.
+            this.logger.error(
+                `Could not enqueue capture ${saved.id}; the sweeper will recover it: ${error}`,
+            );
+        }
 
         return {
             id: saved.id,
@@ -859,18 +882,32 @@ export class CapturesService {
         data: CaptureProcessingJobData,
         job: { attemptsMade: number; opts: { attempts?: number } },
     ): Promise<void> {
-        const capture = await this.captureRepository.findOne({
-            where: { id: data.captureId },
-        });
-        if (
-            !capture ||
-            capture.processingStatus !== CaptureProcessingStatus.PROCESSING ||
-            !capture.stagingStorageKey
-        ) {
-            return;
-        }
+        let capture: Capture | null = null;
+        let renditionKeys: { stored: string; preview: string } | null = null;
+        let publishAttempted = false;
+        let published = false;
 
         try {
+            capture = await this.captureRepository.findOne({
+                where: { id: data.captureId },
+            });
+            if (!capture) return;
+
+            if (capture.processingStatus === CaptureProcessingStatus.READY) {
+                // A retry after publication only needs to finish the deferred pin.
+                if (capture.pinToShowcase) {
+                    await this.pinPublishedCapture(capture);
+                }
+                return;
+            }
+            if (
+                capture.processingStatus !==
+                    CaptureProcessingStatus.PROCESSING ||
+                !capture.stagingStorageKey
+            ) {
+                return;
+            }
+
             const isSupporter = await this.billingService.isSupporter(
                 capture.profileUserId,
             );
@@ -911,6 +948,10 @@ export class CapturesService {
                 await this.deleteStorageObject(stored.fileNameWithExtension);
                 throw error;
             }
+            renditionKeys = {
+                stored: stored.fileNameWithExtension,
+                preview: storedPreview.fileNameWithExtension,
+            };
 
             const parsed = this.capturesImageService.parseFilenameMetadata(
                 capture.originalFilename ?? "",
@@ -935,6 +976,7 @@ export class CapturesService {
                         : "Matched the game title in the filename."
                     : null;
 
+            publishAttempted = true;
             const result = await this.captureRepository
                 .createQueryBuilder()
                 .update(Capture)
@@ -970,8 +1012,10 @@ export class CapturesService {
                         storedPreview.fileNameWithExtension,
                     ),
                 ]);
+                renditionKeys = null;
                 return;
             }
+            published = true;
 
             await this.deleteStorageObject(capture.stagingStorageKey);
 
@@ -981,17 +1025,30 @@ export class CapturesService {
                     capture.id,
                 );
             }
-            if (data.pinToShowcase) {
-                await this.appendShowcaseSlots(capture.profileUserId, [
-                    { ...capture, gameId },
-                ]);
+            if (capture.pinToShowcase) {
+                await this.pinPublishedCapture(capture);
             }
         } catch (error) {
+            if (!published && capture && renditionKeys) {
+                const referenced =
+                    publishAttempted &&
+                    (await this.captureReferencesRenditions(
+                        capture.id,
+                        renditionKeys,
+                    ));
+                if (!referenced) {
+                    await Promise.all([
+                        this.deleteStorageObject(renditionKeys.stored),
+                        this.deleteStorageObject(renditionKeys.preview),
+                    ]);
+                }
+            }
+
             const finalAttempt =
                 job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
             if (error instanceof UnrecoverableError || finalAttempt) {
                 await this.markProcessingFailed(
-                    capture,
+                    capture ?? { id: data.captureId },
                     error instanceof UnrecoverableError
                         ? "invalid_image"
                         : "processing_failed",
@@ -1015,39 +1072,51 @@ export class CapturesService {
             processingError: true,
             createdAt: true,
         };
-        const [processing, processingCount, failed, failedCount] =
-            await Promise.all([
-                this.captureRepository.find({
-                    select,
-                    where: {
-                        profileUserId: userId,
-                        processingStatus: CaptureProcessingStatus.PROCESSING,
-                    },
-                    order: { createdAt: "DESC" },
-                    take: CAPTURE_PROCESSING_HISTORY_LIMIT,
-                }),
-                this.captureRepository.count({
-                    where: {
-                        profileUserId: userId,
-                        processingStatus: CaptureProcessingStatus.PROCESSING,
-                    },
-                }),
-                this.captureRepository.find({
-                    select,
-                    where: {
-                        profileUserId: userId,
-                        processingStatus: CaptureProcessingStatus.FAILED,
-                    },
-                    order: { createdAt: "DESC" },
-                    take: CAPTURE_PROCESSING_HISTORY_LIMIT,
-                }),
-                this.captureRepository.count({
-                    where: {
-                        profileUserId: userId,
-                        processingStatus: CaptureProcessingStatus.FAILED,
-                    },
-                }),
-            ]);
+        const { processing, processingCount, failed, failedCount } =
+            await this.dataSource.transaction(
+                "REPEATABLE READ",
+                async (manager) => {
+                    const repository = manager.getRepository(Capture);
+                    const processing = await repository.find({
+                        select,
+                        where: {
+                            profileUserId: userId,
+                            processingStatus:
+                                CaptureProcessingStatus.PROCESSING,
+                        },
+                        order: { createdAt: "DESC" },
+                        take: CAPTURE_PROCESSING_HISTORY_LIMIT,
+                    });
+                    const processingCount = await repository.count({
+                        where: {
+                            profileUserId: userId,
+                            processingStatus:
+                                CaptureProcessingStatus.PROCESSING,
+                        },
+                    });
+                    const failed = await repository.find({
+                        select,
+                        where: {
+                            profileUserId: userId,
+                            processingStatus: CaptureProcessingStatus.FAILED,
+                        },
+                        order: { createdAt: "DESC" },
+                        take: CAPTURE_PROCESSING_HISTORY_LIMIT,
+                    });
+                    const failedCount = await repository.count({
+                        where: {
+                            profileUserId: userId,
+                            processingStatus: CaptureProcessingStatus.FAILED,
+                        },
+                    });
+                    return {
+                        processing,
+                        processingCount,
+                        failed,
+                        failedCount,
+                    };
+                },
+            );
 
         return {
             processing: processing.map((capture) =>
@@ -1093,7 +1162,7 @@ export class CapturesService {
                 ) {
                     await this.captureProcessingQueue.enqueue(
                         capture.id,
-                        false,
+                        capture.pinToShowcase,
                     );
                 }
             } catch (error) {
@@ -1103,10 +1172,28 @@ export class CapturesService {
             }
         }
 
-        await this.captureRepository.delete({
-            processingStatus: CaptureProcessingStatus.FAILED,
-            createdAt: LessThan(new Date(now - CAPTURE_FAILED_RETENTION_MS)),
+        const expired = await this.captureRepository.find({
+            select: { id: true, stagingStorageKey: true },
+            where: {
+                processingStatus: CaptureProcessingStatus.FAILED,
+                createdAt: LessThan(
+                    new Date(now - CAPTURE_FAILED_RETENTION_MS),
+                ),
+            },
+            take: 500,
         });
+        const removable: string[] = [];
+        for (const capture of expired) {
+            if (
+                !capture.stagingStorageKey ||
+                (await this.deleteStorageObject(capture.stagingStorageKey))
+            ) {
+                removable.push(capture.id);
+            }
+        }
+        if (removable.length > 0) {
+            await this.captureRepository.delete({ id: In(removable) });
+        }
     }
 
     /**
@@ -1843,16 +1930,31 @@ export class CapturesService {
      * Deletes the row (cascading social rows) after best-effort storage and showcase cleanup.
      */
     async remove(userId: string, id: string): Promise<void> {
-        const capture = await this.findOwnedCaptureOrFail(userId, id);
-
         // Also removes `processing`/`failed` rows: deleting is how a client cancels a job.
+        // The row lock makes the worker's conditional ready update either win outright or
+        // lose to this delete, so its rendition cleanup and ours cannot both be skipped.
+        const capture = await this.dataSource.transaction(async (manager) => {
+            const repository = manager.getRepository(Capture);
+            const capture = await repository.findOne({
+                where: { id },
+                lock: { mode: "pessimistic_write" },
+            });
+            if (!capture) {
+                throw new NotFoundException("Capture not found.");
+            }
+            if (capture.profileUserId !== userId) {
+                throw new ForbiddenException("You do not own this capture.");
+            }
+            await repository.delete({ id: capture.id });
+            return capture;
+        });
+
         await Promise.all([
             this.deleteStorageObject(capture.storageKey),
             this.deleteStorageObject(capture.previewStorageKey),
             this.deleteStorageObject(capture.stagingStorageKey),
             this.removeCaptureFromShowcase(userId, [capture.id]),
         ]);
-        await this.captureRepository.delete({ id: capture.id });
     }
 
     /**
@@ -2323,9 +2425,14 @@ export class CapturesService {
      * Free accounts may upload at most `CAPTURE_FREE_DAILY_UPLOAD_LIMIT` captures in any
      * rolling 24 hours. Serve by `IDX_capture_profile_created`; failed rows never count.
      */
-    private async assertFreeDailyUploadLimit(userId: string): Promise<void> {
+    private async assertFreeDailyUploadLimit(
+        userId: string,
+        manager?: EntityManager,
+    ): Promise<void> {
         const since = new Date(Date.now() - CAPTURE_DAILY_UPLOAD_WINDOW_MS);
-        const uploadedInWindow = await this.captureRepository.count({
+        const repository =
+            manager?.getRepository(Capture) ?? this.captureRepository;
+        const uploadedInWindow = await repository.count({
             where: {
                 profileUserId: userId,
                 createdAt: MoreThanOrEqual(since),
@@ -2401,8 +2508,13 @@ export class CapturesService {
         );
     }
 
-    private async assertProcessingBacklog(userId: string): Promise<void> {
-        const processingCount = await this.captureRepository.count({
+    private async assertProcessingBacklog(
+        userId: string,
+        manager?: EntityManager,
+    ): Promise<void> {
+        const repository =
+            manager?.getRepository(Capture) ?? this.captureRepository;
+        const processingCount = await repository.count({
             where: {
                 profileUserId: userId,
                 processingStatus: CaptureProcessingStatus.PROCESSING,
@@ -2429,10 +2541,11 @@ export class CapturesService {
      */
     private async withUserUploadLock<T>(
         userId: string,
-        task: () => Promise<T>,
+        task: (manager: EntityManager) => Promise<T>,
     ): Promise<T> {
         const lockName = `capture-upload:${userId}`;
         const runner = this.dataSource.createQueryRunner();
+        let lockAcquired = false;
         try {
             await runner.connect();
             const [lock] = await runner.query(
@@ -2444,30 +2557,60 @@ export class CapturesService {
                     "Capture upload is busy. Try again.",
                 );
             }
-            try {
-                return await task();
-            } finally {
-                await runner.query("SELECT RELEASE_LOCK(?)", [lockName]);
-            }
+            lockAcquired = true;
+            // Every query in the task must use this manager so it reuses the pinned connection.
+            return await task(runner.manager);
         } finally {
-            await runner.release();
+            let releaseFailed = false;
+            try {
+                if (lockAcquired) {
+                    await runner.query("SELECT RELEASE_LOCK(?)", [lockName]);
+                }
+            } catch (error) {
+                releaseFailed = true;
+                this.logger.error(
+                    `Could not release capture upload lock for ${userId}: ${error}`,
+                );
+            } finally {
+                if (releaseFailed) {
+                    // The connection may still hold the named lock; destroy it instead of
+                    // returning it to the pool where the next upload would block on it.
+                    (
+                        runner as unknown as {
+                            databaseConnection?: { destroy?: () => void };
+                        }
+                    ).databaseConnection?.destroy?.();
+                }
+                try {
+                    await runner.release();
+                } catch (error) {
+                    this.logger.error(
+                        `Could not release the capture upload connection: ${error}`,
+                    );
+                }
+            }
         }
     }
 
-    private async insertProcessingCapture(params: {
-        userId: string;
-        file: Express.Multer.File;
-        body: UploadCaptureBodyDto;
-        normalizedMime: string;
-        fileSize: number;
-        parsed: ParsedCaptureFilename;
-        probe: Awaited<ReturnType<CapturesImageService["probeUpload"]>>;
-        stagingStorageKey: string;
-    }): Promise<Capture> {
+    private async insertProcessingCapture(
+        params: {
+            userId: string;
+            file: Express.Multer.File;
+            body: UploadCaptureBodyDto;
+            normalizedMime: string;
+            fileSize: number;
+            parsed: ParsedCaptureFilename;
+            probe: Awaited<ReturnType<CapturesImageService["probeUpload"]>>;
+            stagingStorageKey: string;
+        },
+        manager?: EntityManager,
+    ): Promise<Capture> {
         const { userId, file, body, normalizedMime, fileSize, parsed } = params;
+        const repository =
+            manager?.getRepository(Capture) ?? this.captureRepository;
         try {
-            return await this.captureRepository.save(
-                this.captureRepository.create({
+            return await repository.save(
+                repository.create({
                     profileUserId: userId,
                     gameId: body.gameId ?? null,
                     platformId: null,
@@ -2505,6 +2648,7 @@ export class CapturesService {
                     savesCount: 0,
                     processingStatus: CaptureProcessingStatus.PROCESSING,
                     processingError: null,
+                    pinToShowcase: Boolean(body.pinToShowcase),
                 }),
             );
         } catch (error) {
@@ -2520,7 +2664,7 @@ export class CapturesService {
     }
 
     private async markProcessingFailed(
-        capture: Pick<Capture, "id" | "stagingStorageKey">,
+        capture: Pick<Capture, "id"> & { stagingStorageKey?: string | null },
         processingError: CaptureProcessingError,
     ): Promise<void> {
         try {
@@ -2533,11 +2677,21 @@ export class CapturesService {
                     processingStatus: CaptureProcessingStatus.FAILED,
                     processingError,
                     sizeBytes: 0,
-                    stagingStorageKey: null,
                 },
             );
-            if (result.affected) {
-                await this.deleteStorageObject(capture.stagingStorageKey);
+            if (
+                result.affected &&
+                capture.stagingStorageKey &&
+                (await this.deleteStorageObject(capture.stagingStorageKey))
+            ) {
+                // Keep the key if S3 failed, so the delete path and the purge can retry it.
+                await this.captureRepository.update(
+                    {
+                        id: capture.id,
+                        stagingStorageKey: capture.stagingStorageKey,
+                    },
+                    { stagingStorageKey: null },
+                );
             }
         } catch (error) {
             this.logger.error(`Could not fail capture ${capture.id}: ${error}`);
@@ -3189,43 +3343,80 @@ export class CapturesService {
         );
     }
 
+    /** Finishes a deferred pin, then clears the flag so retries cannot pin twice. */
+    private async pinPublishedCapture(capture: Capture): Promise<void> {
+        await this.appendShowcaseSlots(capture.profileUserId, [capture]);
+        await this.captureRepository.update(
+            { id: capture.id, pinToShowcase: true },
+            { pinToShowcase: false },
+        );
+    }
+
+    /** True when the row already points at either rendition; unknown results assume it does. */
+    private async captureReferencesRenditions(
+        captureId: string,
+        keys: { stored: string; preview: string },
+    ): Promise<boolean> {
+        try {
+            const capture = await this.captureRepository.findOne({
+                select: { storageKey: true, previewStorageKey: true },
+                where: { id: captureId },
+            });
+            return (
+                capture?.storageKey === keys.stored ||
+                capture?.previewStorageKey === keys.preview
+            );
+        } catch {
+            return true;
+        }
+    }
+
     /** Appends captures to the owner's showcase, deduplicating and respecting the slot cap. */
     private async appendShowcaseSlots(
         userId: string,
         captures: Capture[],
     ): Promise<number> {
-        let showcase = await this.showcaseRepository.findOne({
-            where: { profileUserId: userId },
+        return this.dataSource.transaction(async (manager) => {
+            // Lock the owner so concurrent pins cannot read and overwrite the same slot array.
+            await manager.getRepository(Profile).findOne({
+                where: { userId },
+                lock: { mode: "pessimistic_write" },
+            });
+            const repository = manager.getRepository(CaptureShowcase);
+
+            let showcase = await repository.findOne({
+                where: { profileUserId: userId },
+            });
+            if (!showcase) {
+                showcase = repository.create({
+                    profileUserId: userId,
+                    layout: ShowcaseLayout.MOSAIC,
+                    slots: [],
+                });
+            }
+
+            const slots: ShowcaseSlotData[] = [...(showcase.slots ?? [])];
+            const pinned = new Set(slots.map((slot) => slot.captureId));
+            let added = 0;
+
+            for (const capture of captures) {
+                if (slots.length >= CAPTURE_MAX_SHOWCASE_SLOTS) break;
+                if (pinned.has(capture.id)) continue;
+
+                slots.push({
+                    captureId: capture.id,
+                    crop: capture.crop ?? null,
+                });
+                pinned.add(capture.id);
+                added++;
+            }
+
+            if (added > 0) {
+                showcase.slots = slots;
+                await repository.save(showcase);
+            }
+            return added;
         });
-        if (!showcase) {
-            showcase = this.showcaseRepository.create({
-                profileUserId: userId,
-                layout: ShowcaseLayout.MOSAIC,
-                slots: [],
-            });
-        }
-
-        const slots: ShowcaseSlotData[] = [...(showcase.slots ?? [])];
-        const pinned = new Set(slots.map((slot) => slot.captureId));
-        let added = 0;
-
-        for (const capture of captures) {
-            if (slots.length >= CAPTURE_MAX_SHOWCASE_SLOTS) break;
-            if (pinned.has(capture.id)) continue;
-
-            slots.push({
-                captureId: capture.id,
-                crop: capture.crop ?? null,
-            });
-            pinned.add(capture.id);
-            added++;
-        }
-
-        if (added > 0) {
-            showcase.slots = slots;
-            await this.showcaseRepository.save(showcase);
-        }
-        return added;
     }
 
     /** Removes deleted captures from the owner's showcase and clears a matching cover. */
@@ -3275,14 +3466,16 @@ export class CapturesService {
     /** Missing S3 objects must never block the database delete. */
     private async deleteStorageObject(
         storageKey: string | null,
-    ): Promise<void> {
-        if (!storageKey) return;
+    ): Promise<boolean> {
+        if (!storageKey) return true;
         try {
             await this.uploadService.delete(storageKey);
+            return true;
         } catch (error) {
             this.logger.warn(
                 `Could not delete capture object ${storageKey}: ${error}`,
             );
+            return false;
         }
     }
 }

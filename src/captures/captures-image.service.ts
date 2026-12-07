@@ -233,6 +233,7 @@ export class CapturesImageService {
         }
 
         // No `withMetadata()`: re-encoding drops EXIF, GPS and the ICC profile.
+        // A valid header with broken pixels is the client's file, not a transient failure.
         const [{ data, info }, palette, previewBuffer] = await Promise.all([
             pipeline
                 .webp(
@@ -246,7 +247,10 @@ export class CapturesImageService {
                 .toBuffer({ resolveWithObject: true }),
             palettePromise,
             this.createPreview(decoded),
-        ]);
+        ]).catch((error) => {
+            if (error instanceof BadRequestException) throw error;
+            throw new BadRequestException("Could not read the image.");
+        });
 
         return {
             outputBuffer: data,

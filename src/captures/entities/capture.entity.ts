@@ -149,6 +149,10 @@ export class Capture {
     @Column({ type: "varchar", length: 64, nullable: true })
     processingError: CaptureProcessingError | null;
 
+    /** Deferred showcase pin requested on upload; cleared once the worker pins the capture. */
+    @Column({ type: "boolean", default: false })
+    pinToShowcase: boolean;
+
     /** Object key of the link-preview JPEG; null until `capture-previews` backfills old rows. */
     @Column({ type: "varchar", length: 255, nullable: true })
     previewStorageKey: string | null;

@@ -23,13 +23,29 @@ export class AddCaptureProcessingStatus1798400000000
             "ALTER TABLE `capture` ADD `processingError` varchar(64) DEFAULT NULL",
         );
         await queryRunner.query(
+            "ALTER TABLE `capture` ADD `pinToShowcase` tinyint NOT NULL DEFAULT 0",
+        );
+        await queryRunner.query(
             "CREATE INDEX `IDX_capture_profile_status_created` ON `capture` (`profileUserId`, `processingStatus`, `createdAt`)",
         );
     }
 
     public async down(queryRunner: QueryRunner): Promise<void> {
+        // MySQL commits each DDL statement on its own, so fail before dropping anything that a
+        // processing/failed row still needs to recover its staging object.
+        const [row] = await queryRunner.query(
+            "SELECT COUNT(*) AS pending FROM `capture` WHERE `storageKey` IS NULL",
+        );
+        if (Number(row?.pending) > 0) {
+            throw new Error(
+                `Cannot roll back AddCaptureProcessingStatus: ${row.pending} capture(s) have no storageKey. Stop uploads, let the worker finish, and resolve failed captures before retrying.`,
+            );
+        }
         await queryRunner.query(
             "DROP INDEX `IDX_capture_profile_status_created` ON `capture`",
+        );
+        await queryRunner.query(
+            "ALTER TABLE `capture` DROP COLUMN `pinToShowcase`",
         );
         await queryRunner.query(
             "ALTER TABLE `capture` DROP COLUMN `processingError`",

@@ -21,6 +21,7 @@ import {
     ApiNoContentResponse,
     ApiOkResponse,
     ApiTags,
+    ApiTooManyRequestsResponse,
 } from "@nestjs/swagger";
 import { AuthGuard } from "../auth/auth.guard";
 import { Public } from "../auth/public.decorator";
@@ -80,6 +81,20 @@ export class CapturesController {
     )
     @HttpCode(HttpStatus.ACCEPTED)
     @ApiAcceptedResponse({ type: CaptureUploadAcceptedDto })
+    @ApiTooManyRequestsResponse({
+        description:
+            "The daily upload limit or the processing backlog limit was reached.",
+        schema: {
+            example: {
+                statusCode: 429,
+                code: "CAPTURE_PROCESSING_BACKLOG",
+                message: "Too many captures are still processing.",
+                processingCount: 30,
+                maxProcessing: 30,
+                retryAfterSeconds: 5,
+            },
+        },
+    })
     async upload(
         @Session() session: SessionContainer,
         @Body() body: UploadCaptureBodyDto,
