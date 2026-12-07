@@ -517,6 +517,16 @@ export class FindUserCapturesQueryDto {
     @IsEnum(CaptureSort)
     sort?: CaptureSort = CaptureSort.NEWEST;
 
+    @ApiPropertyOptional({
+        type: String,
+        description:
+            "Opaque keyset cursor returned by the previous page's `nextCursor`. Takes precedence over `offset`.",
+    })
+    @IsOptional()
+    @IsString()
+    @MaxLength(256)
+    cursor?: string;
+
     @ApiPropertyOptional({ type: Number, default: 0, maximum: MAX_OFFSET })
     @IsOptional()
     @OptionalNumber()
@@ -543,8 +553,12 @@ export class PaginatedCapturesResponseDto {
     @ApiProperty({ type: [CaptureResponseDto] })
     data: CaptureResponseDto[];
 
-    @ApiProperty()
-    total: number;
+    @ApiProperty({
+        type: String,
+        nullable: true,
+        description: "Opaque cursor to pass as `cursor` for the next page",
+    })
+    nextCursor: string | null;
 
     @ApiProperty()
     hasNextPage: boolean;

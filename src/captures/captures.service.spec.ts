@@ -19,6 +19,7 @@ import {
     CAPTURE_STEAM_IMPORT_PAGE_SIZE,
     CAPTURE_SUPPORTER_QUOTA_BYTES,
     CaptureBulkAction,
+    CaptureSort,
     CaptureSource,
     CaptureVisibility,
 } from "./captures.constants";
@@ -90,6 +91,7 @@ function queryBuilderMock() {
         "getRawMany",
         "getOne",
         "getMany",
+        "getRawAndEntities",
         "getManyAndCount",
     ]) {
         builder[method] = jest.fn(() => builder);
@@ -529,8 +531,10 @@ describe("CapturesService", () => {
 
         it("filters the profile gallery to public captures for anonymous viewers", async () => {
             const builder = queryBuilderMock();
-            builder.getMany.mockResolvedValue([]);
-            builder.getRawOne.mockResolvedValue({ total: "0" });
+            builder.getRawAndEntities.mockResolvedValue({
+                entities: [],
+                raw: [],
+            });
             repositories.capture.createQueryBuilder.mockReturnValue(builder);
 
             const result = await service.findAllForUser(
@@ -538,13 +542,75 @@ describe("CapturesService", () => {
                 {} as FindUserCapturesQueryDto,
             );
 
-            expect(result.total).toBe(0);
+            expect(result.data).toEqual([]);
+            expect(result.nextCursor).toBeNull();
+            expect(result.hasNextPage).toBe(false);
             expect(builder.andWhere).toHaveBeenCalledWith(
                 "capture.visibility IN (:...visibilityLevels)",
                 {
                     visibilityLevels: [CaptureVisibility.PUBLIC],
                 },
             );
+        });
+
+        it("pages the profile gallery with a keyset cursor", async () => {
+            const createdAt = "2026-01-01 12:00:00.123456";
+            const lastCreatedAt = "2026-01-01 11:59:59.999999";
+            const cursor = Buffer.from(
+                `newest|0|${createdAt}|00000000-0000-4000-8000-000000000001`,
+                "utf8",
+            ).toString("base64url");
+            const builder = queryBuilderMock();
+            builder.getRawAndEntities.mockResolvedValue({
+                entities: [
+                    captureMock({ id: "capture-1" }),
+                    captureMock({ id: "capture-2" }),
+                ],
+                raw: [
+                    { createdAtCursor: createdAt },
+                    { createdAtCursor: lastCreatedAt },
+                ],
+            });
+            repositories.capture.createQueryBuilder.mockReturnValue(builder);
+
+            const result = await service.findAllForUser("author-1", {
+                cursor,
+                limit: 1,
+            } as FindUserCapturesQueryDto);
+
+            expect(result.hasNextPage).toBe(true);
+            expect(result.data.map((capture) => capture.id)).toEqual([
+                "capture-1",
+            ]);
+            expect(builder.andWhere).toHaveBeenCalledWith(
+                "capture.createdAt <= :cursorCreatedAt AND (capture.createdAt < :cursorCreatedAt OR capture.id < :cursorId)",
+                {
+                    cursorCreatedAt: createdAt,
+                    cursorId: "00000000-0000-4000-8000-000000000001",
+                },
+            );
+            expect(builder.offset).toHaveBeenCalledWith(0);
+            expect(builder.limit).toHaveBeenCalledWith(2);
+            expect(
+                Buffer.from(result.nextCursor!, "base64url").toString("utf8"),
+            ).toBe(`newest|0|${createdAt}|capture-1`);
+        });
+
+        it("rejects a profile gallery cursor issued for another sort", async () => {
+            const cursor = Buffer.from(
+                "oldest|0|2026-01-01 12:00:00.123456|00000000-0000-4000-8000-000000000001",
+                "utf8",
+            ).toString("base64url");
+            repositories.capture.createQueryBuilder.mockReturnValue(
+                queryBuilderMock(),
+            );
+
+            await expect(
+                service.findAllForUser("author-1", {
+                    cursor,
+                    sort: CaptureSort.NEWEST,
+                } as FindUserCapturesQueryDto),
+            ).rejects.toBeInstanceOf(BadRequestException);
         });
 
         it("scopes the journal listing to the game and the viewer's visibility levels", async () => {

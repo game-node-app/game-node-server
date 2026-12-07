@@ -227,6 +227,49 @@ const decodeSavedCaptureCursor = (raw: string): SavedCaptureCursor => {
     return { createdAt, captureId };
 };
 
+interface UserCaptureCursor {
+    sort: CaptureSort;
+    /** Only part of the `most_liked` ordering; `0` for the time sorts. */
+    likesCount: number;
+    createdAt: string;
+    id: string;
+}
+
+const USER_CAPTURE_CURSOR_LIKES_RE = /^\d{1,10}$/;
+
+const encodeUserCaptureCursor = (cursor: UserCaptureCursor): string =>
+    Buffer.from(
+        `${cursor.sort}|${cursor.likesCount}|${cursor.createdAt}|${cursor.id}`,
+        "utf8",
+    ).toString("base64url");
+
+const decodeUserCaptureCursor = (raw: string): UserCaptureCursor => {
+    if (raw.length > 256) {
+        throw new BadRequestException("Invalid captures cursor.");
+    }
+    const decoded = Buffer.from(raw, "base64url").toString("utf8");
+    const parts = decoded.split("|");
+    if (parts.length !== 4) {
+        throw new BadRequestException("Invalid captures cursor.");
+    }
+    const [sort, likesCount, createdAt, id] = parts;
+    if (
+        !Object.values(CaptureSort).includes(sort as CaptureSort) ||
+        !USER_CAPTURE_CURSOR_LIKES_RE.test(likesCount) ||
+        !FEED_CURSOR_DATETIME_RE.test(createdAt) ||
+        !FEED_CURSOR_ID_RE.test(id) ||
+        Number.isNaN(Date.parse(`${createdAt.replace(" ", "T")}Z`))
+    ) {
+        throw new BadRequestException("Invalid captures cursor.");
+    }
+    return {
+        sort: sort as CaptureSort,
+        likesCount: Number(likesCount),
+        createdAt,
+        id,
+    };
+};
+
 interface CaptureHydrationHints {
     supporterUserIds?: ReadonlySet<string>;
     gamesById?: ReadonlyMap<number, CaptureGameSummaryDto>;
@@ -870,6 +913,8 @@ export class CapturesService {
 
     /**
      * Gallery listing for one profile, honoring the viewer's access to followers/private shots.
+     * Keyset paging keeps deep pages as cheap as the first one; `offset` remains for older
+     * clients that paginate by page position.
      */
     async findAllForUser(
         targetUserId: string,
@@ -880,21 +925,25 @@ export class CapturesService {
             viewerUserId,
             targetUserId,
         );
+        const sort = query.sort ?? CaptureSort.NEWEST;
         const limit = clampLimit(query.limit, CAPTURE_DEFAULT_PAGE_LIMIT);
-        const offset = clampOffset(query.offset);
+        const startCursor = query.cursor?.trim()
+            ? decodeUserCaptureCursor(query.cursor.trim())
+            : null;
+        if (startCursor && startCursor.sort !== sort) {
+            throw new BadRequestException(
+                "Captures cursor does not match the requested sort.",
+            );
+        }
+        const offset = startCursor ? 0 : clampOffset(query.offset);
 
         const pageQb = this.buildUserCapturesQuery(
             targetUserId,
             query,
             visibilityLevels,
         );
-        const countQb = this.buildUserCapturesQuery(
-            targetUserId,
-            query,
-            visibilityLevels,
-        ).select("COUNT(*)", "total");
 
-        switch (query.sort) {
+        switch (sort) {
             case CaptureSort.OLDEST:
                 pageQb
                     .orderBy("capture.createdAt", "ASC")
@@ -903,7 +952,8 @@ export class CapturesService {
             case CaptureSort.MOST_LIKED:
                 pageQb
                     .orderBy("capture.likesCount", "DESC")
-                    .addOrderBy("capture.createdAt", "DESC");
+                    .addOrderBy("capture.createdAt", "DESC")
+                    .addOrderBy("capture.id", "DESC");
                 break;
             default:
                 pageQb
@@ -911,16 +961,68 @@ export class CapturesService {
                     .addOrderBy("capture.id", "DESC");
         }
 
-        const [captures, countRow] = await Promise.all([
-            pageQb.offset(offset).limit(limit).getMany(),
-            countQb.getRawOne<{ total: string | number }>(),
-        ]);
-        const total = Number(countRow?.total ?? 0);
+        if (startCursor) {
+            const cursorCreatedAt = startCursor.createdAt;
+            const cursorId = startCursor.id;
+            // The leading equality lets MySQL seek the ordering index instead of scanning
+            // from the profile's first row; same shape as the feed keyset.
+            switch (sort) {
+                case CaptureSort.OLDEST:
+                    pageQb.andWhere(
+                        "capture.createdAt >= :cursorCreatedAt AND (capture.createdAt > :cursorCreatedAt OR capture.id > :cursorId)",
+                        { cursorCreatedAt, cursorId },
+                    );
+                    break;
+                case CaptureSort.MOST_LIKED:
+                    pageQb.andWhere(
+                        "capture.likesCount <= :cursorLikes AND (capture.likesCount < :cursorLikes OR (capture.createdAt <= :cursorCreatedAt AND (capture.createdAt < :cursorCreatedAt OR capture.id < :cursorId)))",
+                        {
+                            cursorLikes: startCursor.likesCount,
+                            cursorCreatedAt,
+                            cursorId,
+                        },
+                    );
+                    break;
+                default:
+                    pageQb.andWhere(
+                        "capture.createdAt <= :cursorCreatedAt AND (capture.createdAt < :cursorCreatedAt OR capture.id < :cursorId)",
+                        { cursorCreatedAt, cursorId },
+                    );
+            }
+        }
+
+        // Fetch one extra row so `hasNextPage` needs no COUNT over the whole gallery.
+        const { entities, raw } = await pageQb
+            .addSelect(
+                "DATE_FORMAT(capture.createdAt, '%Y-%m-%d %H:%i:%s.%f')",
+                "createdAtCursor",
+            )
+            .offset(offset)
+            .limit(limit + 1)
+            .getRawAndEntities<{ createdAtCursor?: string | null }>();
+
+        const hasNextPage = entities.length > limit;
+        const captures = hasNextPage ? entities.slice(0, limit) : entities;
+        const lastCapture = captures[captures.length - 1];
+        const lastCreatedAtCursor = raw[captures.length - 1]?.createdAtCursor;
 
         return {
             data: await this.hydrateCaptures(captures, viewerUserId),
-            total,
-            hasNextPage: offset + captures.length < total,
+            nextCursor:
+                hasNextPage && lastCapture
+                    ? encodeUserCaptureCursor({
+                          sort,
+                          likesCount:
+                              sort === CaptureSort.MOST_LIKED
+                                  ? lastCapture.likesCount
+                                  : 0,
+                          createdAt:
+                              lastCreatedAtCursor ||
+                              formatMysqlDatetime6(lastCapture.createdAt),
+                          id: lastCapture.id,
+                      })
+                    : null,
+            hasNextPage,
         };
     }
 
