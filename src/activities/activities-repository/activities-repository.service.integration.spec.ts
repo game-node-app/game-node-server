@@ -553,53 +553,85 @@ describe("ActivitiesRepositoryService (behavioral integration)", () => {
             }),
         );
 
-        const visibleIds = async (viewerUserId?: string) => {
-            const [items] = await service.findLatestBy(
+        const visibleIdsAndTotal = async (viewerUserId?: string) => {
+            const [items, total] = await service.findLatestBy(
                 { where: { profileUserId: ownerId }, take: 20 },
                 viewerUserId,
             );
-            return items.map((item) => item.id);
+            return { ids: items.map((item) => item.id), total };
         };
 
-        expect(await visibleIds(ownerId)).toEqual(
+        const ownerResult = await visibleIdsAndTotal(ownerId);
+        expect(ownerResult.total).toBe(3);
+        expect(ownerResult.ids).toEqual(
             expect.arrayContaining([
                 privateActivity.id,
                 followersActivity.id,
                 publicActivity.id,
             ]),
         );
-        const followerIds = await visibleIds(followerId);
-        expect(followerIds).toEqual(
+        const followerResult = await visibleIdsAndTotal(followerId);
+        expect(followerResult.total).toBe(2);
+        expect(followerResult.ids).toEqual(
             expect.arrayContaining([followersActivity.id, publicActivity.id]),
         );
-        expect(followerIds).not.toContain(privateActivity.id);
+        expect(followerResult.ids).not.toContain(privateActivity.id);
         for (const viewerUserId of [strangerId, undefined]) {
-            expect(await visibleIds(viewerUserId)).toEqual([
-                publicActivity.id,
-            ]);
-            const [general] = await service.findLatestBy(
+            const res = await visibleIdsAndTotal(viewerUserId);
+            expect(res.total).toBe(1);
+            expect(res.ids).toEqual([publicActivity.id]);
+            const [general, generalTotal] = await service.findLatestBy(
                 { take: 50 },
                 viewerUserId,
             );
             const generalIds = general.map((item) => item.id);
             expect(generalIds).not.toContain(privateActivity.id);
             expect(generalIds).toContain(publicActivity.id);
-            const [latest] = await service.findLatest(
+            expect(generalTotal).toBeGreaterThanOrEqual(general.length);
+            const [latest, latestTotal] = await service.findLatest(
                 { userId: ownerId, limit: 20 },
                 viewerUserId,
             );
+            expect(latestTotal).toBe(1);
             expect(latest.map((item) => item.id)).toEqual([
                 publicActivity.id,
             ]);
-            const [excluding] = await service.findLatestExcludingTypes(
-                { userId: ownerId, limit: 20 },
-                [ActivityType.POST],
-                viewerUserId,
-            );
+            const [excluding, excludingTotal] =
+                await service.findLatestExcludingTypes(
+                    { userId: ownerId, limit: 20 },
+                    [ActivityType.POST],
+                    viewerUserId,
+                );
+            expect(excludingTotal).toBe(1);
             expect(excluding.map((item) => item.id)).toEqual([
                 publicActivity.id,
             ]);
         }
+
+        // Verify library-level visibility ceilings (followers and private) also keep total exact
+        // without double-counting entries that are also non-public.
+        await dataSource.query(
+            "UPDATE profile SET libraryVisibility = ? WHERE userId = ?",
+            [LibraryVisibility.Followers, ownerId],
+        );
+        expect((await visibleIdsAndTotal(ownerId)).total).toBe(3);
+        expect((await visibleIdsAndTotal(followerId)).total).toBe(2);
+        expect((await visibleIdsAndTotal(strangerId)).total).toBe(0);
+        expect((await visibleIdsAndTotal(undefined)).total).toBe(0);
+
+        await dataSource.query(
+            "UPDATE profile SET libraryVisibility = ? WHERE userId = ?",
+            [LibraryVisibility.Private, ownerId],
+        );
+        expect((await visibleIdsAndTotal(ownerId)).total).toBe(3);
+        expect((await visibleIdsAndTotal(followerId)).total).toBe(0);
+        expect((await visibleIdsAndTotal(strangerId)).total).toBe(0);
+        expect((await visibleIdsAndTotal(undefined)).total).toBe(0);
+
+        await dataSource.query(
+            "UPDATE profile SET libraryVisibility = ? WHERE userId = ?",
+            [LibraryVisibility.Public, ownerId],
+        );
 
         await expect(
             service.findOneByOrFail(
