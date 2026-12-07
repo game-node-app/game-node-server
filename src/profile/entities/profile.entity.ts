@@ -2,6 +2,7 @@ import {
     Column,
     CreateDateColumn,
     Entity,
+    Index,
     JoinColumn,
     OneToOne,
     PrimaryColumn,
@@ -19,6 +20,7 @@ import { LibraryVisibility } from "../../libraries/library-visibility.constants"
  * Library's, Profile's and Better Auth's user ids are interchangeable.
  */
 @Entity()
+@Index("IDX_profile_library_visibility", ["libraryVisibility"])
 export class Profile {
     /**
      * Shareable string ID
