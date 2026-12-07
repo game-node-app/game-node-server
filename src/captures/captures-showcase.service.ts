@@ -10,6 +10,7 @@ import { BillingService } from "../billing/billing.service";
 import { SupporterPreferencesService } from "../profile/supporter-preferences/supporter-preferences.service";
 import {
     CAPTURE_MAX_SHOWCASE_SLOTS,
+    CaptureProcessingStatus,
     ShowcaseLayout,
 } from "./captures.constants";
 import { CapturesHydrationHelper } from "./captures-hydration.util";
@@ -89,7 +90,10 @@ export class CapturesShowcaseService {
         const captures =
             referencedIds.size > 0
                 ? await this.captureRepository.find({
-                      where: { id: In([...referencedIds]) },
+                      where: {
+                          id: In([...referencedIds]),
+                          processingStatus: CaptureProcessingStatus.READY,
+                      },
                   })
                 : [];
         const visibleIds = await this.hydrationHelper.visibleCaptureIds(
@@ -196,7 +200,10 @@ export class CapturesShowcaseService {
             this.showcaseRepository.findOneBy({ profileUserId: userId }),
             requestedCaptureIds.length > 0
                 ? this.captureRepository.find({
-                      where: { id: In(requestedCaptureIds) },
+                      where: {
+                          id: In(requestedCaptureIds),
+                          processingStatus: CaptureProcessingStatus.READY,
+                      },
                   })
                 : Promise.resolve([]),
         ]);
@@ -285,7 +292,8 @@ export class CapturesShowcaseService {
             const existingCover = await this.captureRepository.findOneBy({
                 id: coverCaptureId,
             });
-            if (existingCover) ownedCaptures.set(existingCover.id, existingCover);
+            if (existingCover)
+                ownedCaptures.set(existingCover.id, existingCover);
         }
 
         return this.buildShowcaseResponse(
@@ -306,7 +314,12 @@ export class CapturesShowcaseService {
             this.showcaseRepository.findOneBy({ profileUserId: userId }),
             this.billingService.isSupporter(userId),
         ]);
-        if (!capture) throw new NotFoundException("Capture not found.");
+        if (
+            !capture ||
+            capture.processingStatus !== CaptureProcessingStatus.READY
+        ) {
+            throw new NotFoundException("Capture not found.");
+        }
         if (capture.profileUserId !== userId) {
             throw new ForbiddenException(
                 "You can only use your own captures as the showcase cover.",
@@ -331,7 +344,10 @@ export class CapturesShowcaseService {
             this.showcaseRepository.save(showcase),
             slotCaptureIds.length > 0
                 ? this.captureRepository.find({
-                      where: { id: In(slotCaptureIds) },
+                      where: {
+                          id: In(slotCaptureIds),
+                          processingStatus: CaptureProcessingStatus.READY,
+                      },
                   })
                 : Promise.resolve([]),
         ]);

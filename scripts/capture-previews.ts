@@ -41,6 +41,7 @@ export async function capturePreviewsCommand() {
             for (const capture of batch) {
                 lastId = capture.id;
                 try {
+                    if (!capture.storageKey) continue;
                     const source = await uploads.read(capture.storageKey);
                     const preview = await images.createPreview(
                         sharp(source).rotate(),

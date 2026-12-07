@@ -106,11 +106,13 @@ describe("Journal access (MySQL)", () => {
                 source.getRepository(UserFollow),
                 source.getRepository(CollectionEntry),
                 source.getRepository(UserConnection),
+                source,
                 {} as any,
                 {} as any,
                 {} as any,
                 { findSupporterUserIdsIn: async () => new Set() } as any,
                 { enqueue: async () => undefined } as any,
+                {} as any,
                 {} as any,
             ),
         );

@@ -332,8 +332,9 @@ export class CapturesHydrationHelper {
                 gameId: capture.gameId,
                 platformId: capture.platformId,
                 platformLabel: capture.platformLabel,
-                storageKey: capture.storageKey,
-                imageUrl: capture.storageKey,
+                // Callers only hydrate `ready` rows, so the rendition key always exists.
+                storageKey: capture.storageKey!,
+                imageUrl: capture.storageKey!,
                 previewImageUrl: capture.previewStorageKey ?? null,
                 originalFilename: capture.originalFilename,
                 originalFormat: capture.originalFormat,

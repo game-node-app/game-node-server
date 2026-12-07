@@ -1,3 +1,4 @@
+import { BullModule } from "@nestjs/bullmq";
 import { Module } from "@nestjs/common";
 import { TypeOrmModule } from "@nestjs/typeorm";
 import { BillingModule } from "../billing/billing.module";
@@ -13,6 +14,9 @@ import { SearchModule } from "../search/search.module";
 import { SteamSyncModule } from "../sync/steam/steam-sync.module";
 import { ContentTranslationQueueModule } from "../translation/content-translation-queue.module";
 import { UploadModule } from "../upload/upload.module";
+import { CaptureProcessingProcessor } from "./capture-processing.processor";
+import { CaptureProcessingQueueService } from "./capture-processing-queue.service";
+import { CAPTURE_PROCESSING_QUEUE_NAME } from "./capture-processing.constants";
 import { CapturesAlbumsController } from "./captures-albums.controller";
 import { CapturesAlbumsService } from "./captures-albums.service";
 import { CapturesHydrationHelper } from "./captures-hydration.util";
@@ -57,6 +61,15 @@ import { Capture } from "./entities/capture.entity";
         SteamSyncModule,
         UploadModule,
         ContentTranslationQueueModule,
+        BullModule.registerQueue({
+            name: CAPTURE_PROCESSING_QUEUE_NAME,
+            defaultJobOptions: {
+                attempts: 3,
+                backoff: { type: "exponential", delay: 5000 },
+                removeOnComplete: true,
+                removeOnFail: true,
+            },
+        }),
     ],
     // Register static sub-prefix controllers before CapturesController (:id).
     controllers: [
@@ -70,6 +83,8 @@ import { Capture } from "./entities/capture.entity";
         CapturesService,
         CapturesShowcaseService,
         CapturesAlbumsService,
+        CaptureProcessingQueueService,
+        CaptureProcessingProcessor,
     ],
     exports: [CapturesService, CapturesShowcaseService, CapturesAlbumsService],
 })

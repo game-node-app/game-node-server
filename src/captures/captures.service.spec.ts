@@ -4,8 +4,10 @@ import {
     NotFoundException,
     ServiceUnavailableException,
 } from "@nestjs/common";
-import { In, QueryFailedError } from "typeorm";
+import { UnrecoverableError } from "bullmq";
+import { In, Not, QueryFailedError } from "typeorm";
 import { BillingService } from "../billing/billing.service";
+import { CaptureProcessingQueueService } from "./capture-processing-queue.service";
 import { Profile } from "../profile/entities/profile.entity";
 import { SteamSyncService } from "../sync/steam/steam-sync.service";
 import { ContentTranslationQueueService } from "../translation/content-translation-queue.service";
@@ -19,6 +21,7 @@ import {
     CAPTURE_STEAM_IMPORT_PAGE_SIZE,
     CAPTURE_SUPPORTER_QUOTA_BYTES,
     CaptureBulkAction,
+    CaptureProcessingStatus,
     CaptureSort,
     CaptureSource,
     CaptureVisibility,
@@ -93,9 +96,13 @@ function queryBuilderMock() {
         "getMany",
         "getRawAndEntities",
         "getManyAndCount",
+        "update",
+        "set",
+        "execute",
     ]) {
         builder[method] = jest.fn(() => builder);
     }
+    builder.execute.mockResolvedValue({ affected: 1 });
     return builder;
 }
 
@@ -116,6 +123,10 @@ function captureMock(overrides: Partial<Capture> = {}): Capture {
         platformId: null,
         platformLabel: null,
         storageKey: "file.webp",
+        stagingStorageKey: null,
+        processingStatus: CaptureProcessingStatus.READY,
+        processingError: null,
+        pinToShowcase: false,
         originalFilename: "file.png",
         originalFormat: "PNG",
         mimeType: "image/webp",
@@ -198,13 +209,49 @@ describe("CapturesService", () => {
         collectionEntry: repositoryMock(),
         connection: repositoryMock(),
     };
+    const manager = {
+        getRepository: jest.fn((entity: unknown) => {
+            if (entity === Capture) return repositories.capture;
+            if (entity === CaptureShowcase) return repositories.showcase;
+            if (entity === Profile) return repositories.profile;
+            throw new Error("Unexpected repository in test");
+        }),
+    };
+    const queryRunner = {
+        connect: jest.fn(async () => undefined),
+        query: jest.fn(async (sql: string) =>
+            sql.includes("GET_LOCK") ? [{ acquired: 1 }] : [{ released: 1 }],
+        ),
+        release: jest.fn(async () => undefined),
+        manager,
+    };
+    const dataSource = {
+        createQueryRunner: jest.fn(() => queryRunner),
+        transaction: jest.fn(
+            async (
+                isolationOrCallback: unknown,
+                maybeCallback?: (entityManager: typeof manager) => unknown,
+            ) => {
+                const callback = (maybeCallback ?? isolationOrCallback) as (
+                    entityManager: typeof manager,
+                ) => unknown;
+                return callback(manager);
+            },
+        ),
+    };
     const uploadService = {
         saveBuffer: jest.fn(),
+        read: jest.fn(),
         delete: jest.fn(),
     };
     const imageService = {
         parseFilenameMetadata: jest.fn(),
         processUpload: jest.fn(),
+        probeUpload: jest.fn(),
+    };
+    const captureProcessingQueue = {
+        enqueue: jest.fn(async () => undefined),
+        hasLiveJob: jest.fn(async () => false),
     };
     const steamSyncService = {
         getPublicScreenshots: jest.fn(),
@@ -240,6 +287,7 @@ describe("CapturesService", () => {
         billingService.isSupporter.mockResolvedValue(false);
         billingService.findSupporterUserIdsIn.mockResolvedValue(new Set());
         uploadService.delete.mockResolvedValue(undefined);
+        uploadService.read.mockResolvedValue(Buffer.from("original"));
         steamSyncService.getPublicScreenshots.mockResolvedValue({
             total: 0,
             items: [],
@@ -250,8 +298,16 @@ describe("CapturesService", () => {
             platformLabel: null,
             detectionMethod: "unrecognized",
         });
-        // No captures uploaded in the last 24 hours unless a test says otherwise.
-        repositories.capture.count.mockResolvedValue(0);
+        imageService.probeUpload.mockResolvedValue({
+            width: 1920,
+            height: 1080,
+            originalFormat: "PNG",
+        });
+        queryRunner.query.mockImplementation(async (sql: string) =>
+            sql.includes("GET_LOCK") ? [{ acquired: 1 }] : [{ released: 1 }],
+        );
+        // No captures uploaded in the last 24 hours and nothing pending by default.
+        mockCounts({});
 
         service = new CapturesService(
             repositories.capture as never,
@@ -270,13 +326,47 @@ describe("CapturesService", () => {
             repositories.follow as never,
             repositories.collectionEntry as never,
             repositories.connection as never,
+            dataSource as never,
             uploadService as unknown as UploadService,
             imageService as unknown as CapturesImageService,
             steamSyncService as unknown as SteamSyncService,
             billingService as unknown as BillingService,
             contentTranslationQueue as unknown as ContentTranslationQueueService,
+            captureProcessingQueue as unknown as CaptureProcessingQueueService,
         );
     });
+
+    /** `capture.count` serves both the daily limit and the processing backlog. */
+    const mockCounts = (counts: {
+        daily?: number;
+        processing?: number;
+        failed?: number;
+    }) => {
+        repositories.capture.count.mockImplementation(
+            async (options?: { where?: { processingStatus?: unknown } }) => {
+                const status = options?.where?.processingStatus;
+                if (status === CaptureProcessingStatus.PROCESSING) {
+                    return counts.processing ?? 0;
+                }
+                if (status === CaptureProcessingStatus.FAILED) {
+                    return counts.failed ?? 0;
+                }
+                return counts.daily ?? 0;
+            },
+        );
+    };
+
+    const stagedUpload = () => {
+        repositories.capture.save.mockImplementation(async (value: any) => ({
+            ...value,
+            id: "capture-1",
+        }));
+        uploadService.saveBuffer.mockResolvedValue({
+            fileNameWithExtension: "staged.png",
+            fileName: "staged",
+            fileExt: "png",
+        });
+    };
 
     const quotaQuery = (usedBytes: number, totalCaptures: number) => {
         const builder = queryBuilderMock();
@@ -314,20 +404,12 @@ describe("CapturesService", () => {
             expect(uploadService.saveBuffer).not.toHaveBeenCalled();
         });
 
-        it("allows a supporter beyond 1 GB against the 50 GB quota", async () => {
+        it("accepts a supporter beyond 1 GB against the 50 GB quota", async () => {
             billingService.isSupporter.mockResolvedValue(true);
             repositories.capture.createQueryBuilder.mockReturnValue(
                 quotaQuery(6 * GIGABYTE, 40),
             );
-            imageService.processUpload.mockResolvedValue(processedImage());
-            uploadService.saveBuffer.mockResolvedValue({
-                fileNameWithExtension: "stored.webp",
-                fileName: "stored",
-                fileExt: "webp",
-            });
-            repositories.profile.find.mockResolvedValue([
-                profileMock("user-1"),
-            ]);
+            stagedUpload();
 
             const result = await service.upload(
                 "user-1",
@@ -335,26 +417,55 @@ describe("CapturesService", () => {
                 {} as UploadCaptureBodyDto,
             );
 
-            expect(imageService.processUpload).toHaveBeenCalledWith(
+            expect(imageService.probeUpload).toHaveBeenCalledWith(
                 expect.any(Buffer),
-                "image/png",
-                true,
             );
+            expect(imageService.processUpload).not.toHaveBeenCalled();
+            expect(uploadService.saveBuffer).toHaveBeenCalledTimes(1);
             expect(uploadService.saveBuffer).toHaveBeenCalledWith(
                 "user-1",
                 expect.any(Buffer),
-                "image/webp",
-                "webp",
+                "image/png",
+                undefined,
+                "private, no-store",
             );
-            expect(result.storageKey).toBe("stored.webp");
-            expect(result.imageUrl).toBe("stored.webp");
-            expect(result.author?.userId).toBe("user-1");
+            expect(result).toMatchObject({
+                id: "capture-1",
+                processingStatus: "processing",
+                originalFilename: "HollowKnight_20260101120000.png",
+                sizeBytes: 2048,
+            });
+            expect(captureProcessingQueue.enqueue).toHaveBeenCalledWith(
+                "capture-1",
+                false,
+            );
 
             const quota = await service.getQuota("user-1");
             expect(quota.limitBytes).toBe(CAPTURE_SUPPORTER_QUOTA_BYTES);
             expect(quota.isSupporter).toBe(true);
-            // Supporters are not subject to the daily upload cap.
-            expect(repositories.capture.count).not.toHaveBeenCalled();
+            // Supporters are not subject to the daily upload cap: only the backlog is counted.
+            expect(repositories.capture.count).toHaveBeenCalledWith({
+                where: {
+                    profileUserId: "user-1",
+                    processingStatus: CaptureProcessingStatus.PROCESSING,
+                },
+            });
+        });
+
+        it("counts processing rows as used storage and only ready rows as captures", async () => {
+            const builder = quotaQuery(1000, 4);
+            repositories.capture.createQueryBuilder.mockReturnValue(builder);
+
+            await service.getQuota("user-1");
+
+            expect(builder.select).toHaveBeenCalledWith(
+                expect.stringContaining("processingStatus <> 'failed'"),
+                "usedBytes",
+            );
+            expect(builder.addSelect).toHaveBeenCalledWith(
+                expect.stringContaining("processingStatus = 'ready'"),
+                "totalCaptures",
+            );
         });
 
         it("rejects a free upload once 300 captures were uploaded in 24 hours", async () => {
@@ -382,6 +493,9 @@ describe("CapturesService", () => {
             });
             const where = repositories.capture.count.mock.calls[0][0].where;
             expect(where.profileUserId).toBe("user-1");
+            expect(where.processingStatus).toEqual(
+                Not(CaptureProcessingStatus.FAILED),
+            );
             const since = where.createdAt.value as Date;
             expect(Date.now() - since.getTime()).toBeGreaterThanOrEqual(
                 24 * 60 * 60 * 1000,
@@ -394,18 +508,8 @@ describe("CapturesService", () => {
             repositories.capture.createQueryBuilder.mockReturnValue(
                 quotaQuery(GIGABYTE / 2, 400),
             );
-            repositories.capture.count.mockResolvedValue(
-                CAPTURE_FREE_DAILY_UPLOAD_LIMIT - 1,
-            );
-            imageService.processUpload.mockResolvedValue(processedImage());
-            uploadService.saveBuffer.mockResolvedValue({
-                fileNameWithExtension: "stored.webp",
-                fileName: "stored",
-                fileExt: "webp",
-            });
-            repositories.profile.find.mockResolvedValue([
-                profileMock("user-1"),
-            ]);
+            mockCounts({ daily: CAPTURE_FREE_DAILY_UPLOAD_LIMIT - 1 });
+            stagedUpload();
 
             await service.upload(
                 "user-1",
@@ -414,6 +518,52 @@ describe("CapturesService", () => {
             );
 
             expect(uploadService.saveBuffer).toHaveBeenCalled();
+        });
+
+        it("rejects uploads while the user has 30 captures processing", async () => {
+            repositories.capture.createQueryBuilder.mockReturnValue(
+                quotaQuery(0, 0),
+            );
+            mockCounts({ processing: 30 });
+
+            const error = await service
+                .upload(
+                    "user-1",
+                    uploadedFile({ size: 100 }),
+                    {} as UploadCaptureBodyDto,
+                )
+                .catch((caught: unknown) => caught);
+
+            expect(error).toBeInstanceOf(HttpException);
+            expect((error as HttpException).getStatus()).toBe(429);
+            expect((error as HttpException).getResponse()).toMatchObject({
+                code: "CAPTURE_PROCESSING_BACKLOG",
+                processingCount: 30,
+                maxProcessing: 30,
+                retryAfterSeconds: 5,
+            });
+            expect(uploadService.saveBuffer).not.toHaveBeenCalled();
+        });
+
+        it("rejects an image sharp cannot decode with CAPTURE_INVALID_IMAGE", async () => {
+            imageService.probeUpload.mockRejectedValue(
+                new BadRequestException("Could not read the image."),
+            );
+
+            const error = await service
+                .upload("user-1", uploadedFile(), {} as UploadCaptureBodyDto)
+                .catch((caught: unknown) => caught);
+
+            expect(error).toBeInstanceOf(HttpException);
+            expect((error as HttpException).getStatus()).toBe(400);
+            expect((error as HttpException).getResponse()).toMatchObject({
+                statusCode: 400,
+                code: "CAPTURE_INVALID_IMAGE",
+            });
+            expect(
+                repositories.capture.createQueryBuilder,
+            ).not.toHaveBeenCalled();
+            expect(uploadService.saveBuffer).not.toHaveBeenCalled();
         });
     });
 
@@ -527,6 +677,48 @@ describe("CapturesService", () => {
             await expect(
                 service.findOneById("capture-1", "viewer-1"),
             ).rejects.toBeInstanceOf(NotFoundException);
+        });
+
+        it("hides processing and failed captures from the detail read", async () => {
+            repositories.capture.findOne.mockResolvedValue(
+                captureMock({
+                    processingStatus: CaptureProcessingStatus.PROCESSING,
+                }),
+            );
+
+            await expect(
+                service.findOneById("capture-1", "author-1"),
+            ).rejects.toBeInstanceOf(NotFoundException);
+
+            repositories.capture.findOne.mockResolvedValue(
+                captureMock({
+                    processingStatus: CaptureProcessingStatus.FAILED,
+                }),
+            );
+
+            await expect(
+                service.findOneById("capture-1", "author-1"),
+            ).rejects.toBeInstanceOf(NotFoundException);
+        });
+
+        it("filters processing captures out of every profile gallery query", async () => {
+            const builder = queryBuilderMock();
+            builder.getRawAndEntities.mockResolvedValue({
+                entities: [],
+                raw: [],
+            });
+            repositories.capture.createQueryBuilder.mockReturnValue(builder);
+
+            await service.findAllForUser(
+                "author-1",
+                {} as FindUserCapturesQueryDto,
+                "author-1",
+            );
+
+            expect(builder.andWhere).toHaveBeenCalledWith(
+                "capture.processingStatus = :captureReady",
+                { captureReady: CaptureProcessingStatus.READY },
+            );
         });
 
         it("filters the profile gallery to public captures for anonymous viewers", async () => {
@@ -1223,6 +1415,31 @@ describe("CapturesService", () => {
         });
     });
 
+    describe("remove", () => {
+        it("locks the row and deletes the keys that were actually removed", async () => {
+            repositories.capture.findOne.mockResolvedValue(
+                captureMock({
+                    storageKey: "published.webp",
+                    previewStorageKey: "preview.jpg",
+                    stagingStorageKey: "staged.png",
+                }),
+            );
+
+            await service.remove("author-1", "capture-1");
+
+            expect(repositories.capture.findOne).toHaveBeenCalledWith({
+                where: { id: "capture-1" },
+                lock: { mode: "pessimistic_write" },
+            });
+            expect(repositories.capture.delete).toHaveBeenCalledWith({
+                id: "capture-1",
+            });
+            expect(uploadService.delete).toHaveBeenCalledWith("published.webp");
+            expect(uploadService.delete).toHaveBeenCalledWith("preview.jpg");
+            expect(uploadService.delete).toHaveBeenCalledWith("staged.png");
+        });
+    });
+
     describe("steam import preview", () => {
         const steamFile = (overrides: Record<string, unknown> = {}) => ({
             publishedfileid: "123456789",
@@ -1451,16 +1668,11 @@ describe("CapturesService", () => {
             expect(uploadService.saveBuffer).not.toHaveBeenCalled();
         });
 
-        it("deletes the stored object and returns 409 on a concurrent duplicate insert", async () => {
+        it("deletes the staged object and returns 409 on a concurrent duplicate insert", async () => {
             repositories.capture.createQueryBuilder.mockReturnValue(
                 quotaQuery(0, 0),
             );
-            imageService.processUpload.mockResolvedValue(processedImage());
-            uploadService.saveBuffer.mockResolvedValue({
-                fileNameWithExtension: "stored.webp",
-                fileName: "stored",
-                fileExt: "webp",
-            });
+            stagedUpload();
             repositories.capture.save.mockRejectedValueOnce(
                 new QueryFailedError("INSERT", [], {
                     code: "ER_DUP_ENTRY",
@@ -1479,22 +1691,15 @@ describe("CapturesService", () => {
             expect((error as HttpException).getResponse()).toMatchObject({
                 code: "CAPTURE_ALREADY_IMPORTED",
             });
-            expect(uploadService.delete).toHaveBeenCalledWith("stored.webp");
+            expect(uploadService.delete).toHaveBeenCalledWith("staged.png");
+            expect(captureProcessingQueue.enqueue).not.toHaveBeenCalled();
         });
 
         it("stores the externalId on a successful Steam import", async () => {
             repositories.capture.createQueryBuilder.mockReturnValue(
                 quotaQuery(0, 0),
             );
-            imageService.processUpload.mockResolvedValue(processedImage());
-            uploadService.saveBuffer.mockResolvedValue({
-                fileNameWithExtension: "stored.webp",
-                fileName: "stored",
-                fileExt: "webp",
-            });
-            repositories.profile.find.mockResolvedValue([
-                profileMock("user-1"),
-            ]);
+            stagedUpload();
 
             const result = await service.upload("user-1", uploadedFile(), {
                 externalId: "123456789",
@@ -1505,59 +1710,588 @@ describe("CapturesService", () => {
                 expect.objectContaining({
                     externalId: "123456789",
                     source: CaptureSource.STEAM_PUBLIC,
+                    processingStatus: CaptureProcessingStatus.PROCESSING,
                 }),
             );
-            expect(result.storageKey).toBe("stored.webp");
+            expect(result.id).toBe("capture-1");
         });
     });
 
-    describe("translation enqueue", () => {
-        const queueUploadDependencies = () => {
+    describe("async upload", () => {
+        it("reserves the original size and enqueues the processing job under the user lock", async () => {
             repositories.capture.createQueryBuilder.mockReturnValue(
                 quotaQuery(0, 0),
             );
-            imageService.processUpload.mockResolvedValue(processedImage());
-            uploadService.saveBuffer.mockResolvedValue({
-                fileNameWithExtension: "stored.webp",
-                fileName: "stored",
-                fileExt: "webp",
-            });
-            repositories.profile.find.mockResolvedValue([
-                profileMock("user-1"),
-            ]);
-            repositories.capture.save.mockImplementation(
-                async (value: any) => ({
-                    ...value,
-                    id: "capture-1",
+            stagedUpload();
+
+            const result = await service.upload(
+                "user-1",
+                uploadedFile({ size: 2048 }),
+                {} as UploadCaptureBodyDto,
+            );
+
+            expect(repositories.capture.create).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    profileUserId: "user-1",
+                    storageKey: null,
+                    stagingStorageKey: "staged.png",
+                    processingStatus: CaptureProcessingStatus.PROCESSING,
+                    sizeBytes: 2048,
+                    width: 1920,
+                    height: 1080,
+                    originalFormat: "PNG",
+                    mimeType: "image/png",
+                    palette: [],
                 }),
             );
-        };
-
-        it("enqueues the caption translation on upload when one is set", async () => {
-            queueUploadDependencies();
-
-            await service.upload("user-1", uploadedFile(), {
-                caption: "  Uma legenda  ",
-            } as UploadCaptureBodyDto);
-
-            expect(contentTranslationQueue.enqueue).toHaveBeenCalledWith(
-                ContentTranslationSourceType.CAPTURE_CAPTION,
-                "capture-1",
+            expect(queryRunner.query).toHaveBeenCalledWith(
+                "SELECT GET_LOCK(?, ?) AS acquired",
+                ["capture-upload:user-1", 10],
             );
+            expect(queryRunner.query).toHaveBeenCalledWith(
+                "SELECT RELEASE_LOCK(?)",
+                ["capture-upload:user-1"],
+            );
+            expect(captureProcessingQueue.enqueue).toHaveBeenCalledWith(
+                "capture-1",
+                false,
+            );
+            expect(result).toEqual({
+                id: "capture-1",
+                processingStatus: "processing",
+                originalFilename: "HollowKnight_20260101120000.png",
+                sizeBytes: 2048,
+            });
         });
 
-        it("does not enqueue on upload without a caption", async () => {
-            queueUploadDependencies();
+        it("passes pinToShowcase to the worker instead of pinning inline", async () => {
+            repositories.capture.createQueryBuilder.mockReturnValue(
+                quotaQuery(0, 0),
+            );
+            stagedUpload();
 
-            await service.upload(
+            await service.upload("user-1", uploadedFile(), {
+                pinToShowcase: true,
+            } as UploadCaptureBodyDto);
+
+            expect(repositories.capture.create).toHaveBeenCalledWith(
+                expect.objectContaining({ pinToShowcase: true }),
+            );
+            expect(captureProcessingQueue.enqueue).toHaveBeenCalledWith(
+                "capture-1",
+                true,
+            );
+            expect(repositories.showcase.save).not.toHaveBeenCalled();
+        });
+
+        it("reuses the lock connection for every locked query", async () => {
+            const lockedCapture = repositoryMock();
+            lockedCapture.createQueryBuilder.mockReturnValue(quotaQuery(0, 0));
+            lockedCapture.count.mockResolvedValue(0);
+            lockedCapture.create.mockImplementation((value: unknown) => value);
+            lockedCapture.save.mockImplementation(async (value: any) => ({
+                ...value,
+                id: "capture-1",
+            }));
+            for (let index = 0; index < 4; index++) {
+                manager.getRepository.mockImplementationOnce(
+                    (entity: unknown) => {
+                        if (entity === Capture) return lockedCapture;
+                        throw new Error("Unexpected repository in test");
+                    },
+                );
+            }
+            repositories.capture.createQueryBuilder.mockReturnValue(
+                quotaQuery(0, 0),
+            );
+            stagedUpload();
+
+            await service.upload("user-1", uploadedFile(), {
+                pinToShowcase: false,
+            } as UploadCaptureBodyDto);
+
+            expect(lockedCapture.createQueryBuilder).toHaveBeenCalledTimes(1);
+            expect(lockedCapture.count).toHaveBeenCalledTimes(2);
+            expect(lockedCapture.save).toHaveBeenCalledTimes(1);
+            expect(repositories.capture.save).not.toHaveBeenCalled();
+        });
+
+        it("accepts the committed upload when dispatch fails and leaves the row recoverable", async () => {
+            repositories.capture.createQueryBuilder.mockReturnValue(
+                quotaQuery(0, 0),
+            );
+            stagedUpload();
+            captureProcessingQueue.enqueue.mockRejectedValueOnce(
+                new Error("redis down"),
+            );
+
+            const result = await service.upload(
                 "user-1",
                 uploadedFile(),
                 {} as UploadCaptureBodyDto,
             );
 
-            expect(contentTranslationQueue.enqueue).not.toHaveBeenCalled();
+            expect(result.id).toBe("capture-1");
+            expect(uploadService.delete).not.toHaveBeenCalledWith("staged.png");
         });
 
+        it("releases the lock and drops the staged object when the locked quota check fails", async () => {
+            const quotaBuilder = quotaQuery(0, 0);
+            quotaBuilder.getRawOne
+                .mockResolvedValueOnce({ usedBytes: "0", totalCaptures: "0" })
+                .mockResolvedValueOnce({
+                    usedBytes: String(CAPTURE_FREE_QUOTA_BYTES),
+                    totalCaptures: "1",
+                });
+            repositories.capture.createQueryBuilder.mockReturnValue(
+                quotaBuilder,
+            );
+            stagedUpload();
+
+            const error = await service
+                .upload(
+                    "user-1",
+                    uploadedFile({ size: 100 }),
+                    {} as UploadCaptureBodyDto,
+                )
+                .catch((caught: unknown) => caught);
+
+            expect(error).toBeInstanceOf(HttpException);
+            expect((error as HttpException).getResponse()).toMatchObject({
+                code: "CAPTURE_QUOTA_EXCEEDED",
+            });
+            expect(queryRunner.query).toHaveBeenCalledWith(
+                "SELECT RELEASE_LOCK(?)",
+                ["capture-upload:user-1"],
+            );
+            expect(uploadService.delete).toHaveBeenCalledWith("staged.png");
+            expect(repositories.capture.save).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("capture processing", () => {
+        const processingCapture = (overrides: Partial<Capture> = {}) =>
+            captureMock({
+                id: "capture-1",
+                processingStatus: CaptureProcessingStatus.PROCESSING,
+                processingError: null,
+                storageKey: null,
+                previewStorageKey: null,
+                stagingStorageKey: "staged.png",
+                mimeType: "image/png",
+                sizeBytes: 2048,
+                palette: [],
+                caption: "Uma legenda",
+                gameId: 1,
+                ...overrides,
+            });
+        const processedWithPreview = () => ({
+            ...processedImage(),
+            previewBuffer: Buffer.from("preview"),
+        });
+        const job = (attemptsMade = 0) => ({
+            attemptsMade,
+            opts: { attempts: 3 },
+        });
+        const updateBuilder = () => {
+            const builder = queryBuilderMock();
+            builder.execute.mockResolvedValue({ affected: 1 });
+            repositories.capture.createQueryBuilder.mockReturnValue(builder);
+            return builder;
+        };
+
+        it("publishes the rendition and runs the deferred side effects", async () => {
+            repositories.capture.findOne.mockResolvedValue(
+                processingCapture({ pinToShowcase: true }),
+            );
+            repositories.playtime.find.mockResolvedValue([
+                { totalPlaytimeSeconds: 3600, source: "steam" },
+            ]);
+            imageService.processUpload.mockResolvedValue(
+                processedWithPreview(),
+            );
+            uploadService.saveBuffer
+                .mockResolvedValueOnce({
+                    fileNameWithExtension: "rendition.webp",
+                    fileName: "rendition",
+                    fileExt: "webp",
+                })
+                .mockResolvedValueOnce({
+                    fileNameWithExtension: "preview.jpg",
+                    fileName: "preview",
+                    fileExt: "jpg",
+                });
+            const builder = updateBuilder();
+
+            await service.processCaptureJob(
+                { captureId: "capture-1", pinToShowcase: true },
+                job(),
+            );
+
+            expect(imageService.processUpload).toHaveBeenCalledWith(
+                Buffer.from("original"),
+                "image/png",
+                false,
+            );
+            expect(builder.set).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    processingStatus: CaptureProcessingStatus.READY,
+                    processingError: null,
+                    storageKey: "rendition.webp",
+                    previewStorageKey: "preview.jpg",
+                    stagingStorageKey: null,
+                    sizeBytes: 1024,
+                    originalFormat: "PNG",
+                    playtimeMinutesAtCapture: 60,
+                    playtimeSource: "steam",
+                }),
+            );
+            expect(builder.where).toHaveBeenCalledWith(
+                "id = :id AND processingStatus = :processingStatus",
+                {
+                    id: "capture-1",
+                    processingStatus: CaptureProcessingStatus.PROCESSING,
+                },
+            );
+            expect(uploadService.delete).toHaveBeenCalledWith("staged.png");
+            expect(contentTranslationQueue.enqueue).toHaveBeenCalledWith(
+                ContentTranslationSourceType.CAPTURE_CAPTION,
+                "capture-1",
+            );
+            expect(repositories.showcase.save).toHaveBeenCalled();
+        });
+
+        it("deletes both uploaded renditions when the row was deleted meanwhile", async () => {
+            repositories.capture.findOne.mockResolvedValue(processingCapture());
+            repositories.playtime.find.mockResolvedValue([]);
+            imageService.processUpload.mockResolvedValue(
+                processedWithPreview(),
+            );
+            uploadService.saveBuffer
+                .mockResolvedValueOnce({
+                    fileNameWithExtension: "rendition.webp",
+                    fileName: "rendition",
+                    fileExt: "webp",
+                })
+                .mockResolvedValueOnce({
+                    fileNameWithExtension: "preview.jpg",
+                    fileName: "preview",
+                    fileExt: "jpg",
+                });
+            const builder = updateBuilder();
+            builder.execute.mockResolvedValue({ affected: 0 });
+
+            await service.processCaptureJob(
+                { captureId: "capture-1", pinToShowcase: false },
+                job(),
+            );
+
+            expect(uploadService.delete).toHaveBeenCalledWith("rendition.webp");
+            expect(uploadService.delete).toHaveBeenCalledWith("preview.jpg");
+            expect(uploadService.delete).not.toHaveBeenCalledWith("staged.png");
+            expect(contentTranslationQueue.enqueue).not.toHaveBeenCalled();
+            expect(repositories.capture.update).not.toHaveBeenCalled();
+        });
+
+        it("marks an undecodable image failed and does not retry it", async () => {
+            repositories.capture.findOne.mockResolvedValue(processingCapture());
+            imageService.processUpload.mockRejectedValue(
+                new BadRequestException("Could not read the image."),
+            );
+            repositories.capture.update.mockResolvedValue({ affected: 1 });
+
+            const error = await service
+                .processCaptureJob(
+                    { captureId: "capture-1", pinToShowcase: false },
+                    job(),
+                )
+                .catch((caught: unknown) => caught);
+
+            expect(error).toBeInstanceOf(UnrecoverableError);
+            expect(repositories.capture.update).toHaveBeenCalledWith(
+                {
+                    id: "capture-1",
+                    processingStatus: CaptureProcessingStatus.PROCESSING,
+                },
+                {
+                    processingStatus: CaptureProcessingStatus.FAILED,
+                    processingError: "invalid_image",
+                    sizeBytes: 0,
+                },
+            );
+            expect(uploadService.delete).toHaveBeenCalledWith("staged.png");
+            expect(repositories.capture.update).toHaveBeenCalledWith(
+                {
+                    id: "capture-1",
+                    stagingStorageKey: "staged.png",
+                },
+                { stagingStorageKey: null },
+            );
+        });
+
+        it("keeps the staging key when the failed row's object cannot be deleted", async () => {
+            repositories.capture.findOne.mockResolvedValue(processingCapture());
+            imageService.processUpload.mockRejectedValue(
+                new BadRequestException("Could not read the image."),
+            );
+            repositories.capture.update.mockResolvedValue({ affected: 1 });
+            uploadService.delete.mockRejectedValueOnce(new Error("s3 down"));
+
+            await expect(
+                service.processCaptureJob(
+                    { captureId: "capture-1", pinToShowcase: false },
+                    job(),
+                ),
+            ).rejects.toBeInstanceOf(UnrecoverableError);
+            expect(repositories.capture.update).not.toHaveBeenCalledWith(
+                expect.any(Object),
+                { stagingStorageKey: null },
+            );
+        });
+
+        it("marks a retryable failure failed on the last attempt only", async () => {
+            repositories.capture.findOne.mockResolvedValue(processingCapture());
+            repositories.playtime.find.mockResolvedValue([]);
+            imageService.processUpload.mockRejectedValue(new Error("s3 down"));
+            repositories.capture.update.mockResolvedValue({ affected: 1 });
+
+            await expect(
+                service.processCaptureJob(
+                    { captureId: "capture-1", pinToShowcase: false },
+                    job(1),
+                ),
+            ).rejects.toThrow("s3 down");
+            expect(repositories.capture.update).not.toHaveBeenCalled();
+
+            const error = await service
+                .processCaptureJob(
+                    { captureId: "capture-1", pinToShowcase: false },
+                    job(2),
+                )
+                .catch((caught: unknown) => caught);
+
+            expect(error).toBeInstanceOf(Error);
+            expect(repositories.capture.update).toHaveBeenCalledWith(
+                expect.any(Object),
+                expect.objectContaining({
+                    processingStatus: CaptureProcessingStatus.FAILED,
+                    processingError: "processing_failed",
+                }),
+            );
+        });
+
+        it("fails the row by id when the final lookup itself rejects", async () => {
+            repositories.capture.findOne.mockRejectedValue(
+                new Error("db down"),
+            );
+            repositories.capture.update.mockResolvedValue({ affected: 1 });
+
+            await expect(
+                service.processCaptureJob(
+                    { captureId: "capture-1", pinToShowcase: false },
+                    job(2),
+                ),
+            ).rejects.toThrow("db down");
+
+            expect(repositories.capture.update).toHaveBeenCalledWith(
+                {
+                    id: "capture-1",
+                    processingStatus: CaptureProcessingStatus.PROCESSING,
+                },
+                {
+                    processingStatus: CaptureProcessingStatus.FAILED,
+                    processingError: "processing_failed",
+                    sizeBytes: 0,
+                },
+            );
+        });
+
+        it("deletes renditions when a later step fails before publication", async () => {
+            repositories.capture.findOne.mockResolvedValue(processingCapture());
+            imageService.processUpload.mockResolvedValue(
+                processedWithPreview(),
+            );
+            uploadService.saveBuffer
+                .mockResolvedValueOnce({
+                    fileNameWithExtension: "rendition.webp",
+                    fileName: "rendition",
+                    fileExt: "webp",
+                })
+                .mockResolvedValueOnce({
+                    fileNameWithExtension: "preview.jpg",
+                    fileName: "preview",
+                    fileExt: "jpg",
+                });
+            repositories.playtime.find.mockRejectedValue(
+                new Error("playtime db down"),
+            );
+
+            await expect(
+                service.processCaptureJob(
+                    { captureId: "capture-1", pinToShowcase: false },
+                    job(),
+                ),
+            ).rejects.toThrow("playtime db down");
+
+            expect(uploadService.delete).toHaveBeenCalledWith("rendition.webp");
+            expect(uploadService.delete).toHaveBeenCalledWith("preview.jpg");
+        });
+
+        it("finishes a deferred showcase pin when retrying a ready row", async () => {
+            repositories.capture.findOne.mockResolvedValue(
+                processingCapture({
+                    processingStatus: CaptureProcessingStatus.READY,
+                    pinToShowcase: true,
+                }),
+            );
+
+            await service.processCaptureJob(
+                { captureId: "capture-1", pinToShowcase: false },
+                job(),
+            );
+
+            expect(imageService.processUpload).not.toHaveBeenCalled();
+            expect(repositories.showcase.save).toHaveBeenCalled();
+            expect(repositories.capture.update).toHaveBeenCalledWith(
+                { id: "capture-1", pinToShowcase: true },
+                { pinToShowcase: false },
+            );
+        });
+
+        it("returns the processing panel shape with capped lists and true totals", async () => {
+            const processing = processingCapture({ id: "processing-1" });
+            const failed = processingCapture({
+                id: "failed-1",
+                processingStatus: CaptureProcessingStatus.FAILED,
+                processingError: "processing_failed",
+                stagingStorageKey: null,
+            });
+            repositories.capture.find.mockImplementation(
+                async (options?: {
+                    where?: { processingStatus?: CaptureProcessingStatus };
+                }) =>
+                    options?.where?.processingStatus ===
+                    CaptureProcessingStatus.PROCESSING
+                        ? [processing]
+                        : [failed],
+            );
+            mockCounts({ processing: 1, failed: 2 });
+
+            const result = await service.getProcessingStatus("user-1");
+
+            expect(result).toEqual({
+                processing: [
+                    {
+                        id: "processing-1",
+                        originalFilename: "file.png",
+                        gameId: 1,
+                        processingStatus: "processing",
+                        processingError: null,
+                        createdAt: NOW,
+                    },
+                ],
+                failed: [
+                    {
+                        id: "failed-1",
+                        originalFilename: "file.png",
+                        gameId: 1,
+                        processingStatus: "failed",
+                        processingError: "processing_failed",
+                        createdAt: NOW,
+                    },
+                ],
+                processingCount: 1,
+                failedCount: 2,
+                maxProcessing: 30,
+            });
+            expect(repositories.capture.find).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    order: { createdAt: "DESC" },
+                    take: 200,
+                }),
+            );
+        });
+
+        it("sweeper re-enqueues stale jobs, fails stuck rows and purges cleanup references", async () => {
+            const stale = processingCapture({
+                id: "stale",
+                createdAt: new Date(Date.now() - 20 * 60 * 1000),
+            });
+            const stuck = processingCapture({
+                id: "stuck",
+                createdAt: new Date(Date.now() - 3 * 60 * 60 * 1000),
+            });
+            const expired = processingCapture({
+                id: "expired",
+                processingStatus: CaptureProcessingStatus.FAILED,
+                processingError: "processing_failed",
+                createdAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000),
+                stagingStorageKey: "failed.png",
+            });
+            repositories.capture.find.mockImplementation(
+                async (options?: {
+                    where?: { processingStatus?: CaptureProcessingStatus };
+                }) =>
+                    options?.where?.processingStatus ===
+                    CaptureProcessingStatus.FAILED
+                        ? [expired]
+                        : [stuck, stale],
+            );
+            repositories.capture.update.mockResolvedValue({ affected: 1 });
+            captureProcessingQueue.hasLiveJob.mockResolvedValue(false);
+
+            await service.sweepCaptureProcessing();
+
+            expect(captureProcessingQueue.enqueue).toHaveBeenCalledWith(
+                "stale",
+                false,
+            );
+            expect(captureProcessingQueue.enqueue).not.toHaveBeenCalledWith(
+                "stuck",
+                false,
+            );
+            expect(repositories.capture.update).toHaveBeenCalledWith(
+                {
+                    id: "stuck",
+                    processingStatus: CaptureProcessingStatus.PROCESSING,
+                },
+                expect.objectContaining({
+                    processingStatus: CaptureProcessingStatus.FAILED,
+                    processingError: "processing_failed",
+                }),
+            );
+            expect(uploadService.delete).toHaveBeenCalledWith("failed.png");
+            expect(repositories.capture.delete).toHaveBeenCalledWith({
+                id: In(["expired"]),
+            });
+        });
+
+        it("keeps an expired failed row until its staging object is deleted", async () => {
+            const expired = processingCapture({
+                id: "expired",
+                processingStatus: CaptureProcessingStatus.FAILED,
+                processingError: "processing_failed",
+                createdAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000),
+                stagingStorageKey: "failed.png",
+            });
+            repositories.capture.find.mockImplementation(
+                async (options?: {
+                    where?: { processingStatus?: CaptureProcessingStatus };
+                }) =>
+                    options?.where?.processingStatus ===
+                    CaptureProcessingStatus.FAILED
+                        ? [expired]
+                        : [],
+            );
+            uploadService.delete.mockRejectedValueOnce(new Error("s3 down"));
+
+            await service.sweepCaptureProcessing();
+
+            expect(repositories.capture.delete).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("translation enqueue", () => {
         it("enqueues an edited caption and skips clearing or repeating it", async () => {
             repositories.capture.findOne.mockImplementation(async () =>
                 captureMock({ caption: "Antiga" }),
