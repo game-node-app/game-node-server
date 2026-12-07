@@ -22,6 +22,7 @@ import { JournalPlayLogService } from "../../journal/journal-play-log.service";
 import { JournalController } from "../../journal/journal.controller";
 import { LibraryAccessService } from "../../libraries/library-access.service";
 import { LibraryVisibility } from "../../libraries/library-visibility.constants";
+import { JournalPlaylogItemType } from "../../journal/journal.constants";
 
 const date = new Date("2026-10-25T00:00:00Z");
 const externalGame = {
@@ -302,6 +303,7 @@ describe("persisted obtained reads", () => {
             } as any,
             obtained,
             {} as any,
+            { findAllForJournal: jest.fn().mockResolvedValue([]) } as any,
         );
         const result = await journal.getPlaylog("owner", 7, "owner");
         expect(result).toEqual([
@@ -321,6 +323,62 @@ describe("persisted obtained reads", () => {
         ]);
         expect(queue.add).toHaveBeenCalledTimes(1);
         expect(provider.getObtainedAchievements).not.toHaveBeenCalled();
+    });
+    it("journal playlog maps captures to their own entries", async () => {
+        const captures = {
+            findAllForJournal: jest.fn().mockResolvedValue([
+                {
+                    id: "capture-with-platform",
+                    platformId: 6,
+                    capturedAt: new Date("2026-10-26T12:00:00Z"),
+                    createdAt: new Date("2026-10-27T12:00:00Z"),
+                },
+                {
+                    id: "capture-without-platform",
+                    platformId: null,
+                    capturedAt: null,
+                    createdAt: new Date("2026-10-24T12:00:00Z"),
+                },
+            ]),
+        };
+        const journal = new JournalPlayLogService(
+            {
+                findOneByUserIdAndGameIdOrFail: jest
+                    .fn()
+                    .mockResolvedValue({ ownedPlatforms: [{ id: 3 }] }),
+            } as any,
+            { findAllByGameId: jest.fn().mockResolvedValue([]) } as any,
+            { findAllObtainedByGameId: jest.fn().mockResolvedValue([]) } as any,
+            {} as any,
+            captures as any,
+        );
+        const result = await journal.getPlaylog("owner", 7, "owner");
+
+        expect(captures.findAllForJournal).toHaveBeenCalledWith(
+            "owner",
+            7,
+            "owner",
+        );
+        expect(result).toEqual([
+            expect.objectContaining({
+                date: "2026-10-26",
+                type: JournalPlaylogItemType.CAPTURE,
+                platformIds: [6],
+                entries: [
+                    expect.objectContaining({
+                        capture: expect.objectContaining({
+                            id: "capture-with-platform",
+                        }),
+                    }),
+                ],
+            }),
+            // No capturedAt: the createdAt date is used and the entry's platform fills in.
+            expect.objectContaining({
+                date: "2026-10-24",
+                type: JournalPlaylogItemType.CAPTURE,
+                platformIds: [3],
+            }),
+        ]);
     });
     describe("library visibility", () => {
         const userReads = [

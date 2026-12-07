@@ -1,0 +1,227 @@
+import {
+    Column,
+    CreateDateColumn,
+    Entity,
+    Index,
+    JoinColumn,
+    ManyToOne,
+    PrimaryGeneratedColumn,
+    UpdateDateColumn,
+    ValueTransformer,
+} from "typeorm";
+import { Profile } from "../../profile/entities/profile.entity";
+import { Game } from "../../game/game-repository/entities/game.entity";
+import {
+    CaptureCropAspect,
+    CaptureMoment,
+    CaptureSource,
+    CaptureVisibility,
+} from "../captures.constants";
+
+/** Crop applied to a capture when it is rendered, in source-image coordinates. */
+export interface CaptureCropData {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    zoom: number;
+    aspect: CaptureCropAspect;
+}
+
+/** `bigint` comes back as a string from MySQL; capture files fit in a JS number. */
+const sizeBytesTransformer: ValueTransformer = {
+    to: (value: number) => value,
+    from: (value: string | number) => Number(value),
+};
+
+@Entity("capture")
+// SELECT * FROM capture WHERE profileUserId = ? ORDER BY createdAt DESC
+@Index("IDX_capture_profile_created", ["profileUserId", "createdAt"])
+// SELECT * FROM capture WHERE profileUserId = ? AND visibility = ? ORDER BY createdAt DESC
+@Index("IDX_capture_profile_vis_created", [
+    "profileUserId",
+    "visibility",
+    "createdAt",
+])
+// SELECT * FROM capture WHERE profileUserId = ? ORDER BY likesCount DESC, createdAt DESC
+@Index("IDX_capture_profile_likes", [
+    "profileUserId",
+    "likesCount",
+    "createdAt",
+])
+// SELECT * FROM capture WHERE profileUserId = ? AND visibility = ? ORDER BY likesCount DESC, createdAt DESC
+@Index("IDX_capture_profile_vis_likes", [
+    "profileUserId",
+    "visibility",
+    "likesCount",
+    "createdAt",
+])
+// SELECT * FROM capture WHERE profileUserId = ? AND gameId = ? ORDER BY createdAt DESC
+@Index("IDX_capture_profile_game_created", [
+    "profileUserId",
+    "gameId",
+    "createdAt",
+])
+// SELECT * FROM capture WHERE profileUserId = ? AND visibility = ? AND gameId = ? ORDER BY createdAt DESC
+@Index("IDX_capture_profile_vis_game_created", [
+    "profileUserId",
+    "visibility",
+    "gameId",
+    "createdAt",
+])
+// SELECT SUM(sizeBytes), COUNT(*) FROM capture WHERE profileUserId = ? (index-only)
+@Index("IDX_capture_profile_size", ["profileUserId", "sizeBytes"])
+// SELECT * FROM capture WHERE gameId = ? ORDER BY createdAt DESC
+@Index("IDX_capture_game_created", ["gameId", "createdAt"])
+// SELECT * FROM capture WHERE visibility = 'public' ORDER BY createdAt DESC
+@Index("IDX_capture_visibility_created", ["visibility", "createdAt"])
+// Following feed ordered scan over (createdAt, id) filtering profileUserId + visibility in-index
+@Index("IDX_capture_created_id_profile_vis", [
+    "createdAt",
+    "id",
+    "profileUserId",
+    "visibility",
+])
+// Dedupes provider imports; MySQL allows many NULL externalId rows (normal uploads).
+@Index(
+    "IDX_capture_profile_source_external",
+    ["profileUserId", "source", "externalId"],
+    { unique: true },
+)
+export class Capture {
+    @PrimaryGeneratedColumn("uuid")
+    id: string;
+
+    @ManyToOne(() => Profile, { nullable: false, onDelete: "CASCADE" })
+    @JoinColumn({
+        name: "profileUserId",
+        foreignKeyConstraintName: "FK_capture_profile",
+    })
+    profile: Profile;
+
+    /** Owner; same id as `profile.userId` and Better Auth's user id. */
+    @Column({ type: "varchar", length: 36 })
+    profileUserId: string;
+
+    @ManyToOne(() => Game, { nullable: true, onDelete: "SET NULL" })
+    @JoinColumn({
+        name: "gameId",
+        foreignKeyConstraintName: "FK_capture_game",
+    })
+    game: Game | null;
+
+    /** IGDB id (`game.id` is `bigint`); null when the capture is not linked to a game. */
+    @Column({ type: "bigint", nullable: true })
+    gameId: number | null;
+
+    /** External platform id (e.g. PSN/Steam), when the source provides one. */
+    @Column({ type: "int", nullable: true })
+    platformId: number | null;
+
+    /** Human-readable platform, e.g. "PC · Steam" or "PlayStation 5". */
+    @Column({ type: "varchar", length: 64, nullable: true })
+    platformLabel: string | null;
+
+    /** Object key in the uploads bucket; the renderable image URL is derived from it. */
+    @Column({ type: "varchar", length: 255 })
+    storageKey: string;
+
+    @Column({ type: "varchar", length: 255, nullable: true })
+    originalFilename: string | null;
+
+    /** Source format, normalized: `PNG`, `JPG`, `WebP` or `AVIF`. */
+    @Column({ type: "varchar", length: 16 })
+    originalFormat: string;
+
+    /** MIME type of the stored rendition (always `image/webp` today). */
+    @Column({ type: "varchar", length: 64 })
+    mimeType: string;
+
+    /** Stored file size in bytes. */
+    @Column({
+        type: "bigint",
+        unsigned: true,
+        transformer: sizeBytesTransformer,
+    })
+    sizeBytes: number;
+
+    @Column({ type: "int" })
+    width: number;
+
+    @Column({ type: "int" })
+    height: number;
+
+    /** When the shot was taken, from EXIF or the source filename, when known. */
+    @Column({ type: "datetime", nullable: true })
+    capturedAt: Date | null;
+
+    @Column({ type: "int", nullable: true })
+    playtimeMinutesAtCapture: number | null;
+
+    /** Where `playtimeMinutesAtCapture` came from (e.g. `steam`, `manual`). */
+    @Column({ type: "varchar", length: 64, nullable: true })
+    playtimeSource: string | null;
+
+    @Column({ type: "varchar", length: 255, nullable: true })
+    achievementName: string | null;
+
+    @Column({ type: "int", nullable: true })
+    achievementUnlockedOffsetMinutes: number | null;
+
+    @Column({ type: "varchar", length: 280, nullable: true })
+    caption: string | null;
+
+    @Column({ type: "json" })
+    moments: CaptureMoment[];
+
+    @Column({ type: "json", nullable: true })
+    crop: CaptureCropData | null;
+
+    /** Six dominant `#RRGGBB` colors extracted on upload. */
+    @Column({ type: "json" })
+    palette: string[];
+
+    @Column({ type: "boolean", default: false })
+    isSpoiler: boolean;
+
+    /** Story progress (minutes) that the capture spoils, when the owner sets one. */
+    @Column({ type: "int", nullable: true })
+    spoilerThresholdMinutes: number | null;
+
+    /** Community spoiler votes; the UI blurs past `CAPTURE_COMMUNITY_SPOILER_FLAG_THRESHOLD`. */
+    @Column({ type: "int", default: 0 })
+    communitySpoilerFlags: number;
+
+    @Column({
+        type: "varchar",
+        length: 16,
+        default: CaptureVisibility.PUBLIC,
+    })
+    visibility: CaptureVisibility;
+
+    @Column({ type: "varchar", length: 32, default: CaptureSource.UPLOAD })
+    source: CaptureSource;
+
+    /** Provider id (e.g. a Steam `publishedfileid`) used to dedupe imports. */
+    @Column({ type: "varchar", length: 64, nullable: true })
+    externalId: string | null;
+
+    /** Short explanation of how the game/playtime was detected, shown by the importer. */
+    @Column({ type: "varchar", length: 160, nullable: true })
+    detectionNote: string | null;
+
+    @Column({ type: "int", default: 0 })
+    likesCount: number;
+
+    @Column({ type: "int", default: 0 })
+    commentsCount: number;
+
+    @Column({ type: "int", default: 0 })
+    savesCount: number;
+
+    @CreateDateColumn({ type: "datetime", precision: 6 })
+    createdAt: Date;
+
+    @UpdateDateColumn({ type: "datetime", precision: 6 })
+    updatedAt: Date;
+}

@@ -1,5 +1,7 @@
 import { HttpException, HttpStatus, Injectable } from "@nestjs/common";
 import { DataSource, EntityMetadata } from "typeorm";
+import { CapturesAlbumsService } from "../captures/captures-albums.service";
+import { CapturesService } from "../captures/captures.service";
 import { CollectionsService } from "../collections/collections.service";
 import {
     FindTranslationsRequestDto,
@@ -26,6 +28,8 @@ export class TranslationReadService {
     constructor(
         private readonly dataSource: DataSource,
         private readonly collectionsService: CollectionsService,
+        private readonly capturesService: CapturesService,
+        private readonly capturesAlbumsService: CapturesAlbumsService,
     ) {}
 
     async findTranslations(
@@ -56,8 +60,37 @@ export class TranslationReadService {
                 ),
             );
             sourceIds = sourceIds.filter((_, index) => visible[index]);
-            if (!sourceIds.length) return [];
         }
+
+        switch (dto.sourceType) {
+            case ContentTranslationSourceType.CAPTURE_CAPTION:
+                sourceIds = await this.capturesService.filterVisibleCaptureIds(
+                    viewerId,
+                    sourceIds,
+                );
+                break;
+            case ContentTranslationSourceType.CAPTURE_COMMENT:
+                sourceIds = await this.capturesService.filterVisibleCommentIds(
+                    viewerId,
+                    sourceIds,
+                );
+                break;
+            case ContentTranslationSourceType.CAPTURE_ALBUM_INTRO:
+                sourceIds =
+                    await this.capturesAlbumsService.filterVisibleAlbumIds(
+                        viewerId,
+                        sourceIds,
+                    );
+                break;
+            case ContentTranslationSourceType.CAPTURE_ALBUM_ITEM_NARRATIVE:
+                sourceIds =
+                    await this.capturesAlbumsService.filterVisibleAlbumItemIds(
+                        viewerId,
+                        sourceIds,
+                    );
+                break;
+        }
+        if (!sourceIds.length) return [];
 
         const source = TRANSLATION_SOURCES[dto.sourceType];
         const sourceMetadata = this.dataSource.getMetadata(source.entity);

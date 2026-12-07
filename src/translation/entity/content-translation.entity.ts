@@ -11,6 +11,10 @@ import { ActivityComment } from "../../comment/entity/activity-comment.entity";
 import { PostComment } from "../../comment/entity/post-comment.entity";
 import { ReviewComment } from "../../comment/entity/review-comment.entity";
 import { Collection } from "../../collections/entities/collection.entity";
+import { CaptureAlbumItem } from "../../captures/entities/capture-album-item.entity";
+import { CaptureAlbum } from "../../captures/entities/capture-album.entity";
+import { CaptureComment } from "../../captures/entities/capture-comment.entity";
+import { Capture } from "../../captures/entities/capture.entity";
 import { Post } from "../../posts/entity/post.entity";
 import { Profile } from "../../profile/entities/profile.entity";
 import { Review } from "../../reviews/entities/review.entity";
@@ -31,6 +35,10 @@ import {
 @Unique(["postCommentId", "targetLocale"])
 @Unique(["profileUserId", "targetLocale"])
 @Unique(["collectionId", "targetLocale"])
+@Unique(["captureId", "targetLocale"])
+@Unique(["captureCommentId", "targetLocale"])
+@Unique(["captureAlbumId", "targetLocale"])
+@Unique(["captureAlbumItemId", "targetLocale"])
 export class ContentTranslation {
     @PrimaryGeneratedColumn("uuid")
     id: string;
@@ -72,6 +80,26 @@ export class ContentTranslation {
     collection: Collection | null;
     @Column({ type: "varchar", length: 36, nullable: true })
     collectionId: string | null;
+
+    @ManyToOne(() => Capture, { nullable: true, onDelete: "CASCADE" })
+    capture: Capture | null;
+    @Column({ type: "varchar", length: 36, nullable: true })
+    captureId: string | null;
+
+    @ManyToOne(() => CaptureComment, { nullable: true, onDelete: "CASCADE" })
+    captureComment: CaptureComment | null;
+    @Column({ type: "varchar", length: 36, nullable: true })
+    captureCommentId: string | null;
+
+    @ManyToOne(() => CaptureAlbum, { nullable: true, onDelete: "CASCADE" })
+    captureAlbum: CaptureAlbum | null;
+    @Column({ type: "varchar", length: 36, nullable: true })
+    captureAlbumId: string | null;
+
+    @ManyToOne(() => CaptureAlbumItem, { nullable: true, onDelete: "CASCADE" })
+    captureAlbumItem: CaptureAlbumItem | null;
+    @Column({ type: "varchar", length: 36, nullable: true })
+    captureAlbumItemId: string | null;
 
     @Column({ type: "varchar", length: 8 })
     targetLocale: SupportedLocale;

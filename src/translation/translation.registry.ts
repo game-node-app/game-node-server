@@ -1,4 +1,8 @@
 import { EntityTarget } from "typeorm";
+import { CaptureAlbumItem } from "../captures/entities/capture-album-item.entity";
+import { CaptureAlbum } from "../captures/entities/capture-album.entity";
+import { CaptureComment } from "../captures/entities/capture-comment.entity";
+import { Capture } from "../captures/entities/capture.entity";
 import { ActivityComment } from "../comment/entity/activity-comment.entity";
 import { PostComment } from "../comment/entity/post-comment.entity";
 import { ReviewComment } from "../comment/entity/review-comment.entity";
@@ -24,6 +28,10 @@ export enum ContentTranslationSourceType {
     POST_COMMENT = "post_comment",
     PROFILE_BIO = "profile_bio",
     COLLECTION_DESCRIPTION = "collection_description",
+    CAPTURE_CAPTION = "capture_caption",
+    CAPTURE_COMMENT = "capture_comment",
+    CAPTURE_ALBUM_INTRO = "capture_album_intro",
+    CAPTURE_ALBUM_ITEM_NARRATIVE = "capture_album_item_narrative",
 }
 
 export const SUPPORTED_LOCALES = ["en", "pt-BR"] as const;
@@ -77,6 +85,30 @@ export const TRANSLATION_SOURCES = {
         entity: Collection,
         textColumn: "description",
         fkColumn: "collectionId",
+        idColumn: "id",
+    },
+    [ContentTranslationSourceType.CAPTURE_CAPTION]: {
+        entity: Capture,
+        textColumn: "caption",
+        fkColumn: "captureId",
+        idColumn: "id",
+    },
+    [ContentTranslationSourceType.CAPTURE_COMMENT]: {
+        entity: CaptureComment,
+        textColumn: "content",
+        fkColumn: "captureCommentId",
+        idColumn: "id",
+    },
+    [ContentTranslationSourceType.CAPTURE_ALBUM_INTRO]: {
+        entity: CaptureAlbum,
+        textColumn: "intro",
+        fkColumn: "captureAlbumId",
+        idColumn: "id",
+    },
+    [ContentTranslationSourceType.CAPTURE_ALBUM_ITEM_NARRATIVE]: {
+        entity: CaptureAlbumItem,
+        textColumn: "narrativeText",
+        fkColumn: "captureAlbumItemId",
         idColumn: "id",
     },
 } satisfies Record<ContentTranslationSourceType, TranslationSource>;
