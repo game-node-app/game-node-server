@@ -33,6 +33,7 @@ import { ProfileVideoService } from "./profile-video/profile-video.service";
 import { SupporterPreferencesService } from "./supporter-preferences/supporter-preferences.service";
 import { LibraryAccessService } from "../libraries/library-access.service";
 import { BillingService } from "../billing/billing.service";
+import { CapturesShowcaseService } from "../captures/captures-showcase.service";
 
 const PROFILE_IMAGE_MAX_BYTES = 10 * 1024 * 1000;
 
@@ -59,6 +60,7 @@ export class ProfileController {
         private readonly supporterPreferencesService: SupporterPreferencesService,
         private readonly libraryAccessService: LibraryAccessService,
         private readonly billingService: BillingService,
+        private readonly capturesShowcaseService: CapturesShowcaseService,
     ) {}
 
     @Patch()
@@ -119,7 +121,7 @@ export class ProfileController {
                       canViewLibrary: true,
                   }
                 : await this.libraryAccessService.resolve(viewerId, userId);
-        const [videos, supporterPreferences] = await Promise.all([
+        const [videos, supporterPreferences, coverCapture] = await Promise.all([
             this.profileVideoService.findForProfileRead(
                 userId,
                 includeUploads,
@@ -128,6 +130,11 @@ export class ProfileController {
             isSupporter
                 ? this.supporterPreferencesService.findOrDefaults(userId)
                 : null,
+            this.capturesShowcaseService.findCoverCaptureForProfile(
+                userId,
+                viewerId,
+                isSupporter,
+            ),
         ]);
         return {
             ...profile,
@@ -136,6 +143,7 @@ export class ProfileController {
             isSupporter,
             supporterPreferences,
             canViewLibrary: access.canViewLibrary,
+            coverCapture,
         };
     }
 
@@ -154,11 +162,16 @@ export class ProfileController {
         const supporterIdList = profiles
             .filter((profile) => supporterIds.has(profile.userId))
             .map((profile) => profile.userId);
-        const [access, videos, preferences] = await Promise.all([
+        const [access, videos, preferences, coverCaptures] = await Promise.all([
             this.libraryAccessService.resolveMany(viewerId, profiles),
             this.profileVideoService.findForProfileReadMany(supporterIdList),
             this.supporterPreferencesService.findOrDefaultsMany(
                 supporterIdList,
+            ),
+            this.capturesShowcaseService.findCoverCapturesForProfiles(
+                profiles.map((profile) => profile.userId),
+                viewerId,
+                supporterIds,
             ),
         ]);
         const profilesById = new Map(
@@ -184,6 +197,7 @@ export class ProfileController {
                         ? (preferences.get(userId) ?? null)
                         : null,
                     canViewLibrary: profileAccess.canViewLibrary,
+                    coverCapture: coverCaptures.get(userId) ?? null,
                 },
             ];
         });
