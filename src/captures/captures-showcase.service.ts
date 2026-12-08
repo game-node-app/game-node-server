@@ -7,7 +7,9 @@ import {
 import { InjectRepository } from "@nestjs/typeorm";
 import { In, Repository } from "typeorm";
 import { BillingService } from "../billing/billing.service";
+import { Game } from "../game/game-repository/entities/game.entity";
 import { SupporterPreferencesService } from "../profile/supporter-preferences/supporter-preferences.service";
+import { ProfileCoverCaptureResponseDto } from "../profile/dto/profile-response.dto";
 import {
     CAPTURE_MAX_SHOWCASE_SLOTS,
     CaptureProcessingStatus,
@@ -16,6 +18,7 @@ import {
 import { CapturesHydrationHelper } from "./captures-hydration.util";
 import {
     ApplyPaletteAccentDto,
+    CaptureCropDto,
     CaptureShowcaseResponseDto,
     UpdateShowcaseDto,
 } from "./dto/capture.dto";
@@ -59,6 +62,8 @@ export class CapturesShowcaseService {
         private readonly hydrationHelper: CapturesHydrationHelper,
         private readonly billingService: BillingService,
         private readonly supporterPreferencesService: SupporterPreferencesService,
+        @InjectRepository(Game)
+        private readonly gameRepository: Repository<Game>,
     ) {}
 
     async getShowcase(
@@ -167,6 +172,143 @@ export class CapturesShowcaseService {
             heroCaptionOverride,
             isSupporter,
         };
+    }
+
+    /**
+     * Lightweight cover capture for profile read endpoints. Mirrors `getShowcase`'s cover
+     * resolution but only reads the columns needed to render the banner, skipping hydration.
+     */
+    async findCoverCapturesForProfiles(
+        userIds: string[],
+        viewerUserId: string | undefined,
+        supporterUserIds: ReadonlySet<string>,
+    ): Promise<Map<string, ProfileCoverCaptureResponseDto>> {
+        const covers = new Map<string, ProfileCoverCaptureResponseDto>();
+        const uniqueUserIds = [...new Set(userIds)];
+        if (uniqueUserIds.length === 0) return covers;
+
+        const showcases = await this.showcaseRepository.find({
+            where: { profileUserId: In(uniqueUserIds) },
+        });
+
+        const referencedIds = new Set<string>();
+        for (const showcase of showcases) {
+            if (showcase.coverCaptureId) {
+                referencedIds.add(showcase.coverCaptureId);
+            }
+            if (showcase.heroUsesAsCover) {
+                for (const slot of showcase.slots ?? []) {
+                    referencedIds.add(slot.captureId);
+                }
+            }
+        }
+        if (referencedIds.size === 0) return covers;
+
+        const captures = await this.captureRepository.find({
+            where: {
+                id: In([...referencedIds]),
+                processingStatus: CaptureProcessingStatus.READY,
+            },
+            select: {
+                id: true,
+                profileUserId: true,
+                gameId: true,
+                storageKey: true,
+                previewStorageKey: true,
+                crop: true,
+                playtimeMinutesAtCapture: true,
+                visibility: true,
+            },
+        });
+        const visibleIds = await this.hydrationHelper.visibleCaptureIds(
+            captures,
+            viewerUserId,
+        );
+        const visibleById = new Map(
+            captures
+                .filter((capture) => visibleIds.has(capture.id))
+                .map((capture) => [capture.id, capture]),
+        );
+
+        const winningByUser = new Map<string, Capture>();
+        for (const showcase of showcases) {
+            const coverCaptureId = showcase.coverCaptureId ?? null;
+            const heroUsesAsCover = showcase.heroUsesAsCover ?? false;
+            const dailyRotation = showcase.dailyRotation ?? false;
+
+            let cover = coverCaptureId
+                ? visibleById.get(coverCaptureId)
+                : undefined;
+            if (!cover && heroUsesAsCover) {
+                // Deleted or hidden slots disappear, exactly like `getShowcase`.
+                let visibleSlots = (showcase.slots ?? []).filter((slot) =>
+                    visibleById.has(slot.captureId),
+                );
+                if (
+                    dailyRotation &&
+                    supporterUserIds.has(showcase.profileUserId)
+                ) {
+                    visibleSlots = rotateSlots(
+                        visibleSlots,
+                        showcaseRotationOffset(new Date(), visibleSlots.length),
+                    );
+                }
+                cover = visibleSlots[0]
+                    ? visibleById.get(visibleSlots[0].captureId)
+                    : undefined;
+            }
+            if (cover && cover.storageKey) {
+                winningByUser.set(showcase.profileUserId, cover);
+            }
+        }
+        if (winningByUser.size === 0) return covers;
+
+        const gameIds = [
+            ...new Set(
+                [...winningByUser.values()]
+                    .map((capture) => capture.gameId)
+                    .filter((gameId): gameId is number => gameId != null),
+            ),
+        ];
+        const games =
+            gameIds.length > 0
+                ? await this.gameRepository.find({
+                      where: { id: In(gameIds) },
+                      select: { id: true, name: true },
+                  })
+                : [];
+        const gameById = new Map(games.map((game) => [Number(game.id), game]));
+
+        for (const [userId, capture] of winningByUser) {
+            const game =
+                capture.gameId != null
+                    ? gameById.get(Number(capture.gameId))
+                    : undefined;
+            covers.set(userId, {
+                id: capture.id,
+                imageUrl: capture.storageKey!,
+                previewImageUrl: capture.previewStorageKey ?? null,
+                crop: (capture.crop ?? null) as CaptureCropDto | null,
+                game: game ? { id: Number(game.id), name: game.name } : null,
+                playtimeMinutesAtCapture:
+                    capture.playtimeMinutesAtCapture ?? null,
+            });
+        }
+        return covers;
+    }
+
+    /** Single-profile counterpart of `findCoverCapturesForProfiles`. */
+    async findCoverCaptureForProfile(
+        userId: string,
+        viewerUserId: string | undefined,
+        isSupporter: boolean,
+    ): Promise<ProfileCoverCaptureResponseDto | null> {
+        const covers = await this.findCoverCapturesForProfiles(
+            [userId],
+            viewerUserId,
+            isSupporter ? new Set([userId]) : new Set<string>(),
+        );
+        return covers.get(userId) ?? null;
     }
 
     async updateShowcase(

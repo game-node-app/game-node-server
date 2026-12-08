@@ -36,6 +36,8 @@ function captureFixture(overrides: Record<string, unknown> = {}) {
         processingStatus: CaptureProcessingStatus.READY,
         crop: null,
         storageKey: `${id}.webp`,
+        previewStorageKey: `${id}-preview.jpg`,
+        playtimeMinutesAtCapture: null,
         isSpoiler: false,
         communitySpoilerFlags: 0,
         spoilerThresholdMinutes: null,
@@ -116,7 +118,12 @@ function captureRepositoryFixture(captures: any[]) {
     return {
         find: jest.fn(async ({ where }: any) => {
             const ids: string[] = where?.id?.value ?? [];
-            return captures.filter((capture) => ids.includes(capture.id));
+            return captures.filter(
+                (capture) =>
+                    ids.includes(capture.id) &&
+                    (!where?.processingStatus ||
+                        capture.processingStatus === where.processingStatus),
+            );
         }),
         findOneBy: jest.fn(async ({ id }: any) => {
             return captures.find((capture) => capture.id === id) ?? null;
@@ -131,11 +138,37 @@ function showcaseRepositoryFixture(initial: any = null) {
         get row() {
             return row;
         },
-        findOneBy: jest.fn(async () => row),
+        find: jest.fn(async ({ where }: any = {}) => {
+            const ids: unknown[] = where?.profileUserId?.value ?? [];
+            const rows = Array.isArray(row) ? row : row ? [row] : [];
+            return rows.filter((item) => ids.includes(item.profileUserId));
+        }),
+        findOneBy: jest.fn(async () =>
+            Array.isArray(row) ? (row[0] ?? null) : row,
+        ),
         create: jest.fn((value: any) => ({ ...value })),
         save: jest.fn(async (value: any) => {
+            if (Array.isArray(row)) {
+                const index = row.findIndex(
+                    (item) => item.profileUserId === value.profileUserId,
+                );
+                if (index >= 0) row[index] = { ...row[index], ...value };
+                else row.push(value);
+                return value;
+            }
             row = { ...(row ?? {}), ...value };
             return row;
+        }),
+    };
+}
+
+function gameRepositoryFixture(games: any[]) {
+    return {
+        find: jest.fn(async ({ where }: any) => {
+            const ids: unknown[] = where?.id?.value ?? [];
+            return games.filter((game) =>
+                ids.some((id) => Number(id) === Number(game.id)),
+            );
         }),
     };
 }
@@ -146,13 +179,33 @@ function showcaseFixture(
         captures?: any[];
         showcase?: any;
         hiddenIds?: Set<string>;
+        games?: any[];
+        following?: boolean;
+        followedUserIds?: Set<string>;
     } = {},
 ) {
     const showcaseRepository = showcaseRepositoryFixture(
         options.showcase ?? null,
     );
-    const captureRepository = captureRepositoryFixture(options.captures ?? []);
-    const hydration = hydrationFixture({ hiddenIds: options.hiddenIds });
+    const captures = options.captures ?? [];
+    const captureRepository = captureRepositoryFixture(captures);
+    const derivedGames = new Map<number, string>();
+    for (const capture of captures) {
+        if (capture.gameId != null) {
+            derivedGames.set(
+                Number(capture.gameId),
+                capture.gameName ?? "Game",
+            );
+        }
+    }
+    const gameRepository = gameRepositoryFixture(
+        options.games ?? [...derivedGames].map(([id, name]) => ({ id, name })),
+    );
+    const hydration = hydrationFixture({
+        hiddenIds: options.hiddenIds,
+        following: options.following,
+        followedUserIds: options.followedUserIds,
+    });
     const billingService = {
         isSupporter: jest.fn(async () => options.supporter ?? false),
         findSupporterUserIdsIn: jest.fn(async () => new Set<string>()),
@@ -170,6 +223,7 @@ function showcaseFixture(
         hydration as any,
         billingService as any,
         supporterPreferencesService as any,
+        gameRepository as any,
     );
 
     return {
@@ -179,6 +233,7 @@ function showcaseFixture(
         hydration,
         billingService,
         supporterPreferencesService,
+        gameRepository,
     };
 }
 
@@ -576,6 +631,233 @@ describe("CapturesShowcaseService", () => {
                 dailyRotation: false,
                 heroCaptionOverride: null,
             });
+        });
+    });
+
+    describe("findCoverCapturesForProfiles", () => {
+        const crop = {
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+            zoom: 1,
+            aspect: "16:9",
+        };
+
+        function showcaseOf(overrides: Record<string, unknown> = {}) {
+            return {
+                profileUserId: "owner",
+                layout: ShowcaseLayout.MOSAIC,
+                slots: [],
+                coverCaptureId: null,
+                heroUsesAsCover: false,
+                dailyRotation: false,
+                heroCaptionOverride: null,
+                ...overrides,
+            };
+        }
+
+        it("resolves the pinned cover capture with game, crop and playtime", async () => {
+            const cover = captureFixture({
+                id: "cover",
+                crop,
+                previewStorageKey: "cover-preview.jpg",
+                playtimeMinutesAtCapture: 512,
+            });
+            const { service } = showcaseFixture({
+                captures: [cover],
+                games: [{ id: 10, name: "Hollow Knight" }],
+                showcase: showcaseOf({ coverCaptureId: "cover" }),
+            });
+
+            const covers = await service.findCoverCapturesForProfiles(
+                ["owner"],
+                "visitor",
+                new Set(),
+            );
+
+            expect(covers.get("owner")).toEqual({
+                id: "cover",
+                imageUrl: "cover.webp",
+                previewImageUrl: "cover-preview.jpg",
+                crop,
+                game: { id: 10, name: "Hollow Knight" },
+                playtimeMinutesAtCapture: 512,
+            });
+        });
+
+        it.each([
+            ["private", CaptureVisibility.PRIVATE],
+            ["followers-only", CaptureVisibility.FOLLOWERS],
+        ])(
+            "omits a %s cover the viewer may not see",
+            async (_label, visibility) => {
+                const cover = captureFixture({ id: "cover", visibility });
+                const showcase = showcaseOf({ coverCaptureId: "cover" });
+
+                const stranger = showcaseFixture({
+                    captures: [cover],
+                    showcase,
+                    hiddenIds: new Set(["cover"]),
+                });
+                await expect(
+                    stranger.service.findCoverCapturesForProfiles(
+                        ["owner"],
+                        "visitor",
+                        new Set(),
+                    ),
+                ).resolves.toEqual(new Map());
+
+                const owner = showcaseFixture({ captures: [cover], showcase });
+                const ownerCovers =
+                    await owner.service.findCoverCapturesForProfiles(
+                        ["owner"],
+                        "owner",
+                        new Set(),
+                    );
+                expect(ownerCovers.get("owner")?.id).toBe("cover");
+
+                const follower = showcaseFixture({
+                    captures: [cover],
+                    showcase,
+                    followedUserIds: new Set(["owner"]),
+                });
+                const followerCovers =
+                    await follower.service.findCoverCapturesForProfiles(
+                        ["owner"],
+                        "follower",
+                        new Set(),
+                    );
+                expect(followerCovers.get("owner")?.id).toBe("cover");
+            },
+        );
+
+        it("falls back to the first hero slot when heroUsesAsCover is set", async () => {
+            const first = captureFixture({ id: "first" });
+            const second = captureFixture({ id: "second" });
+            const { service } = showcaseFixture({
+                captures: [first, second],
+                showcase: showcaseOf({
+                    slots: [{ captureId: "first" }, { captureId: "second" }],
+                    heroUsesAsCover: true,
+                }),
+            });
+
+            const covers = await service.findCoverCapturesForProfiles(
+                ["owner"],
+                "visitor",
+                new Set(),
+            );
+
+            expect(covers.get("owner")?.id).toBe("first");
+        });
+
+        it("rotates the hero fallback daily for supporters", async () => {
+            jest.useFakeTimers();
+            jest.setSystemTime(new Date("2026-03-15T12:00:00.000Z"));
+            try {
+                const captures = ["one", "two", "three"].map((id) =>
+                    captureFixture({ id }),
+                );
+                const { service } = showcaseFixture({
+                    supporter: true,
+                    captures,
+                    showcase: showcaseOf({
+                        slots: captures.map((capture) => ({
+                            captureId: capture.id,
+                        })),
+                        heroUsesAsCover: true,
+                        dailyRotation: true,
+                    }),
+                });
+
+                const offset = showcaseRotationOffset(new Date(), 3);
+                const covers = await service.findCoverCapturesForProfiles(
+                    ["owner"],
+                    "visitor",
+                    new Set(["owner"]),
+                );
+
+                expect(covers.get("owner")?.id).toBe(captures[offset].id);
+            } finally {
+                jest.useRealTimers();
+            }
+        });
+
+        it("ignores captures that are not READY", async () => {
+            const pending = captureFixture({
+                id: "pending",
+                processingStatus: CaptureProcessingStatus.PROCESSING,
+                storageKey: null,
+            });
+            const { service } = showcaseFixture({
+                captures: [pending],
+                showcase: showcaseOf({ coverCaptureId: "pending" }),
+            });
+
+            const covers = await service.findCoverCapturesForProfiles(
+                ["owner"],
+                "owner",
+                new Set(),
+            );
+
+            expect(covers.size).toBe(0);
+        });
+
+        it("resolves a batch for multiple users and skips empty ones", async () => {
+            const first = captureFixture({
+                id: "a",
+                profileUserId: "user-a",
+            });
+            const second = captureFixture({
+                id: "b",
+                profileUserId: "user-b",
+                gameId: 20,
+                gameName: "Celeste",
+            });
+            const { service } = showcaseFixture({
+                captures: [first, second],
+                games: [
+                    { id: 10, name: "Hollow Knight" },
+                    { id: 20, name: "Celeste" },
+                ],
+                showcase: [
+                    showcaseOf({
+                        profileUserId: "user-a",
+                        coverCaptureId: "a",
+                    }),
+                    showcaseOf({
+                        profileUserId: "user-b",
+                        coverCaptureId: "b",
+                    }),
+                    showcaseOf({ profileUserId: "user-c" }),
+                ],
+            });
+
+            const covers = await service.findCoverCapturesForProfiles(
+                ["user-a", "user-a", "user-b", "user-c"],
+                undefined,
+                new Set(),
+            );
+
+            expect([...covers.keys()].sort()).toEqual(["user-a", "user-b"]);
+            expect(covers.get("user-a")?.game?.name).toBe("Hollow Knight");
+            expect(covers.get("user-b")?.game?.name).toBe("Celeste");
+        });
+
+        it("returns an empty map when no users or no showcases reference captures", async () => {
+            const { service } = showcaseFixture();
+
+            await expect(
+                service.findCoverCapturesForProfiles([], undefined, new Set()),
+            ).resolves.toEqual(new Map());
+            await expect(
+                service.findCoverCapturesForProfiles(
+                    ["owner"],
+                    undefined,
+                    new Set(),
+                ),
+            ).resolves.toEqual(new Map());
         });
     });
 });

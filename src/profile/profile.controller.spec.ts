@@ -11,6 +11,7 @@ import { AuthService } from "../auth/auth.service";
 import { LibraryAccessService } from "../libraries/library-access.service";
 import { LibraryVisibility } from "../libraries/library-visibility.constants";
 import { BillingService } from "../billing/billing.service";
+import { CapturesShowcaseService } from "../captures/captures-showcase.service";
 
 const GIF = Buffer.from(
     "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
@@ -53,6 +54,10 @@ describe("ProfileController", () => {
     };
     let libraryAccessService: { resolve: jest.Mock; resolveMany: jest.Mock };
     let billingService: { findSupporterUserIdsIn: jest.Mock };
+    let capturesShowcaseService: {
+        findCoverCaptureForProfile: jest.Mock;
+        findCoverCapturesForProfiles: jest.Mock;
+    };
     let getSession: jest.Mock;
 
     beforeEach(async () => {
@@ -90,6 +95,12 @@ describe("ProfileController", () => {
         billingService = {
             findSupporterUserIdsIn: jest.fn(async () => new Set<string>()),
         };
+        capturesShowcaseService = {
+            findCoverCaptureForProfile: jest.fn(async () => null),
+            findCoverCapturesForProfiles: jest.fn(
+                async () => new Map<string, never>(),
+            ),
+        };
 
         const module: TestingModule = await Test.createTestingModule({
             controllers: [ProfileController],
@@ -114,6 +125,10 @@ describe("ProfileController", () => {
                     useValue: libraryAccessService,
                 },
                 { provide: BillingService, useValue: billingService },
+                {
+                    provide: CapturesShowcaseService,
+                    useValue: capturesShowcaseService,
+                },
             ],
         }).compile();
 
@@ -253,6 +268,7 @@ describe("ProfileController", () => {
             supporterPreferences: null,
             avatarVideo: null,
             bannerVideo: null,
+            coverCapture: null,
         });
         expect(response.body).not.toHaveProperty("videoUploads");
         expect(profileVideoService.findForProfileRead).toHaveBeenCalledWith(
@@ -302,6 +318,10 @@ describe("ProfileController", () => {
                     useValue: libraryAccessService,
                 },
                 { provide: BillingService, useValue: billingService },
+                {
+                    provide: CapturesShowcaseService,
+                    useValue: capturesShowcaseService,
+                },
             ],
         }).compile();
         const isolatedApp = module.createNestApplication();
@@ -369,6 +389,108 @@ describe("ProfileController", () => {
         expect(
             supporterPreferencesService.findOrDefaults,
         ).not.toHaveBeenCalled();
+    });
+
+    describe("cover capture", () => {
+        const coverCapture = {
+            id: "capture-1",
+            imageUrl: "capture-1.webp",
+            previewImageUrl: "preview-1.jpg",
+            crop: null,
+            game: { id: 10, name: "Hollow Knight" },
+            playtimeMinutesAtCapture: 120,
+        };
+
+        it("includes the cover capture on GET /profile", async () => {
+            profileService.findOneByIdOrFail.mockResolvedValue({
+                userId: "user-1",
+                username: "me",
+            });
+            capturesShowcaseService.findCoverCaptureForProfile.mockResolvedValue(
+                coverCapture,
+            );
+
+            const response = await request(app.getHttpServer()).get("/profile");
+
+            expect(response.status).toBe(200);
+            expect(response.body.coverCapture).toEqual(coverCapture);
+            expect(
+                capturesShowcaseService.findCoverCaptureForProfile,
+            ).toHaveBeenCalledWith("user-1", "user-1", false);
+        });
+
+        it("includes the cover capture on GET /profile/:id", async () => {
+            profileService.findOneByIdOrFail.mockResolvedValue({
+                userId: "user-2",
+                username: "them",
+            });
+            capturesShowcaseService.findCoverCaptureForProfile.mockResolvedValue(
+                coverCapture,
+            );
+
+            const response = await request(app.getHttpServer()).get(
+                "/profile/user-2",
+            );
+
+            expect(response.status).toBe(200);
+            expect(response.body.coverCapture).toEqual(coverCapture);
+            expect(
+                capturesShowcaseService.findCoverCaptureForProfile,
+            ).toHaveBeenCalledWith("user-2", "user-1", false);
+        });
+
+        it("includes each profile's cover capture on POST /profile/all", async () => {
+            const profiles = [
+                {
+                    userId: "user-2",
+                    username: "user-2",
+                    avatar: null,
+                    banner: null,
+                    customCoverMode: "any",
+                    libraryVisibility: LibraryVisibility.Public,
+                },
+                {
+                    userId: "user-3",
+                    username: "user-3",
+                    avatar: null,
+                    banner: null,
+                    customCoverMode: "any",
+                    libraryVisibility: LibraryVisibility.Public,
+                },
+            ];
+            profileService.findManyByIds.mockResolvedValue(profiles);
+            libraryAccessService.resolveMany.mockResolvedValue(
+                new Map(
+                    profiles.map((profile) => [
+                        profile.userId,
+                        {
+                            audience: "everyone",
+                            libraryVisibility: LibraryVisibility.Public,
+                            canViewLibrary: true,
+                            visibleEntryLevels: [LibraryVisibility.Public],
+                        },
+                    ]),
+                ),
+            );
+            capturesShowcaseService.findCoverCapturesForProfiles.mockResolvedValue(
+                new Map([["user-3", coverCapture]]),
+            );
+
+            const response = await request(app.getHttpServer())
+                .post("/profile/all")
+                .send({ userIds: ["user-2", "user-3"] });
+
+            expect(response.status).toBe(200);
+            expect(response.body[0].coverCapture).toBeNull();
+            expect(response.body[1].coverCapture).toEqual(coverCapture);
+            expect(
+                capturesShowcaseService.findCoverCapturesForProfiles,
+            ).toHaveBeenCalledWith(
+                ["user-2", "user-3"],
+                "user-1",
+                new Set<string>(),
+            );
+        });
     });
 
     describe("POST /profile/all", () => {
