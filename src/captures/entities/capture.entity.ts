@@ -75,6 +75,15 @@ const sizeBytesTransformer: ValueTransformer = {
 @Index("IDX_capture_profile_size", ["profileUserId", "sizeBytes"])
 // SELECT * FROM capture WHERE gameId = ? ORDER BY createdAt DESC
 @Index("IDX_capture_game_created", ["gameId", "createdAt"])
+// Game page gallery: SELECT * FROM capture WHERE gameId = ? AND visibility = 'public' ORDER BY createdAt DESC
+@Index("IDX_capture_game_vis_created", ["gameId", "visibility", "createdAt"])
+// Game page "most liked": SELECT * FROM capture WHERE gameId = ? AND visibility = 'public' ORDER BY likesCount DESC, createdAt DESC
+@Index("IDX_capture_game_vis_likes", [
+    "gameId",
+    "visibility",
+    "likesCount",
+    "createdAt",
+])
 // SELECT * FROM capture WHERE visibility = 'public' ORDER BY createdAt DESC
 @Index("IDX_capture_visibility_created", ["visibility", "createdAt"])
 // Following feed ordered scan over (createdAt, id) filtering profileUserId + visibility in-index
