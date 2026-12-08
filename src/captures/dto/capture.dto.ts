@@ -30,6 +30,7 @@ import {
     CaptureSort,
     CaptureSource,
     CaptureVisibility,
+    GameCaptureSort,
     ShowcaseLayout,
 } from "../captures.constants";
 import {
@@ -629,6 +630,58 @@ export class PaginatedCapturesResponseDto {
     hasNextPage: boolean;
 }
 
+/**
+ * Community gallery of one game. `trending` orders by engagement weighted by recency and is
+ * paged with `offset`; `newest` and `most_liked` use the keyset `cursor`.
+ */
+export class FindGameCapturesQueryDto {
+    @ApiPropertyOptional({ enum: CaptureMoment })
+    @IsOptional()
+    @IsEnum(CaptureMoment)
+    moment?: CaptureMoment;
+
+    @ApiPropertyOptional({
+        enum: GameCaptureSort,
+        default: GameCaptureSort.TRENDING,
+        description:
+            "`trending` weights likes and comments by recency and pages with `offset`; the other sorts page with `cursor`",
+    })
+    @IsOptional()
+    @IsEnum(GameCaptureSort)
+    sort?: GameCaptureSort = GameCaptureSort.TRENDING;
+
+    @ApiPropertyOptional({
+        type: String,
+        description:
+            "Opaque keyset cursor returned by the previous page's `nextCursor`. Only for `newest` and `most_liked`; takes precedence over `offset`.",
+    })
+    @IsOptional()
+    @IsString()
+    @MaxLength(256)
+    cursor?: string;
+
+    @ApiPropertyOptional({ type: Number, default: 0, maximum: MAX_OFFSET })
+    @IsOptional()
+    @OptionalNumber()
+    @IsInt()
+    @Min(0)
+    @Max(MAX_OFFSET)
+    offset?: number = 0;
+
+    @ApiPropertyOptional({
+        type: Number,
+        default: 24,
+        minimum: 1,
+        maximum: MAX_PAGE_LIMIT,
+    })
+    @IsOptional()
+    @OptionalNumber()
+    @IsInt()
+    @Min(1)
+    @Max(MAX_PAGE_LIMIT)
+    limit?: number = 24;
+}
+
 export class CaptureQuotaResponseDto {
     @ApiProperty({ example: 1_248_000_000 })
     usedBytes: number;
@@ -742,6 +795,37 @@ export class UserCapturesSummaryResponseDto {
 
     @ApiProperty({ type: [CapturesGameCountDto] })
     gamesBreakdown: CapturesGameCountDto[];
+}
+
+/** Header statistics of one game's community gallery, for the game page. */
+export class GameCapturesSummaryResponseDto {
+    @ApiProperty({
+        example: 143,
+        description: "Visible community captures of this game",
+    })
+    total: number;
+
+    @ApiProperty({
+        example: 12,
+        description:
+            "How many of those the viewer sees blurred (anonymous viewers included)",
+    })
+    spoilerHiddenCount: number;
+
+    @ApiPropertyOptional({
+        type: Number,
+        nullable: true,
+        example: 95,
+        description:
+            "The viewer's playtime in this game, in minutes; null when unknown or anonymous",
+    })
+    viewerPlaytimeMinutes: number | null;
+
+    @ApiProperty({
+        type: [CapturesMomentCountDto],
+        description: "Moment breakdown, highest count first",
+    })
+    moments: CapturesMomentCountDto[];
 }
 
 export class BulkCaptureActionDto {
