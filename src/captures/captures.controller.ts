@@ -6,6 +6,7 @@ import {
     HttpCode,
     HttpStatus,
     Param,
+    ParseIntPipe,
     Patch,
     Post,
     Query,
@@ -40,8 +41,10 @@ import {
     CreateCaptureCommentDto,
     DetectCaptureContextRequestDto,
     DetectCaptureContextResponseDto,
+    FindGameCapturesQueryDto,
     FindSavedCapturesQueryDto,
     FindUserCapturesQueryDto,
+    GameCapturesSummaryResponseDto,
     PaginatedCaptureCommentsResponseDto,
     PaginatedCaptureFeedResponseDto,
     PaginatedCapturesResponseDto,
@@ -170,6 +173,34 @@ export class CapturesController {
     ) {
         return this.capturesService.findAllForUser(
             userId,
+            query,
+            session?.getUserId(),
+        );
+    }
+
+    @Get("game/:gameId/summary")
+    @Public()
+    @ApiOkResponse({ type: GameCapturesSummaryResponseDto })
+    async getGameSummary(
+        @Session() session: SessionContainer | undefined,
+        @Param("gameId", ParseIntPipe) gameId: number,
+    ) {
+        return this.capturesService.getGameSummary(
+            gameId,
+            session?.getUserId(),
+        );
+    }
+
+    @Get("game/:gameId")
+    @Public()
+    @ApiOkResponse({ type: PaginatedCapturesResponseDto })
+    async findAllForGame(
+        @Session() session: SessionContainer | undefined,
+        @Param("gameId", ParseIntPipe) gameId: number,
+        @Query() query: FindGameCapturesQueryDto,
+    ) {
+        return this.capturesService.findAllForGame(
+            gameId,
             query,
             session?.getUserId(),
         );

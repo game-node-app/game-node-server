@@ -56,6 +56,13 @@ export enum CaptureSort {
     MOST_LIKED = "most_liked",
 }
 
+/** Ordering of a game's community gallery; `trending` is the game page default. */
+export enum GameCaptureSort {
+    TRENDING = "trending",
+    NEWEST = "newest",
+    MOST_LIKED = "most_liked",
+}
+
 export enum CaptureBulkAction {
     ADD_TO_ALBUM = "add_to_album",
     PIN_TO_SHOWCASE = "pin_to_showcase",

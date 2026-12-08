@@ -67,6 +67,7 @@ import {
     CaptureSort,
     CaptureSource,
     CaptureVisibility,
+    GameCaptureSort,
     ShowcaseLayout,
 } from "./captures.constants";
 import {
@@ -90,12 +91,15 @@ import {
     CaptureProcessingStatusResponseDto,
     CaptureQuotaResponseDto,
     CaptureResponseDto,
+    CapturesMomentCountDto,
     CreateCaptureCommentDto,
     DetectCaptureContextRequestDto,
     DetectCaptureContextResponseDto,
     DetectedCaptureFileDto,
+    FindGameCapturesQueryDto,
     FindSavedCapturesQueryDto,
     FindUserCapturesQueryDto,
+    GameCapturesSummaryResponseDto,
     PaginatedCaptureCommentsResponseDto,
     PaginatedCaptureFeedResponseDto,
     PaginatedCapturesResponseDto,
@@ -149,6 +153,12 @@ const CAPTURE_MAX_PALETTE_COLORS = 6;
 const QUICK_SUGGESTIONS_FALLBACK_TTL_MS = 5 * 60 * 1000;
 const CATALOG_TITLE_SEARCH_CONCURRENCY = 6;
 const LIBRARY_TITLE_BATCH_SIZE = 20;
+/**
+ * Engagement weighted by recency for the game page: a like is worth one point, a comment two,
+ * and the score decays with age so old hits do not pin the top forever.
+ */
+const CAPTURE_TRENDING_SCORE_SQL =
+    "(capture.likesCount + (2 * capture.commentsCount) + 1) / POWER((TIMESTAMPDIFF(SECOND, capture.createdAt, NOW()) / 3600) + 2, 1.5)";
 
 interface FeedCursor {
     createdAt: string;
@@ -1308,6 +1318,188 @@ export class CapturesService {
                       })
                     : null,
             hasNextPage,
+        };
+    }
+
+    /**
+     * Community gallery of one game for the game page: only captures any viewer may see, exactly
+     * like the feed. `trending` pages by offset (engagement/recency score), while `newest` and
+     * `most_liked` reuse the profile gallery's keyset cursors.
+     */
+    async findAllForGame(
+        gameId: number,
+        query: FindGameCapturesQueryDto,
+        viewerUserId?: string,
+    ): Promise<PaginatedCapturesResponseDto> {
+        this.assertPositiveGameId(gameId);
+
+        const sort = query.sort ?? GameCaptureSort.TRENDING;
+        const limit = clampLimit(query.limit, CAPTURE_DEFAULT_PAGE_LIMIT);
+        const rawCursor = query.cursor?.trim();
+        if (rawCursor && sort === GameCaptureSort.TRENDING) {
+            throw new BadRequestException(
+                "The trending sort is paged with `offset` and does not accept a cursor.",
+            );
+        }
+        const startCursor = rawCursor
+            ? decodeUserCaptureCursor(rawCursor)
+            : null;
+        const keysetSort =
+            sort === GameCaptureSort.MOST_LIKED
+                ? CaptureSort.MOST_LIKED
+                : CaptureSort.NEWEST;
+        if (startCursor && startCursor.sort !== keysetSort) {
+            throw new BadRequestException(
+                "Captures cursor does not match the requested sort.",
+            );
+        }
+        const offset = startCursor ? 0 : clampOffset(query.offset);
+
+        const pageQb = this.buildPublicGameCapturesQuery(gameId, query.moment);
+
+        switch (sort) {
+            case GameCaptureSort.NEWEST:
+                pageQb
+                    .orderBy("capture.createdAt", "DESC")
+                    .addOrderBy("capture.id", "DESC");
+                break;
+            case GameCaptureSort.MOST_LIKED:
+                pageQb
+                    .orderBy("capture.likesCount", "DESC")
+                    .addOrderBy("capture.createdAt", "DESC")
+                    .addOrderBy("capture.id", "DESC");
+                break;
+            default:
+                pageQb
+                    .orderBy(CAPTURE_TRENDING_SCORE_SQL, "DESC")
+                    .addOrderBy("capture.createdAt", "DESC")
+                    .addOrderBy("capture.id", "DESC");
+        }
+
+        if (startCursor) {
+            const cursorCreatedAt = startCursor.createdAt;
+            const cursorId = startCursor.id;
+            // Same keyset shapes as the profile gallery, so MySQL seeks the ordering index.
+            if (sort === GameCaptureSort.MOST_LIKED) {
+                pageQb.andWhere(
+                    "capture.likesCount <= :cursorLikes AND (capture.likesCount < :cursorLikes OR (capture.createdAt <= :cursorCreatedAt AND (capture.createdAt < :cursorCreatedAt OR capture.id < :cursorId)))",
+                    {
+                        cursorLikes: startCursor.likesCount,
+                        cursorCreatedAt,
+                        cursorId,
+                    },
+                );
+            } else {
+                pageQb.andWhere(
+                    "capture.createdAt <= :cursorCreatedAt AND (capture.createdAt < :cursorCreatedAt OR capture.id < :cursorId)",
+                    { cursorCreatedAt, cursorId },
+                );
+            }
+        }
+
+        // One extra row answers `hasNextPage` without a COUNT over the whole game.
+        const { entities, raw } = await pageQb
+            .addSelect(
+                "DATE_FORMAT(capture.createdAt, '%Y-%m-%d %H:%i:%s.%f')",
+                "createdAtCursor",
+            )
+            .offset(offset)
+            .limit(limit + 1)
+            .getRawAndEntities<{ createdAtCursor?: string | null }>();
+
+        const hasNextPage = entities.length > limit;
+        const captures = hasNextPage ? entities.slice(0, limit) : entities;
+        const lastCapture = captures[captures.length - 1];
+        const lastCreatedAtCursor = raw[captures.length - 1]?.createdAtCursor;
+
+        return {
+            data: await this.hydrateCaptures(captures, viewerUserId),
+            nextCursor:
+                hasNextPage && lastCapture && sort !== GameCaptureSort.TRENDING
+                    ? encodeUserCaptureCursor({
+                          sort: keysetSort,
+                          likesCount:
+                              sort === GameCaptureSort.MOST_LIKED
+                                  ? lastCapture.likesCount
+                                  : 0,
+                          createdAt:
+                              lastCreatedAtCursor ||
+                              formatMysqlDatetime6(lastCapture.createdAt),
+                          id: lastCapture.id,
+                      })
+                    : null,
+            hasNextPage,
+        };
+    }
+
+    /**
+     * Game page statistics: how many community captures exist, how many the viewer sees blurred
+     * and the moment breakdown. Visibility is the same as the listing; the blur count mirrors
+     * `computeViewerShouldBlur` in SQL so it never loads every capture row.
+     */
+    async getGameSummary(
+        gameId: number,
+        viewerUserId?: string,
+    ): Promise<GameCapturesSummaryResponseDto> {
+        this.assertPositiveGameId(gameId);
+
+        const viewerPlaytimeMinutes = viewerUserId
+            ? ((
+                  await this.loadViewerPlaytimeMinutes(viewerUserId, [gameId])
+              ).get(gameId) ?? null)
+            : null;
+
+        const [totals, momentRows] = await Promise.all([
+            this.buildPublicGameCapturesQuery(gameId)
+                .select("COUNT(*)", "total")
+                .addSelect(
+                    `COALESCE(SUM(CASE WHEN
+                        capture.profileUserId <> COALESCE(:viewerUserId, '')
+                        AND (capture.isSpoiler = 1 OR COALESCE(capture.communitySpoilerFlags, 0) >= :spoilerFlagThreshold)
+                        AND NOT (
+                            capture.spoilerThresholdMinutes IS NOT NULL
+                            AND :viewerPlaytimeMinutes IS NOT NULL
+                            AND :viewerPlaytimeMinutes >= capture.spoilerThresholdMinutes
+                        )
+                    THEN 1 ELSE 0 END), 0)`,
+                    "spoilerHiddenCount",
+                )
+                .setParameters({
+                    viewerUserId: viewerUserId ?? null,
+                    viewerPlaytimeMinutes,
+                    spoilerFlagThreshold:
+                        CAPTURE_COMMUNITY_SPOILER_FLAG_THRESHOLD,
+                })
+                .getRawOne<{
+                    total: string | number;
+                    spoilerHiddenCount: string | number;
+                }>(),
+            this.captureRepository.query(
+                `SELECT jt.moment AS moment, COUNT(*) AS count
+                 FROM capture c
+                 JOIN JSON_TABLE(c.moments, '$[*]' COLUMNS (moment VARCHAR(32) PATH '$')) jt
+                 WHERE c.gameId = ? AND c.visibility = ? AND c.processingStatus = ?
+                 GROUP BY jt.moment
+                 ORDER BY count DESC`,
+                [
+                    gameId,
+                    CaptureVisibility.PUBLIC,
+                    CaptureProcessingStatus.READY,
+                ],
+            ) as Promise<{ moment: CaptureMoment; count: string | number }[]>,
+        ]);
+
+        const moments: CapturesMomentCountDto[] = (momentRows ?? [])
+            .filter((row) => Boolean(row.moment))
+            .map((row) => ({ moment: row.moment, count: Number(row.count) }))
+            .filter((row) => row.count > 0)
+            .sort((left, right) => right.count - left.count);
+
+        return {
+            total: Number(totals?.total ?? 0),
+            spoilerHiddenCount: Number(totals?.spoilerHiddenCount ?? 0),
+            viewerPlaytimeMinutes,
+            moments,
         };
     }
 
@@ -2871,6 +3063,40 @@ export class CapturesService {
             throw new ForbiddenException("You do not own this capture.");
         }
         return capture;
+    }
+
+    /**
+     * Community visibility shared by the game listing and its summary: what the feed serves
+     * (public, fully processed captures), scoped to one game and optionally one moment.
+     */
+    private buildPublicGameCapturesQuery(
+        gameId: number,
+        moment?: CaptureMoment,
+    ): SelectQueryBuilder<Capture> {
+        const qb = this.captureRepository
+            .createQueryBuilder("capture")
+            .where("capture.gameId = :gameId", { gameId })
+            .andWhere("capture.visibility = :publicVisibility", {
+                publicVisibility: CaptureVisibility.PUBLIC,
+            })
+            .andWhere("capture.processingStatus = :captureReady", {
+                captureReady: CaptureProcessingStatus.READY,
+            });
+
+        if (moment) {
+            qb.andWhere("JSON_CONTAINS(capture.moments, :momentJson)", {
+                momentJson: JSON.stringify(moment),
+            });
+        }
+
+        return qb;
+    }
+
+    /** Route params arrive as strings; only a real IGDB id can name a game gallery. */
+    private assertPositiveGameId(gameId: number): void {
+        if (!Number.isSafeInteger(gameId) || gameId <= 0) {
+            throw new BadRequestException("gameId must be a positive integer.");
+        }
     }
 
     private buildUserCapturesQuery(
