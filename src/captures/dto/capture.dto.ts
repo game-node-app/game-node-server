@@ -602,6 +602,16 @@ export class FindUserCapturesQueryDto {
     @Min(1)
     @Max(MAX_PAGE_LIMIT)
     limit?: number = 24;
+
+    @ApiPropertyOptional({
+        type: String,
+        format: "uuid",
+        description:
+            "Leave out captures already in this album (the album picker). Ignored for albums the viewer cannot see.",
+    })
+    @IsOptional()
+    @IsUUID()
+    excludeAlbumId?: string;
 }
 
 export class PaginatedCapturesResponseDto {
