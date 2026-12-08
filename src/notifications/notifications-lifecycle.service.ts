@@ -5,7 +5,10 @@ import { NotificationInbox } from "./entity/notification-inbox.entity";
 import { NotificationEvent } from "./entity/notification-event.entity";
 import { NotificationOutbox } from "./entity/notification-outbox.entity";
 import { LibraryAccessService } from "../libraries/library-access.service";
-import { entryVisibilitySql } from "../libraries/library-visibility.constants";
+import {
+    entryVisibilitySql,
+    obtainedGameAchievementActivityVisibilitySql,
+} from "../libraries/library-visibility.constants";
 
 export type NotificationRootType = "post" | "review" | "activity";
 
@@ -22,6 +25,12 @@ const recipientEntryVisibilitySql = (entryAlias: string) =>
         "inbox.recipientUserId",
     );
 
+const recipientAchievementActivityVisibilitySql = (activityAlias: string) =>
+    obtainedGameAchievementActivityVisibilitySql(
+        activityAlias,
+        "recipient",
+    ).replaceAll(":recipient", "inbox.recipientUserId");
+
 // Only existence/access metadata is consulted; presentation comes from the inbox.
 // Reviews are public. The collection activity check relies on the entry rule above it for the
 // library ceiling, since a collection activity and its entry share the owner.
@@ -33,7 +42,8 @@ export const NOTIFICATION_ELIGIBILITY_SQL = `
         AND (a.postId IS NULL OR EXISTS (SELECT 1 FROM post p WHERE p.id = a.postId AND p.deletedAt IS NULL))
         AND (a.reviewId IS NULL OR EXISTS (SELECT 1 FROM review r WHERE r.id = a.reviewId))
         AND (a.collectionId IS NULL OR EXISTS (SELECT 1 FROM collection c WHERE c.id = a.collectionId AND c.isPublic = 1))
-        AND (a.collectionEntryId IS NULL OR EXISTS (SELECT 1 FROM collection_entry e WHERE e.id = a.collectionEntryId AND ${recipientEntryVisibilitySql("e")})))))
+        AND (a.collectionEntryId IS NULL OR EXISTS (SELECT 1 FROM collection_entry e WHERE e.id = a.collectionEntryId AND ${recipientEntryVisibilitySql("e")}))
+        AND (a.obtainedGameAchievementActivityId IS NULL OR ${recipientAchievementActivityVisibilitySql("a")}))))
     AND (COALESCE(inbox.subjectType, '') <> 'comment'
       OR (inbox.rootType = 'post' AND EXISTS (SELECT 1 FROM post_comment c WHERE c.id = inbox.subjectId AND c.postId = inbox.rootId))
       OR (inbox.rootType = 'review' AND EXISTS (SELECT 1 FROM review_comment c WHERE c.id = inbox.subjectId AND c.reviewId = inbox.rootId))
@@ -122,15 +132,42 @@ export async function lockNotificationRoot(
             }
             context ||= entries[0];
         }
+        if (candidate.obtainedGameAchievementActivityId) {
+            const achievementActivities = await manager.query(
+                `SELECT oga.id, oga.profileUserId, eg.gameId
+                FROM obtained_game_achievement_activity oga
+                INNER JOIN game_external_game eg ON eg.id = oga.externalGameId
+                WHERE oga.id = ? FOR UPDATE`,
+                [candidate.obtainedGameAchievementActivityId],
+            );
+            if (!achievementActivities[0]) return null;
+            if (access?.libraryAccess) {
+                const hidden =
+                    await access.libraryAccess.hiddenGameIdsForViewer(
+                        access.viewerId,
+                        achievementActivities[0].profileUserId,
+                    );
+                if (
+                    hidden == null ||
+                    hidden.includes(Number(achievementActivities[0].gameId))
+                )
+                    return null;
+            }
+            context ||= achievementActivities[0];
+        }
         const rows = await manager.query(
             "SELECT id, profileUserId, type, postId, reviewId, collectionId, collectionEntryId, userFollowId, obtainedGameAchievementActivityId, obtainedAchievementId FROM activity WHERE id = ? FOR UPDATE",
             [id],
         );
         if (
             !rows[0] ||
-            ["postId", "reviewId", "collectionId", "collectionEntryId"].some(
-                (key) => rows[0][key] !== candidate[key],
-            )
+            [
+                "postId",
+                "reviewId",
+                "collectionId",
+                "collectionEntryId",
+                "obtainedGameAchievementActivityId",
+            ].some((key) => rows[0][key] !== candidate[key])
         )
             return null;
         return { ...rows[0], gameId: context?.gameId };
