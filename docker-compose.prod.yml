@@ -1,17 +1,17 @@
 # Stateful / shared infrastructure for GameNode production (Redis, Manticore, Directus CMS, autoheal).
-# API replicas (gamenode-api-1, gamenode-api-2), worker (gamenode-worker), and migrations (gamenode-migration)
+# API replicas (gamenode-api-1..4), worker (gamenode-worker), and migrations (gamenode-migration)
 # are separate Coolify resources so routine code deploys roll with zero downtime without touching infra.
 services:
   # Redis server for caching; disposable, so no persistence.
   redis:
     image: redis:8.10.3-alpine3.23
     hostname: server-redis
-    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "512mb", "--maxmemory-policy", "allkeys-lru"]
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "1024mb", "--maxmemory-policy", "allkeys-lru"]
     environment:
       ALLOW_EMPTY_PASSWORD: 'yes'
     restart: always
-    cpus: 0.5
-    mem_limit: 640m
+    cpus: 1
+    mem_limit: 1280m
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
     deploy:
@@ -25,11 +25,11 @@ services:
   redis_bullmq:
     image: redis:8.10.3-alpine3.23
     hostname: server-redis-bullmq
-    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "1024mb", "--maxmemory-policy", "noeviction"]
+    command: ["redis-server", "--save", "", "--appendonly", "yes", "--maxmemory", "1024mb", "--maxmemory-policy", "noeviction"]
     environment:
       ALLOW_EMPTY_PASSWORD: 'yes'
     restart: always
-    cpus: 0.5
+    cpus: 1
     mem_limit: 1280m
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -54,8 +54,8 @@ services:
       DB_DATABASE: gamenode
       CREATE_PLAIN_TABLES: "games:30 3 * * *;users:0 * * * *;games;users"
     restart: always
-    cpus: 1
-    mem_limit: 1g
+    cpus: 2
+    mem_limit: 2g
     deploy:
       replicas: 1
     ulimits:
@@ -108,12 +108,12 @@ services:
       STORAGE_PRIVATE_KEY: ${CMS_S3_ACCESS_KEY_ID:?set CMS_S3_ACCESS_KEY_ID}
       STORAGE_PRIVATE_SECRET: ${CMS_S3_SECRET_ACCESS_KEY:?set CMS_S3_SECRET_ACCESS_KEY}
       FILES_MAX_UPLOAD_SIZE: 10mb
-      FILES_MAX_UPLOAD_CONCURRENCY: 1
+      FILES_MAX_UPLOAD_CONCURRENCY: 2
       FILES_MIME_TYPE_ALLOW_LIST: image/jpeg,image/png,image/webp
       ASSETS_TRANSFORM_IMAGE_MAX_DIMENSION: 4096
       ASSETS_TRANSFORM_IMAGE_MAX_OUTPUT_DIMENSION: 4096
       ASSETS_TRANSFORM_MAX_OPERATIONS: 5
-      ASSETS_TRANSFORM_MAX_CONCURRENT: 1
+      ASSETS_TRANSFORM_MAX_CONCURRENT: 2
       ASSETS_TRANSFORM_TIMEOUT: 15s
       REVISIONS_RETENTION: 30d
     volumes:
@@ -129,8 +129,8 @@ services:
     depends_on:
       cms-media-init:
         condition: service_completed_successfully
-    cpus: 1
-    mem_limit: 1g
+    cpus: 2
+    mem_limit: 1536m
     healthcheck:
       test: ['CMD', 'wget', '--spider', '-q', 'http://127.0.0.1:8055/server/ping']
       interval: 10s

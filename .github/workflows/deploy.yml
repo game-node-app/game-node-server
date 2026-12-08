@@ -22,6 +22,8 @@ env:
   COOLIFY_MIGRATION_UUID: vubu76okzxkrrqjvfb6flz03
   COOLIFY_API_1_UUID: pohwgb0ebnbry84vhl3eywdc
   COOLIFY_API_2_UUID: nwsf2l3sgmezaux4p85rpiz3
+  COOLIFY_API_3_UUID: 0qynoivn2kirdjrq7lbvqr20
+  COOLIFY_API_4_UUID: keagkytfxagyedlb1gdgwgea
   COOLIFY_WORKER_UUID: ksrejsintsrdwl8oc9o56fwn
 
 jobs:
@@ -194,9 +196,11 @@ jobs:
             wait_deploy "infra" "$COOLIFY_INFRA_UUID"
           fi
 
-          # 3. Rolling API deploy — one replica at a time so Traefik always keeps a healthy upstream.
+          # 3. Rolling API deploy — one replica at a time so Traefik always keeps healthy upstreams.
           deploy_image_app "api-1" "$COOLIFY_API_1_UUID" "${{ github.sha }}"
           deploy_image_app "api-2" "$COOLIFY_API_2_UUID" "${{ github.sha }}"
+          deploy_image_app "api-3" "$COOLIFY_API_3_UUID" "${{ github.sha }}"
+          deploy_image_app "api-4" "$COOLIFY_API_4_UUID" "${{ github.sha }}"
 
           # 4. Background worker (crons, BullMQ, ffmpeg).
           deploy_image_app "worker" "$COOLIFY_WORKER_UUID" "${{ github.sha }}"

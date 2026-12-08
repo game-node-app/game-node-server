@@ -61,11 +61,11 @@ Each is a separate Coolify resource, so a code deploy never restarts the infra:
 | Resource | What | Deployed by |
 | --- | --- | --- |
 | `gamenode-migration` | `docker-compose.migration.yml`, one-shot `pnpm migration:run` | Deploy workflow, first |
-| `gamenode-api-1`, `gamenode-api-2` | Docker Image, `APP_ROLE=api`, 1.5 CPU / 2 GB each | Deploy workflow, one after the other |
-| `gamenode-worker` | Docker Image, `APP_ROLE=worker` (crons, BullMQ, ffmpeg). Keep exactly one | Deploy workflow, last |
+| `gamenode-api-1`..`gamenode-api-4` | Docker Image, `APP_ROLE=api`, 2 CPU / 1.5 GB each (1 Node process per container) | Deploy workflow, one after the other |
+| `gamenode-worker` | Docker Image, `APP_ROLE=worker`, 4 CPU / 3 GB (crons, BullMQ, ffmpeg). Keep exactly one | Deploy workflow, last |
 | infra | `docker-compose.prod.yml`: Redis ×2, Manticore, Directus, autoheal | Deploy workflow only when its files change, or `deploy_infra` on a manual run |
 
-Traefik balances `server.gamenode.app` and `search.gamenode.app` across both API
+Traefik balances `server.gamenode.app` and `search.gamenode.app` across all API
 replicas (label service `gamenode-api`, active check on `/v1/health`); the
 routers live in [docker/traefik/gamenode-api.yaml](docker/traefik/gamenode-api.yaml),
 which must be copied by hand to the proxy's dynamic configuration. The API and
