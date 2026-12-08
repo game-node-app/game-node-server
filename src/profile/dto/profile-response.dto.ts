@@ -5,6 +5,29 @@ import type {
 } from "../entities/profile-video.entity";
 import { Profile } from "../entities/profile.entity";
 import { LibraryVisibility } from "../../libraries/library-visibility.constants";
+import { CaptureCropDto } from "../../captures/dto/capture.dto";
+
+export class ProfileCoverCaptureGameDto {
+    @ApiProperty()
+    id: number;
+    @ApiProperty()
+    name: string;
+}
+
+export class ProfileCoverCaptureResponseDto {
+    @ApiProperty()
+    id: string;
+    @ApiProperty()
+    imageUrl: string;
+    @ApiProperty({ type: String, nullable: true })
+    previewImageUrl: string | null;
+    @ApiProperty({ type: () => CaptureCropDto, nullable: true })
+    crop: CaptureCropDto | null;
+    @ApiProperty({ type: () => ProfileCoverCaptureGameDto, nullable: true })
+    game: ProfileCoverCaptureGameDto | null;
+    @ApiProperty({ type: Number, nullable: true })
+    playtimeMinutesAtCapture: number | null;
+}
 
 export class ProfileVideoResponseDto {
     @ApiProperty()
@@ -101,6 +124,13 @@ export class ProfileResponseDto extends Profile {
     avatarVideo: ProfileVideoResponseDto | null;
     @ApiProperty({ type: () => ProfileVideoResponseDto, nullable: true })
     bannerVideo: ProfileVideoResponseDto | null;
+    @ApiProperty({
+        type: () => ProfileCoverCaptureResponseDto,
+        nullable: true,
+        description:
+            "Active cover capture chosen in the profile's showcase, when visible to the viewer.",
+    })
+    coverCapture: ProfileCoverCaptureResponseDto | null;
     /** Owner-only; absent from `GET /v1/profile/:id`. */
     @ApiPropertyOptional({ type: () => ProfileVideoUploadsResponseDto })
     videoUploads?: ProfileVideoUploadsResponseDto;
