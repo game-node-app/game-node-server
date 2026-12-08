@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { DataSource } from "typeorm";
-import { limitSelectTime } from "./limit-select-time";
+import { limitSelectTime, parseDbPoolSize } from "./limit-select-time";
 import { parseAppRole } from "./app-role";
 
 describe("limitSelectTime", () => {
@@ -33,5 +33,17 @@ describe("parseAppRole", () => {
         expect(parseAppRole(undefined)).toBe("all");
         expect(parseAppRole("api")).toBe("api");
         expect(() => parseAppRole("apí")).toThrow("Invalid APP_ROLE");
+    });
+});
+
+describe("parseDbPoolSize", () => {
+    it("returns undefined when unset, parses positive integers, and rejects invalid values", () => {
+        expect(parseDbPoolSize(undefined)).toBeUndefined();
+        expect(parseDbPoolSize("   ")).toBeUndefined();
+        expect(parseDbPoolSize("15")).toBe(15);
+        expect(() => parseDbPoolSize("0")).toThrow("Invalid DB_POOL_SIZE");
+        expect(() => parseDbPoolSize("-2")).toThrow("Invalid DB_POOL_SIZE");
+        expect(() => parseDbPoolSize("1.5")).toThrow("Invalid DB_POOL_SIZE");
+        expect(() => parseDbPoolSize("abc")).toThrow("Invalid DB_POOL_SIZE");
     });
 });

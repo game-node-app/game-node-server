@@ -2,6 +2,10 @@ common {
     plugin_dir = /usr/local/lib/manticore
 }
 
+indexer {
+    mem_limit = 512M
+}
+
 searchd {
     listen = 9306:mysql41
     listen = /var/run/mysqld/mysqld.sock:mysql41
