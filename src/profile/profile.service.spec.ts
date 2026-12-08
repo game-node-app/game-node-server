@@ -14,6 +14,7 @@ import { UpdateProfileDto } from "./dto/update-profile.dto";
 import { CustomCoverMode } from "../game/game-cover/game-cover.constants";
 import { LibraryVisibility } from "../libraries/library-visibility.constants";
 import { lockoutAuthService } from "../../test/mocks/lockout-auth-service.mock";
+import { ContentTranslationSourceType } from "../translation/translation.registry";
 
 function imageFile(): Express.Multer.File {
     return {
@@ -92,10 +93,17 @@ function updateFixture() {
         },
     };
     const upload = {
-        save: jest.fn(async () => ({
-            fileName: "new-avatar",
-            fileExt: "png",
-        })),
+        save: jest.fn(
+            async (): Promise<{
+                fileName: string;
+                fileExt: string;
+                contentType?: string;
+            }> => ({
+                fileName: "new-avatar",
+                fileExt: "png",
+                contentType: "image/png",
+            }),
+        ),
         delete: jest.fn(async (key: string) => {
             events.push(`delete-object:${key}`);
         }),
@@ -105,6 +113,7 @@ function updateFixture() {
         {} as never,
         {} as never,
         upload as never,
+        { enqueue: jest.fn() } as never,
     );
 
     return {
@@ -173,6 +182,7 @@ function deletionFixture() {
         profileVideoRepository as never,
         {} as never,
         upload as never,
+        { enqueue: jest.fn() } as never,
         notifications as never,
     );
 
@@ -201,6 +211,7 @@ describe("ProfileService", () => {
                 { id: "banned", banned: true, banExpires: null },
             ]),
             {} as any,
+            { enqueue: jest.fn() } as any,
         );
 
         const result = await service.findAll();
@@ -362,6 +373,28 @@ describe("ProfileService", () => {
                 ["old-video.mp4"],
             ]);
         });
+
+        it("persists the verified contentType returned by UploadService instead of the client MIME type", async () => {
+            const fixture = updateFixture();
+            fixture.upload.save.mockResolvedValue({
+                fileName: "new-avatar",
+                fileExt: "png",
+                contentType: "image/png",
+            });
+
+            await fixture.service.updateProfileImage("user-1", dto, {
+                ...imageFile(),
+                mimetype: "text/html",
+            });
+
+            expect(fixture.avatars.create).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    filename: "new-avatar",
+                    extension: "png",
+                    mimetype: "image/png",
+                }),
+            );
+        });
     });
 
     describe("findOneById", () => {
@@ -380,9 +413,9 @@ describe("ProfileService", () => {
             };
             fixture.profileRepository.findOne.mockResolvedValue(profile);
 
-            await expect(
-                fixture.service.findOneById("user-1"),
-            ).resolves.toBe(profile);
+            await expect(fixture.service.findOneById("user-1")).resolves.toBe(
+                profile,
+            );
             expect(fixture.profileRepository.findOne).toHaveBeenCalledWith({
                 where: { userId: "user-1" },
                 relations: { avatar: true, banner: true },
@@ -399,6 +432,7 @@ describe("ProfileService", () => {
                 {} as never,
                 {} as never,
                 {} as never,
+                { enqueue: jest.fn() } as never,
             );
 
             await expect(
@@ -417,6 +451,7 @@ describe("ProfileService", () => {
                 {} as never,
                 {} as never,
                 {} as never,
+                { enqueue: jest.fn() } as never,
             );
 
             await expect(service.findManyByIds([])).resolves.toEqual([]);
@@ -481,6 +516,7 @@ describe("ProfileService", () => {
                 {} as never,
                 {} as never,
                 {} as never,
+                { enqueue: jest.fn() } as never,
             );
 
             await service.update("user-1", {
@@ -514,6 +550,37 @@ describe("ProfileService", () => {
         });
     });
 
+    describe("bio translation", () => {
+        it("enqueues the bio after saving it", async () => {
+            const profile = {
+                userId: "user-1",
+                username: "me",
+                bio: "old bio",
+            };
+            const profileRepository = {
+                findOne: jest.fn(async () => ({ ...profile })),
+                save: jest.fn(async (value) => value),
+            };
+            const contentTranslation = {
+                enqueue: jest.fn(async () => undefined),
+            };
+            const service = new ProfileService(
+                profileRepository as never,
+                {} as never,
+                {} as never,
+                {} as never,
+                contentTranslation as never,
+            );
+
+            await service.update("user-1", { bio: "new bio" });
+
+            expect(contentTranslation.enqueue).toHaveBeenCalledWith(
+                ContentTranslationSourceType.PROFILE_BIO,
+                "user-1",
+            );
+        });
+    });
+
     describe("libraryVisibility", () => {
         function fixtureFor(profile: Record<string, unknown>) {
             const profileRepository = {
@@ -528,6 +595,7 @@ describe("ProfileService", () => {
                 {} as never,
                 {} as never,
                 {} as never,
+                { enqueue: jest.fn() } as never,
                 notifications as never,
             );
 

@@ -56,12 +56,14 @@ describe("Notifications lifecycle and access protection (Section 6)", () => {
             postRepo,
             {} as any,
             { register: jest.fn() } as any,
+            { enqueue: jest.fn() } as any,
             lifecycleService,
         );
 
         commentService = new CommentService(
             dataSource,
             createLibraryAccessService(dataSource),
+            { enqueue: jest.fn() } as any,
             lifecycleService,
         );
 
@@ -70,6 +72,7 @@ describe("Notifications lifecycle and access protection (Section 6)", () => {
             { isSupporter: jest.fn() } as any,
             lifecycleService,
             createLibraryAccessService(dataSource),
+            { enqueue: jest.fn() } as any,
         );
     });
 
@@ -276,6 +279,7 @@ describe("Notifications lifecycle and access protection (Section 6)", () => {
             dataSource.getRepository(ProfileVideo),
             {} as any,
             {} as any,
+            { enqueue: jest.fn() } as any,
             lifecycleService,
         );
         await profiles.deleteByUserId(fixture.owner);
@@ -812,13 +816,16 @@ describe("Notifications lifecycle and access protection (Section 6)", () => {
         await dataSource.query("INSERT IGNORE INTO library (userId) VALUES (?)", [
             owner,
         ]);
+        await dataSource.query(
+            "INSERT IGNORE INTO game (id, name, slug) VALUES (2, 'Notification fixture 2', 'notification-fixture-2')",
+        );
         const inboxRepo = dataSource.getRepository(NotificationInbox);
         const items: NotificationInbox[] = [];
         for (let index = 0; index < 2; index++) {
             const entryId = randomUUID();
             await dataSource.query(
-                "INSERT INTO collection_entry (id, gameId, libraryUserId) VALUES (?, 1, ?)",
-                [entryId, owner],
+                "INSERT INTO collection_entry (id, gameId, libraryUserId) VALUES (?, ?, ?)",
+                [entryId, index + 1, owner],
             );
             const activityId = randomUUID();
             await dataSource.query(

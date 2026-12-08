@@ -1,8 +1,10 @@
+import { gunzipSync, gzipSync } from "node:zlib";
 import { ConnectionProviderRegistry } from "../../connection/connection-provider.registry";
 import dayjs from "dayjs";
 import { Test } from "@nestjs/testing";
 import {
     INestApplication,
+    StreamableFile,
     ValidationPipe,
     VersioningType,
 } from "@nestjs/common";
@@ -20,6 +22,7 @@ import { JournalPlayLogService } from "../../journal/journal-play-log.service";
 import { JournalController } from "../../journal/journal.controller";
 import { LibraryAccessService } from "../../libraries/library-access.service";
 import { LibraryVisibility } from "../../libraries/library-visibility.constants";
+import { JournalPlaylogItemType } from "../../journal/journal.constants";
 
 const date = new Date("2026-10-25T00:00:00Z");
 const externalGame = {
@@ -55,6 +58,7 @@ describe("persisted obtained reads", () => {
     };
     const andWhere = jest.fn();
     const getCount = jest.fn(async () => 1);
+    const getRawOne = jest.fn(async () => ({ cnt: "1" }));
     const getRawMany = jest.fn(async () => [
         {
             externalGameId: 10,
@@ -64,21 +68,37 @@ describe("persisted obtained reads", () => {
             gameId: externalGame.gameId,
         },
     ]);
+    type RecordedQb = {
+        joins: unknown[][];
+        selects: unknown[][];
+        andWheres: unknown[][];
+    };
+    const createdQbs: RecordedQb[] = [];
     const makeQb = () => {
+        const record: RecordedQb = { joins: [], selects: [], andWheres: [] };
+        createdQbs.push(record);
         const qb: any = {
-            innerJoin: () => qb,
+            innerJoin: (...args: any[]) => {
+                record.joins.push(args);
+                return qb;
+            },
             where: () => qb,
             andWhere: (...args: any[]) => {
+                record.andWheres.push(args);
                 andWhere(...args);
                 return qb;
             },
             clone: () => qb,
-            select: () => qb,
+            select: (...args: any[]) => {
+                record.selects.push(args);
+                return qb;
+            },
             addSelect: () => qb,
             offset: () => qb,
             limit: () => qb,
             addOrderBy: () => qb,
             getRawMany,
+            getRawOne,
             getCount,
         };
         return qb;
@@ -185,8 +205,10 @@ describe("persisted obtained reads", () => {
         library.visibility = LibraryVisibility.Public;
         library.privateGameIds = [];
         repository.createQueryBuilder.mockClear();
+        createdQbs.length = 0;
         andWhere.mockClear();
         getCount.mockClear();
+        getRawOne.mockClear();
         getRawMany.mockClear();
         admitted = false;
         queue.add.mockClear();
@@ -281,6 +303,7 @@ describe("persisted obtained reads", () => {
             } as any,
             obtained,
             {} as any,
+            { findAllForJournal: jest.fn().mockResolvedValue([]) } as any,
         );
         const result = await journal.getPlaylog("owner", 7, "owner");
         expect(result).toEqual([
@@ -300,6 +323,62 @@ describe("persisted obtained reads", () => {
         ]);
         expect(queue.add).toHaveBeenCalledTimes(1);
         expect(provider.getObtainedAchievements).not.toHaveBeenCalled();
+    });
+    it("journal playlog maps captures to their own entries", async () => {
+        const captures = {
+            findAllForJournal: jest.fn().mockResolvedValue([
+                {
+                    id: "capture-with-platform",
+                    platformId: 6,
+                    capturedAt: new Date("2026-10-26T12:00:00Z"),
+                    createdAt: new Date("2026-10-27T12:00:00Z"),
+                },
+                {
+                    id: "capture-without-platform",
+                    platformId: null,
+                    capturedAt: null,
+                    createdAt: new Date("2026-10-24T12:00:00Z"),
+                },
+            ]),
+        };
+        const journal = new JournalPlayLogService(
+            {
+                findOneByUserIdAndGameIdOrFail: jest
+                    .fn()
+                    .mockResolvedValue({ ownedPlatforms: [{ id: 3 }] }),
+            } as any,
+            { findAllByGameId: jest.fn().mockResolvedValue([]) } as any,
+            { findAllObtainedByGameId: jest.fn().mockResolvedValue([]) } as any,
+            {} as any,
+            captures as any,
+        );
+        const result = await journal.getPlaylog("owner", 7, "owner");
+
+        expect(captures.findAllForJournal).toHaveBeenCalledWith(
+            "owner",
+            7,
+            "owner",
+        );
+        expect(result).toEqual([
+            expect.objectContaining({
+                date: "2026-10-26",
+                type: JournalPlaylogItemType.CAPTURE,
+                platformIds: [6],
+                entries: [
+                    expect.objectContaining({
+                        capture: expect.objectContaining({
+                            id: "capture-with-platform",
+                        }),
+                    }),
+                ],
+            }),
+            // No capturedAt: the createdAt date is used and the entry's platform fills in.
+            expect.objectContaining({
+                date: "2026-10-24",
+                type: JournalPlaylogItemType.CAPTURE,
+                platformIds: [3],
+            }),
+        ]);
     });
     describe("library visibility", () => {
         const userReads = [
@@ -350,7 +429,52 @@ describe("persisted obtained reads", () => {
             expect(items).toHaveLength(1);
             expect(count).toBe(0);
             expect(getRawMany).toHaveBeenCalledTimes(1);
+            expect(getRawOne).not.toHaveBeenCalled();
             expect(getCount).not.toHaveBeenCalled();
+            expect(createdQbs).toHaveLength(1);
+        });
+
+        it("counts obtained achievements with COUNT(*) without joining game_external_game when no games are hidden", async () => {
+            getRawOne.mockResolvedValueOnce({ cnt: "42" });
+
+            const [items, count] = await obtained.findAllObtainedByUserId(
+                "owner",
+                { limit: 1 },
+                [],
+            );
+
+            expect(items).toHaveLength(1);
+            expect(count).toBe(42);
+            expect(getCount).not.toHaveBeenCalled();
+            expect(getRawOne).toHaveBeenCalledTimes(1);
+            expect(createdQbs).toHaveLength(2);
+            const [rowsQb, countQb] = createdQbs;
+            expect(rowsQb.joins).toEqual([["oga.externalGame", "eg"]]);
+            expect(countQb.joins).toEqual([]);
+            expect(countQb.selects).toEqual([["COUNT(*)", "cnt"]]);
+        });
+
+        it("joins game_external_game on count query only when hiddenGameIds is non-empty", async () => {
+            getRawOne.mockResolvedValueOnce({ cnt: "12" });
+
+            const [, count] = await obtained.findAllObtainedByUserId(
+                "owner",
+                { limit: 1 },
+                [7, 9],
+            );
+
+            expect(count).toBe(12);
+            expect(getCount).not.toHaveBeenCalled();
+            expect(createdQbs).toHaveLength(2);
+            const [, countQb] = createdQbs;
+            expect(countQb.joins).toEqual([["oga.externalGame", "eg"]]);
+            expect(countQb.selects).toEqual([["COUNT(*)", "cnt"]]);
+            expect(countQb.andWheres).toEqual([
+                [
+                    "eg.gameId NOT IN (:...hiddenGameIds)",
+                    { hiddenGameIds: [7, 9] },
+                ],
+            ]);
         });
 
         it("hides achievements of a game whose entry the viewer may not see", async () => {
@@ -373,11 +497,13 @@ describe("persisted obtained reads", () => {
             }
         });
 
-        it("journal achievements build per audience and skip hidden libraries", async () => {
+        it("journal achievements build per audience, negotiate gzip, and skip hidden libraries", async () => {
+            const payloadJson = JSON.stringify({ years: [{ year: 2026 }] });
+            const payloadGz = gzipSync(payloadJson);
             const journal = {
-                buildObtainedAchievementsJournal: jest.fn(async () => ({
-                    years: [{ year: 2026 }],
-                })),
+                buildObtainedAchievementsJournalGzip: jest.fn(
+                    async () => payloadGz,
+                ),
             };
             const controller = new JournalController(
                 {} as any,
@@ -387,29 +513,70 @@ describe("persisted obtained reads", () => {
                 libraryAccess,
             );
             const session = (id: string) => ({ getUserId: () => id }) as any;
+            const makeRes = () => ({
+                vary: jest.fn(),
+                setHeader: jest.fn(),
+            });
+            const readStream = async (file: StreamableFile) => {
+                const chunks: Buffer[] = [];
+                for await (const chunk of file.getStream())
+                    chunks.push(Buffer.from(chunk));
+                return Buffer.concat(chunks);
+            };
 
             library.privateGameIds = [7];
-            await controller.getObtainedAchievementsJournal(
+            const gzipRes = makeRes();
+            const gzipFile = (await controller.getObtainedAchievementsJournal(
                 session("other"),
                 "owner",
+                "gzip, deflate, br",
+                gzipRes as any,
+            )) as StreamableFile;
+            expect(gzipFile).toBeInstanceOf(StreamableFile);
+            expect(gzipRes.vary).toHaveBeenCalledWith("Accept-Encoding");
+            expect(gzipRes.setHeader).toHaveBeenCalledWith(
+                "Content-Encoding",
+                "gzip",
             );
-            await controller.getObtainedAchievementsJournal(
+            expect(
+                gunzipSync(await readStream(gzipFile)).toString("utf8"),
+            ).toBe(payloadJson);
+
+            const plainRes = makeRes();
+            const plainFile = (await controller.getObtainedAchievementsJournal(
                 session("owner"),
                 "owner",
+                "gzip;q=0, br",
+                plainRes as any,
+            )) as StreamableFile;
+            expect(plainFile).toBeInstanceOf(StreamableFile);
+            expect(plainRes.vary).toHaveBeenCalledWith("Accept-Encoding");
+            expect(plainRes.setHeader).not.toHaveBeenCalledWith(
+                "Content-Encoding",
+                "gzip",
             );
-            expect(journal.buildObtainedAchievementsJournal.mock.calls).toEqual(
-                [
-                    ["owner", [7]],
-                    ["owner", []],
-                ],
+            expect((await readStream(plainFile)).toString("utf8")).toBe(
+                payloadJson,
             );
+
+            expect(
+                journal.buildObtainedAchievementsJournalGzip.mock.calls,
+            ).toEqual([
+                ["owner", [7]],
+                ["owner", []],
+            ]);
 
             library.visibility = LibraryVisibility.Private;
             await expect(
-                controller.getObtainedAchievementsJournal(undefined, "owner"),
+                controller.getObtainedAchievementsJournal(
+                    undefined,
+                    "owner",
+                    "gzip",
+                    makeRes() as any,
+                ),
             ).resolves.toEqual({ years: [] });
             expect(
-                journal.buildObtainedAchievementsJournal,
+                journal.buildObtainedAchievementsJournalGzip,
             ).toHaveBeenCalledTimes(2);
         });
     });

@@ -114,18 +114,23 @@ const specsColumns = (
     guess: DailyGameData,
     answer: DailyGameData,
 ): DailySpecsColumnsDto => {
+    // The correct guess matches every column, including ones both games leave empty.
+    const matchFor = (guessSet: DailyNamed[], answerSet: DailyNamed[]) =>
+        guess.id === answer.id
+            ? DailyMatch.MATCH
+            : setMatch(guessSet, answerSet);
     const sets = Object.fromEntries(
         SET_COLUMNS.map((column): [string, DailySetColumnDto] => [
             column,
             {
-                match: setMatch(guess[column], answer[column]),
+                match: matchFor(guess[column], answer[column]),
                 values: guess[column].map((item) => item.name),
             },
         ]),
     ) as Record<(typeof SET_COLUMNS)[number], DailySetColumnDto>;
     return {
         ...sets,
-        franchise: { match: setMatch(guess.franchises, answer.franchises) },
+        franchise: { match: matchFor(guess.franchises, answer.franchises) },
         releaseYear: yearColumn(guess.year, answer.year),
     };
 };

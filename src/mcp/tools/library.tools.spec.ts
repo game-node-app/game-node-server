@@ -228,7 +228,7 @@ describe("LibraryTools", () => {
             "user",
             "user",
             expect.objectContaining({
-                status: "playing",
+                status: ["playing"],
                 limit: 10,
                 offset: 0,
             }),

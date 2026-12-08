@@ -11,6 +11,7 @@ import { ActivitiesRepositoryModule } from "../activities/activities-repository/
 import { JournalAchievementsService } from "./journal-achievements.service";
 import { CollectionEntry } from "../collections/collections-entries/entities/collection-entry.entity";
 import { LibrariesModule } from "../libraries/libraries.module";
+import { CapturesModule } from "../captures/captures.module";
 
 /**
  * This modules exposed functionality related to the 'journal' feature, which is basically
@@ -23,6 +24,7 @@ import { LibrariesModule } from "../libraries/libraries.module";
         PlaytimeModule,
         ActivitiesRepositoryModule,
         LibrariesModule,
+        CapturesModule,
         TypeOrmModule.forFeature([CollectionEntry]),
     ],
     providers: [

@@ -22,6 +22,7 @@ import { Profile } from "../profile/entities/profile.entity";
 import { UserFollow } from "../follow/entity/user-follow.entity";
 import { Library } from "../libraries/entities/library.entity";
 import { LibraryVisibility } from "../libraries/library-visibility.constants";
+import { ContentTranslationSourceType } from "../translation/translation.registry";
 
 describe("CollectionsService limit (MySQL)", () => {
     let dataSource: DataSource;
@@ -29,6 +30,7 @@ describe("CollectionsService limit (MySQL)", () => {
     let entriesService: CollectionsEntriesService;
     let librariesService: LibrariesService;
     let isSupporter: jest.Mock;
+    let enqueue: jest.Mock;
     let libraryAccess: LibraryAccessService;
     const profileIds: string[] = [];
 
@@ -42,6 +44,7 @@ describe("CollectionsService limit (MySQL)", () => {
         addTransactionalDataSource(dataSource);
 
         isSupporter = jest.fn(async () => false);
+        enqueue = jest.fn(async () => undefined);
         libraryAccess = new LibraryAccessService(
             dataSource.getRepository(Profile),
             dataSource.getRepository(UserFollow),
@@ -52,6 +55,7 @@ describe("CollectionsService limit (MySQL)", () => {
             { isSupporter } as any,
             undefined,
             libraryAccess,
+            { enqueue } as any,
         );
         librariesService = new LibrariesService(
             dataSource.getRepository(Library),
@@ -72,6 +76,9 @@ describe("CollectionsService limit (MySQL)", () => {
 
         await dataSource.query(
             "INSERT IGNORE INTO game_platform (id, name) VALUES (1, 'Test platform')",
+        );
+        await dataSource.query(
+            "INSERT IGNORE INTO `game` (`id`, `name`, `slug`) VALUES (2, 'Collections fixture', 'collections-fixture')",
         );
     });
 
@@ -94,6 +101,7 @@ describe("CollectionsService limit (MySQL)", () => {
 
     beforeEach(() => {
         isSupporter.mockReset().mockResolvedValue(false);
+        enqueue.mockClear();
     });
 
     async function createLibrary(userId: string) {
@@ -186,6 +194,10 @@ describe("CollectionsService limit (MySQL)", () => {
             limit: 5,
         });
         expect(await collectionCount(userId)).toBe(5);
+        expect(enqueue).toHaveBeenCalledWith(
+            ContentTranslationSourceType.COLLECTION_DESCRIPTION,
+            expect.any(String),
+        );
     });
 
     it("propagates an entitlement failure at the limit without creating a collection", async () => {
@@ -218,6 +230,10 @@ describe("CollectionsService limit (MySQL)", () => {
             name: "Renamed",
         });
         expect(updated.name).toBe("Renamed");
+        expect(enqueue).toHaveBeenCalledWith(
+            ContentTranslationSourceType.COLLECTION_DESCRIPTION,
+            ids[0],
+        );
 
         await entriesService.createOrUpdate(userId, {
             collectionIds: [ids[0]],
@@ -300,7 +316,7 @@ describe("CollectionsService limit (MySQL)", () => {
             );
             const privateEntryId = await createEntry(
                 ownerId,
-                1,
+                2,
                 LibraryVisibility.Private,
                 collectionId,
             );
@@ -337,13 +353,14 @@ describe("CollectionsService limit (MySQL)", () => {
             );
             expect(library.collections).toEqual([]);
 
-            const ownLibrary = await librariesService.findOneByIdWithPermissions(
-                ownerId,
-                ownerId,
-            );
-            expect(ownLibrary.collections.map((collection) => collection.id)).toEqual(
-                [collectionId],
-            );
+            const ownLibrary =
+                await librariesService.findOneByIdWithPermissions(
+                    ownerId,
+                    ownerId,
+                );
+            expect(
+                ownLibrary.collections.map((collection) => collection.id),
+            ).toEqual([collectionId]);
         });
     });
 });

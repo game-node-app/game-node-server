@@ -1,5 +1,5 @@
 import "reflect-metadata";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { DataSource } from "typeorm";
 import dayjs from "dayjs";
 import {
@@ -32,6 +32,8 @@ const HIDDEN_LIBRARY_AUDIENCE: LibraryAudienceKey = {
 };
 /** A second game so hiding one can leave the other visible. */
 const HIDDEN_GAME = 941002;
+/** Random base so games seeded by repeated runs on the shared test database never collide. */
+let nextGameId = randomInt(1_000_000_000_000, 9_000_000_000_000);
 
 jest.setTimeout(120_000);
 
@@ -53,6 +55,7 @@ describe("ProfileMetricsReportService activity counts (MySQL)", () => {
             {} as any,
             {} as any,
             {} as any,
+            { enqueue: jest.fn() } as any,
         );
         const entries = new CollectionsEntriesService(
             dataSource.getRepository(CollectionEntry),
@@ -101,6 +104,15 @@ describe("ProfileMetricsReportService activity counts (MySQL)", () => {
         return userId;
     }
 
+    async function createGame() {
+        const id = nextGameId++;
+        await dataSource.query(
+            "INSERT INTO game (id, name, slug) VALUES (?, ?, ?)",
+            [id, `Metrics game ${id}`, `metrics-game-${id}`],
+        );
+        return id;
+    }
+
     async function createEntry(
         userId: string,
         dates: {
@@ -108,36 +120,39 @@ describe("ProfileMetricsReportService activity counts (MySQL)", () => {
             finishedAt: Date | null;
             updatedAt: Date;
         },
-        gameId = 1,
+        gameId?: number,
     ) {
         const id = randomUUID();
+        const entryGameId = gameId ?? (await createGame());
         await dataSource.query(
             "INSERT INTO collection_entry (id, gameId, libraryUserId, status, startedAt, finishedAt, updatedAt) VALUES (?, ?, ?, 'planned', ?, ?, ?)",
             [
                 id,
-                gameId,
+                entryGameId,
                 userId,
                 dates.startedAt,
                 dates.finishedAt,
                 dates.updatedAt,
             ],
         );
-        return id;
+        return { id, gameId: entryGameId };
     }
 
-    async function createReview(userId: string, createdAt: Date, gameId = 1) {
-        const collectionEntryId = await createEntry(
-            userId,
-            {
+    async function createReview(
+        userId: string,
+        createdAt: Date,
+        entry?: { id: string; gameId: number },
+    ) {
+        const target =
+            entry ??
+            (await createEntry(userId, {
                 startedAt: null,
                 finishedAt: null,
                 updatedAt: createdAt,
-            },
-            gameId,
-        );
+            }));
         await dataSource.query(
             "INSERT INTO review (id, rating, gameId, profileUserId, collectionEntryId, createdAt) VALUES (?, 4, ?, ?, ?, ?)",
-            [randomUUID(), gameId, userId, collectionEntryId, createdAt],
+            [randomUUID(), target.gameId, userId, target.id, createdAt],
         );
     }
 
@@ -210,18 +225,18 @@ describe("ProfileMetricsReportService activity counts (MySQL)", () => {
         const since = new Date(Math.floor(Date.now() / 1000) * 1000);
         const after = new Date(since.getTime() + 3_600_000);
 
-        await createEntry(
+        const visible = await createEntry(
             userId,
             { startedAt: after, finishedAt: after, updatedAt: after },
             1,
         );
-        await createEntry(
+        const hidden = await createEntry(
             userId,
             { startedAt: after, finishedAt: after, updatedAt: after },
             HIDDEN_GAME,
         );
-        await createReview(userId, after, 1);
-        await createReview(userId, after, HIDDEN_GAME);
+        await createReview(userId, after, visible);
+        await createReview(userId, after, hidden);
 
         await expect(
             report.getActivityCountsSince(userId, dayjs(since)),
@@ -235,12 +250,12 @@ describe("ProfileMetricsReportService activity counts (MySQL)", () => {
         const userId = await createUser();
         const now = new Date();
 
-        await createEntry(userId, {
+        const entry = await createEntry(userId, {
             startedAt: now,
             finishedAt: now,
             updatedAt: now,
         });
-        await createReview(userId, now);
+        await createReview(userId, now, entry);
 
         await expect(
             report.generateReport(userId, Period.WEEK, HIDDEN_LIBRARY_AUDIENCE),
@@ -256,12 +271,12 @@ describe("ProfileMetricsReportService activity counts (MySQL)", () => {
         const userId = await createUser();
         const now = new Date();
 
-        await createEntry(userId, {
+        const entry = await createEntry(userId, {
             startedAt: now,
             finishedAt: now,
             updatedAt: now,
         });
-        await createReview(userId, now);
+        await createReview(userId, now, entry);
 
         await expect(
             report.generateReport(userId, Period.WEEK, OWNER_AUDIENCE),

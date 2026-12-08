@@ -1,6 +1,10 @@
 import { ConnectionProviderRegistry } from "../connection/connection-provider.registry";
 import { ImporterService } from "./importer.service";
-import { EImporterSource } from "./importer.constants";
+import {
+    EImporterErrorCode,
+    EImporterOrderBy,
+    EImporterSource,
+} from "./importer.constants";
 import {
     connectionToImporterSource,
     importerToConnectionSource,
@@ -9,6 +13,58 @@ import { EConnectionType } from "../connection/connections.constants";
 import { EGameExternalGameCategory } from "../game/game-repository/game-repository.constants";
 import { setCacheManager } from "../utils/cacheable";
 import { ImporterSearchService } from "./importer-search/importer-search.service";
+import { BadRequestException } from "@nestjs/common";
+import { ProviderSyncError } from "../sync/provider-sync.error";
+import { ImporterBatchImportService } from "./importer-batch-import.service";
+import { CollectionEntryStatus } from "../collections/collections-entries/collections-entries.constants";
+
+function buildImporterService(
+    overrides: {
+        processed?: any;
+        ignored?: any;
+        search?: any;
+        connections?: any;
+        steam?: any;
+        externalGames?: any;
+        psn?: any;
+        xbox?: any;
+        gamePlatforms?: any;
+        registry?: ConnectionProviderRegistry;
+        collection?: any;
+        games?: any;
+        epic?: any;
+        nintendo?: any;
+        gog?: any;
+        amazon?: any;
+    } = {},
+) {
+    return new ImporterService(
+        overrides.processed ?? ({ findBy: async () => [] } as any),
+        overrides.ignored ?? ({ findBy: async () => [] } as any),
+        overrides.search ?? new ImporterSearchService({} as any),
+        overrides.connections ??
+            ({
+                findOneByUserIdAndTypeOrFail: async (
+                    _userId: string,
+                    type: string,
+                ) => ({ id: 1, sourceUserId: "source-user", type }),
+            } as any),
+        overrides.steam ?? ({} as any),
+        overrides.externalGames ??
+            ({ getExternalGamesForSourceIds: async () => [] } as any),
+        overrides.psn ?? ({} as any),
+        overrides.xbox ?? ({} as any),
+        overrides.gamePlatforms ??
+            ({ getGamePlatformsMap: async () => new Map() } as any),
+        overrides.registry ?? new ConnectionProviderRegistry(),
+        overrides.collection ?? ({ find: async () => [] } as any),
+        overrides.games ?? ({ find: async () => [] } as any),
+        overrides.epic ?? ({} as any),
+        overrides.nintendo ?? ({} as any),
+        overrides.gog ?? ({} as any),
+        overrides.amazon ?? ({} as any),
+    );
+}
 
 test("PSN discovery keeps first-source platform order and filters processed identities", async () => {
     setCacheManager({
@@ -218,10 +274,23 @@ test("listing filters the user's library before search and pagination and hydrat
             cover: id === 3 ? null : { id },
         })),
     );
+    const searchRepository = {
+        createQueryBuilder: () => {
+            const builder = {
+                select: () => builder,
+                leftJoin: () => builder,
+                where: () => builder,
+                andWhere: () => builder,
+                distinct: () => builder,
+                getRawMany: async () => [{ id: 3 }],
+            };
+            return builder;
+        },
+    };
     const service = new ImporterService(
         {} as any,
         {} as any,
-        new ImporterSearchService(),
+        new ImporterSearchService(searchRepository as any),
         {} as any,
         {} as any,
         {} as any,
@@ -834,4 +903,571 @@ test("Amazon Games maps to the amazongames importer source", () => {
     expect(importerToConnectionSource(EImporterSource.AMAZON_GAMES)).toBe(
         EConnectionType.AMAZON_GAMES,
     );
+});
+
+describe("importer playtime metadata", () => {
+    it("maps Steam minutes and the last played timestamp", async () => {
+        const service = buildImporterService({
+            steam: {
+                getLibraryGames: jest.fn().mockResolvedValue([
+                    {
+                        game: { id: 1 },
+                        minutes: 120,
+                        lastPlayedTimestamp: 1700000000,
+                    },
+                    { game: { id: 2 }, minutes: 30, lastPlayedTimestamp: 0 },
+                ]),
+            },
+            externalGames: {
+                getExternalGamesForSourceIds: jest.fn().mockResolvedValue([
+                    { id: 11, gameId: 101, uid: "1" },
+                    { id: 12, gameId: 102, uid: "2" },
+                ]),
+            },
+        });
+        const items = await service.findProviderCandidates(
+            "user",
+            EImporterSource.STEAM,
+            false,
+            "account",
+        );
+        expect(
+            items.map((item) => [
+                item.id,
+                item.playtimeMinutes,
+                item.lastPlayedAt,
+            ]),
+        ).toEqual([
+            [11, 120, new Date(1700000000 * 1000).toISOString()],
+            [12, 30, null],
+        ]);
+    });
+
+    it("sums PSN play duration per concept and keeps the latest play date", async () => {
+        const service = buildImporterService({
+            psn: {
+                getAllGames: jest.fn().mockResolvedValue([
+                    {
+                        concept: { id: "a" },
+                        category: "ps4_game",
+                        name: "Bloodborne",
+                        playDuration: "PT1H30M",
+                        lastPlayedDateTime: "2024-02-01T00:00:00.000Z",
+                    },
+                    {
+                        concept: { id: "a" },
+                        category: "ps4_game",
+                        name: "Bloodborne",
+                        playDuration: "PT30M",
+                        lastPlayedDateTime: "2024-05-01T00:00:00.000Z",
+                    },
+                ]),
+            },
+            externalGames: {
+                getExternalGamesForSourceIds: jest
+                    .fn()
+                    .mockResolvedValue([{ id: 21, gameId: 201, uid: "a" }]),
+            },
+            gamePlatforms: {
+                getGamePlatformsMap: jest
+                    .fn()
+                    .mockResolvedValue(new Map([["PS4", { id: 48 }]])),
+            },
+        });
+        const items = await service.findProviderCandidates(
+            "user",
+            EImporterSource.PSN,
+            false,
+            "account",
+        );
+        expect(items[0]).toMatchObject({
+            id: 21,
+            playtimeMinutes: 120,
+            lastPlayedAt: "2024-05-01T00:00:00.000Z",
+        });
+    });
+
+    it("sums Nintendo minutes per title and keeps the latest play date", async () => {
+        const service = buildImporterService({
+            nintendo: {
+                getPlayHistory: jest.fn().mockResolvedValue([
+                    {
+                        titleId: "0100",
+                        titleName: "Game",
+                        platform: "HAC",
+                        minutes: 40,
+                        lastPlayedAt: new Date("2024-01-01T00:00:00.000Z"),
+                    },
+                    {
+                        titleId: "0100",
+                        titleName: "Game",
+                        platform: "BEE",
+                        minutes: 20,
+                        lastPlayedAt: new Date("2024-06-01T00:00:00.000Z"),
+                    },
+                ]),
+            },
+            externalGames: {
+                getExternalGamesForSourceIds: jest
+                    .fn()
+                    .mockResolvedValue([{ id: 31, gameId: 301, uid: "0100" }]),
+            },
+        });
+        const items = await service.findProviderCandidates(
+            "user",
+            EImporterSource.NINTENDO,
+            false,
+            "account",
+        );
+        expect(items[0]).toMatchObject({
+            id: 31,
+            playtimeMinutes: 60,
+            lastPlayedAt: "2024-06-01T00:00:00.000Z",
+            preferredPlatformId: 508,
+        });
+    });
+
+    it("maps the Xbox last played date without playtime", async () => {
+        const service = buildImporterService({
+            xbox: {
+                getAllGames: jest.fn().mockResolvedValue([
+                    {
+                        productId: "p1",
+                        name: "Halo",
+                        devices: ["XboxSeries"],
+                        titleHistory: {
+                            lastTimePlayed: "2024-03-01T00:00:00.000Z",
+                        },
+                    },
+                ]),
+            },
+            externalGames: {
+                getExternalGamesForSourceIds: jest
+                    .fn()
+                    .mockResolvedValue([{ id: 41, gameId: 401, uid: "p1" }]),
+            },
+            gamePlatforms: {
+                getGamePlatformsMap: jest
+                    .fn()
+                    .mockResolvedValue(new Map([["Series X|S", { id: 500 }]])),
+            },
+        });
+        const items = await service.findProviderCandidates(
+            "user",
+            EImporterSource.XBOX,
+            false,
+            "account",
+        );
+        expect(items[0]).toMatchObject({
+            id: 41,
+            playtimeMinutes: null,
+            lastPlayedAt: "2024-03-01T00:00:00.000Z",
+            preferredPlatformId: 500,
+        });
+    });
+
+    it("throws a typed LIBRARY_PRIVATE error when the provider is unavailable", async () => {
+        const service = buildImporterService({
+            steam: {
+                getLibraryGames: jest
+                    .fn()
+                    .mockRejectedValue(
+                        new ProviderSyncError("unavailable", "private"),
+                    ),
+            },
+        });
+        const error = await service
+            .findProviderCandidates(
+                "user",
+                EImporterSource.STEAM,
+                false,
+                "account",
+            )
+            .catch((caught) => caught);
+        expect(error).toBeInstanceOf(BadRequestException);
+        expect(error.getResponse()).toMatchObject({
+            statusCode: 400,
+            errorCode: EImporterErrorCode.LIBRARY_PRIVATE,
+        });
+    });
+});
+
+describe("importer entries with summary", () => {
+    const candidates = [
+        {
+            id: 1,
+            gameId: 10,
+            name: "Alpha",
+            playtimeMinutes: 100,
+            lastPlayedAt: "2024-01-01T00:00:00.000Z",
+        },
+        {
+            id: 2,
+            gameId: 20,
+            name: "Beta",
+            playtimeMinutes: 50,
+            lastPlayedAt: "2024-02-01T00:00:00.000Z",
+        },
+        { id: 3, gameId: 30, name: "Gamma" },
+        { id: 4, gameId: 40, name: "Delta" },
+        { id: 5, gameId: 50, name: "Echo" },
+        {
+            id: 6,
+            gameId: 50,
+            name: "Echo Deluxe",
+            playtimeMinutes: 25,
+            lastPlayedAt: "2024-03-01T00:00:00.000Z",
+        },
+        { id: 7, gameId: 60, name: "Foxtrot" },
+    ];
+    const build = () => {
+        const registry = new ConnectionProviderRegistry();
+        const service = buildImporterService({
+            registry,
+            processed: {
+                findBy: jest
+                    .fn()
+                    .mockResolvedValue([
+                        { gameExternalGameId: 1 },
+                        { gameExternalGameId: 2 },
+                        { gameExternalGameId: 7 },
+                    ]),
+            } as any,
+            ignored: {
+                findBy: jest
+                    .fn()
+                    .mockResolvedValue([{ gameExternalGameId: 3 }]),
+            } as any,
+            collection: {
+                find: jest.fn().mockResolvedValue([{ gameId: 10 }]),
+            } as any,
+            games: {
+                find: jest.fn(async ({ where }: any) =>
+                    where.id.value.map((id: number) => ({
+                        id,
+                        cover: null,
+                    })),
+                ),
+            } as any,
+        });
+        registry.register({
+            ...registry.get("steam"),
+            syncHandlers: {
+                fetchLibraryGames: async () => candidates as any,
+            },
+        });
+        return service;
+    };
+
+    it("counts library, available and merges editions before search", async () => {
+        const service = build();
+        const result = await service.findEntriesWithSummary(
+            "user",
+            EImporterSource.STEAM,
+            {},
+        );
+        expect(result.summary).toEqual({
+            totalFound: 3,
+            inLibraryCount: 1,
+            availableCount: 2,
+            hasPlaytime: true,
+        });
+        expect(result.data.map((item) => item.id)).toEqual([1, 5, 4]);
+        expect(result.data[0]).toMatchObject({
+            isInLibrary: true,
+            game: { cover: null },
+        });
+        expect(result.data[1]).toMatchObject({
+            playtimeMinutes: 25,
+            lastPlayedAt: "2024-03-01T00:00:00.000Z",
+            isInLibrary: false,
+        });
+    });
+
+    it("keeps summary counts when the library filter hides entries", async () => {
+        const service = build();
+        const result = await service.findEntriesWithSummary(
+            "user",
+            EImporterSource.STEAM,
+            { excludeInLibrary: true },
+        );
+        expect(result.summary).toMatchObject({
+            totalFound: 3,
+            inLibraryCount: 1,
+            availableCount: 2,
+        });
+        expect(result.data.map((item) => item.id)).toEqual([5, 4]);
+    });
+
+    it("returns an empty page with zero pages when nothing is left to import", async () => {
+        const registry = new ConnectionProviderRegistry();
+        const service = buildImporterService({ registry });
+        registry.register({
+            ...registry.get("steam"),
+            syncHandlers: { fetchLibraryGames: async () => [] },
+        });
+        const result = await service.findEntriesWithSummary(
+            "user",
+            EImporterSource.STEAM,
+            {},
+        );
+        expect(result).toMatchObject({
+            data: [],
+            pagination: {
+                totalItems: 0,
+                totalPages: 0,
+                hasNextPage: false,
+            },
+            summary: {
+                totalFound: 0,
+                inLibraryCount: 0,
+                availableCount: 0,
+                hasPlaytime: false,
+            },
+        });
+    });
+});
+
+describe("importer ordering", () => {
+    const candidates = [
+        {
+            id: 1,
+            gameId: 10,
+            name: "Aaa",
+            playtimeMinutes: 10,
+            lastPlayedAt: "2024-03-01T00:00:00.000Z",
+        },
+        {
+            id: 2,
+            gameId: 20,
+            name: "Bbb",
+            playtimeMinutes: 100,
+            lastPlayedAt: "2024-01-01T00:00:00.000Z",
+        },
+        {
+            id: 3,
+            gameId: 30,
+            name: "Ccc",
+            playtimeMinutes: 50,
+            lastPlayedAt: "2024-06-01T00:00:00.000Z",
+        },
+        {
+            id: 4,
+            gameId: 40,
+            name: "Ddd",
+            lastPlayedAt: "2024-02-01T00:00:00.000Z",
+        },
+    ];
+    const ids = async (dto: {
+        orderBy?: EImporterOrderBy;
+    }): Promise<number[]> => {
+        const registry = new ConnectionProviderRegistry();
+        const service = buildImporterService({ registry });
+        registry.register({
+            ...registry.get("steam"),
+            syncHandlers: {
+                fetchLibraryGames: async () => candidates as any,
+            },
+        });
+        const result = await service.findEntriesWithSummary(
+            "user",
+            EImporterSource.STEAM,
+            dto,
+        );
+        return result.data.map((item) => item.id);
+    };
+
+    it("defaults to playtime when the source exposes it", async () => {
+        expect(await ids({})).toEqual([2, 3, 1, 4]);
+    });
+
+    it("sorts by last played", async () => {
+        expect(await ids({ orderBy: EImporterOrderBy.LAST_PLAYED })).toEqual([
+            3, 1, 4, 2,
+        ]);
+    });
+
+    it("sorts by name", async () => {
+        expect(await ids({ orderBy: EImporterOrderBy.NAME })).toEqual([
+            1, 2, 3, 4,
+        ]);
+    });
+});
+
+describe("batch import exclusions", () => {
+    it("excludes an excluded candidate and its sibling editions", async () => {
+        const candidates = [
+            { id: 1, gameId: 10, uid: "a" },
+            { id: 2, gameId: 10, uid: "b" },
+            { id: 3, gameId: 20, uid: "c" },
+            { id: 4, gameId: 30, uid: "d" },
+        ];
+        const service = new ImporterBatchImportService(
+            {
+                findProviderSnapshot: jest.fn().mockResolvedValue({
+                    connection: {
+                        id: 1,
+                        sourceUserId: "account",
+                        type: EConnectionType.STEAM,
+                    },
+                    candidates,
+                }),
+                getProcessedEntries: jest.fn().mockResolvedValue([]),
+                validateCandidateIds: jest.fn(),
+            } as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            {} as any,
+        );
+        const commit = jest.fn().mockResolvedValue({
+            entryIds: [],
+            skippedCount: 0,
+        });
+        (service as any).commit = commit;
+        await service.import("user", EImporterSource.STEAM, {
+            importAll: true,
+            excludeExternalGameIds: [1],
+            status: CollectionEntryStatus.PLANNED,
+        });
+        expect(
+            commit.mock.calls[0][2].map((candidate: any) => candidate.id),
+        ).toEqual([3, 4]);
+    });
+});
+
+describe("changeStatusBatch applyToAll", () => {
+    it("skips excluded games, their siblings, marked entries and library games", async () => {
+        const candidates = [
+            { id: 1, gameId: 10 },
+            { id: 2, gameId: 20 },
+            { id: 3, gameId: 30 },
+            { id: 6, gameId: 30 },
+            { id: 4, gameId: 40 },
+            { id: 5, gameId: 50 },
+        ];
+        const service = buildImporterService({
+            processed: {
+                findBy: jest
+                    .fn()
+                    .mockResolvedValue([{ gameExternalGameId: 2 }]),
+            } as any,
+            ignored: { findBy: jest.fn().mockResolvedValue([]) } as any,
+            collection: {
+                find: jest.fn().mockResolvedValue([{ gameId: 40 }]),
+            } as any,
+        });
+        const connection = {
+            id: 7,
+            sourceUserId: "account",
+            type: EConnectionType.STEAM,
+        };
+        (service as any).findProviderSnapshot = jest
+            .fn()
+            .mockResolvedValue({ connection, candidates });
+        const commit = jest.fn().mockResolvedValue(undefined);
+        (service as any).commitStatusBatch = commit;
+        await service.changeStatusBatch("user", {
+            source: EImporterSource.STEAM,
+            applyToAll: true,
+            excludeExternalGameIds: [3],
+            status: "ignored",
+        });
+        expect(
+            commit.mock.calls[0][2].map((candidate: any) => candidate.id),
+        ).toEqual([1, 5]);
+    });
+});
+
+describe("importer candidate snapshot cache", () => {
+    const candidates = [
+        { id: 1, gameId: 10, name: "Alpha", playtimeMinutes: 5 },
+        { id: 2, gameId: 20, name: "Bravo", playtimeMinutes: 3 },
+    ];
+    const build = (
+        fetchLibraryGames: jest.Mock,
+        sourceUserIds: string[] = ["source-user"],
+    ) => {
+        const registry = new ConnectionProviderRegistry();
+        let call = 0;
+        const service = buildImporterService({
+            registry,
+            connections: {
+                findOneByUserIdAndTypeOrFail: async (
+                    _userId: string,
+                    type: string,
+                ) => ({
+                    id: 1,
+                    type,
+                    sourceUserId:
+                        sourceUserIds[
+                            Math.min(call++, sourceUserIds.length - 1)
+                        ],
+                }),
+            } as any,
+        });
+        registry.register({
+            ...registry.get("steam"),
+            syncHandlers: { fetchLibraryGames },
+        });
+        return service;
+    };
+
+    it("matches the provider library once for concurrent and follow-up pages", async () => {
+        const fetchLibraryGames = jest.fn(async () => candidates as any);
+        const service = build(fetchLibraryGames);
+        const [first, second] = await Promise.all([
+            service.findEntriesWithSummary("user", EImporterSource.STEAM, {
+                limit: 1,
+                offset: 0,
+            }),
+            service.findEntriesWithSummary("user", EImporterSource.STEAM, {
+                limit: 1,
+                offset: 1,
+            }),
+        ]);
+        await service.findEntriesWithSummary("user", EImporterSource.STEAM, {
+            limit: 1,
+            offset: 0,
+        });
+        expect(fetchLibraryGames).toHaveBeenCalledTimes(1);
+        expect(fetchLibraryGames).toHaveBeenCalledWith(
+            "user",
+            true,
+            "source-user",
+        );
+        expect(first.data.map((item) => item.id)).toEqual([1]);
+        expect(second.data.map((item) => item.id)).toEqual([2]);
+    });
+
+    it("does not cache provider failures", async () => {
+        const fetchLibraryGames = jest
+            .fn()
+            .mockRejectedValueOnce(new Error("provider down"))
+            .mockResolvedValue(candidates);
+        const service = build(fetchLibraryGames);
+        await expect(
+            service.findEntriesWithSummary("user", EImporterSource.STEAM, {}),
+        ).rejects.toThrow("provider down");
+        const result = await service.findEntriesWithSummary(
+            "user",
+            EImporterSource.STEAM,
+            {},
+        );
+        expect(result.summary?.totalFound).toBe(2);
+        expect(fetchLibraryGames).toHaveBeenCalledTimes(2);
+    });
+
+    it("re-matches when the connected account changes", async () => {
+        const fetchLibraryGames = jest.fn(async () => candidates as any);
+        const service = build(fetchLibraryGames, ["account-a", "account-b"]);
+        await service.findEntriesWithSummary("user", EImporterSource.STEAM, {});
+        await service.findEntriesWithSummary("user", EImporterSource.STEAM, {});
+        expect(fetchLibraryGames).toHaveBeenCalledTimes(2);
+        expect(fetchLibraryGames).toHaveBeenLastCalledWith(
+            "user",
+            true,
+            "account-b",
+        );
+    });
 });

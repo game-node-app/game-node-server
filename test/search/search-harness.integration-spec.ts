@@ -1805,4 +1805,97 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
         ]);
         expect(usersV1.data.items).toEqual(usersNeutral.data.items);
     });
+
+    it("indexes games across multiple sql_range_step chunks and handles an empty game table", async () => {
+        const emptyOutput = reindexSearchTables(["games"]);
+        expect(emptyOutput).toContain("Completed index build for: games");
+        const emptyResponse = await queryManticoreRaw({
+            table: "games",
+            query: { match_all: {} },
+            limit: 10,
+        });
+        expect(emptyResponse.hits.total).toBe(0);
+
+        await seedSearchFixtures(dataSource, {
+            genres: [{ id: 12, name: "Role-playing (RPG)" }],
+            themes: [{ id: 1, name: "Action" }],
+            platforms: [
+                { id: 6, name: "PC (Microsoft Windows)", abbreviation: "PC" },
+            ],
+            keywords: [{ id: 101, name: "open world" }],
+            games: [
+                {
+                    id: 1001,
+                    name: "First Chunk Game",
+                    slug: "first-chunk-game",
+                    category: 0,
+                    status: 0,
+                    alternativeNames: ["Chunk One Alias"],
+                    genreIds: [12],
+                    themeIds: [1],
+                    platformIds: [6],
+                    keywordIds: [101],
+                },
+                {
+                    id: 25001,
+                    name: "Third Chunk Game",
+                    slug: "third-chunk-game",
+                    category: 0,
+                    status: 0,
+                    alternativeNames: ["Chunk Three Alias"],
+                    genreIds: [12],
+                    themeIds: [1],
+                    platformIds: [6],
+                    keywordIds: [101],
+                },
+            ],
+        });
+
+        const buildOutput = reindexSearchTables(["games"]);
+        expect(buildOutput).toContain("Completed index build for: games");
+
+        const gamesResponse = await queryManticoreRaw({
+            table: "games",
+            query: { match_all: {} },
+            sort: [{ id: "asc" }],
+            limit: 10,
+        });
+        expect(gamesResponse.hits.total).toBe(2);
+        expect(
+            gamesResponse.hits.hits.map((hit: any) => ({
+                id: hit._id,
+                name: hit._source.name,
+                alternative_names: hit._source.alternative_names,
+                alias_data_complete: hit._source.alias_data_complete,
+                platforms_names: hit._source.platforms_names,
+                platforms_abbreviations: hit._source.platforms_abbreviations,
+                genres_names: hit._source.genres_names,
+                keywords_names: hit._source.keywords_names,
+                themes_names: hit._source.themes_names,
+            })),
+        ).toEqual([
+            {
+                id: 1001,
+                name: "First Chunk Game",
+                alternative_names: "Chunk One Alias",
+                alias_data_complete: 1,
+                platforms_names: "PC (Microsoft Windows)",
+                platforms_abbreviations: "PC",
+                genres_names: "Role-playing (RPG)",
+                keywords_names: "open world",
+                themes_names: "Action",
+            },
+            {
+                id: 25001,
+                name: "Third Chunk Game",
+                alternative_names: "Chunk Three Alias",
+                alias_data_complete: 1,
+                platforms_names: "PC (Microsoft Windows)",
+                platforms_abbreviations: "PC",
+                genres_names: "Role-playing (RPG)",
+                keywords_names: "open world",
+                themes_names: "Action",
+            },
+        ]);
+    });
 });

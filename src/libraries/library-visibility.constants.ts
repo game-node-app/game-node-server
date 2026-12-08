@@ -18,6 +18,12 @@ export const LIBRARY_VISIBILITY_LEVELS: readonly LibraryVisibility[] = [
     LibraryVisibility.Private,
 ];
 
+/** Levels that are not visible to anonymous or unrelated viewers. */
+export const NON_PUBLIC_VISIBILITY_LEVELS: readonly LibraryVisibility[] = [
+    LibraryVisibility.Followers,
+    LibraryVisibility.Private,
+];
+
 /** A viewer sees a level when their audience rank is at least the level's rank. */
 export const LIBRARY_VISIBILITY_RANK: Record<LibraryVisibility, number> = {
     [LibraryVisibility.Public]: 0,
@@ -120,6 +126,79 @@ export function entryVisibilitySql(
                             AND lv_follow.followedUserId = ${entryAlias}.libraryUserId
                         )
                     )
+                )
+            )
+        )`;
+}
+
+/**
+ * Negated SQL visibility predicate for entries already filtered to `NON_PUBLIC_VISIBILITY_LEVELS`.
+ * Guards against SQL NULL 3-valued logic when `viewerParam` is null (anonymous viewer).
+ */
+export function hiddenNonPublicEntrySql(
+    entryAlias = "entry",
+    viewerParam = "viewerId",
+): string {
+    const followerLevels = levelsSatisfiedByAudience(LibraryAudience.Follower)
+        .map((level) => `'${level}'`)
+        .join(", ");
+    const followerOnlyLevels = levelsSatisfiedByAudience(
+        LibraryAudience.Follower,
+    )
+        .filter(
+            (level) => !audienceSatisfiesLevel(LibraryAudience.Everyone, level),
+        )
+        .map((level) => `'${level}'`)
+        .join(", ");
+
+    return `NOT (
+            (:${viewerParam} IS NOT NULL AND ${entryAlias}.libraryUserId = :${viewerParam})
+            OR (
+                :${viewerParam} IS NOT NULL
+                AND ${entryAlias}.visibility IN (${followerOnlyLevels})
+                AND EXISTS (
+                    SELECT 1
+                    FROM profile lv_profile
+                    WHERE lv_profile.userId = ${entryAlias}.libraryUserId
+                    AND lv_profile.libraryVisibility IN (${followerLevels})
+                )
+                AND EXISTS (
+                    SELECT 1
+                    FROM user_follow lv_follow
+                    WHERE lv_follow.followerUserId = :${viewerParam}
+                    AND lv_follow.followedUserId = ${entryAlias}.libraryUserId
+                )
+            )
+        )`;
+}
+
+/**
+ * Negated SQL visibility predicate for public entries in libraries already filtered to
+ * `NON_PUBLIC_VISIBILITY_LEVELS`. Disjoint from `hiddenNonPublicEntrySql`.
+ */
+export function hiddenNonPublicLibrarySql(
+    profileAlias = "lv_profile",
+    viewerParam = "viewerId",
+): string {
+    const followerOnlyLevels = levelsSatisfiedByAudience(
+        LibraryAudience.Follower,
+    )
+        .filter(
+            (level) => !audienceSatisfiesLevel(LibraryAudience.Everyone, level),
+        )
+        .map((level) => `'${level}'`)
+        .join(", ");
+
+    return `NOT (
+            (:${viewerParam} IS NOT NULL AND ${profileAlias}.userId = :${viewerParam})
+            OR (
+                :${viewerParam} IS NOT NULL
+                AND ${profileAlias}.libraryVisibility IN (${followerOnlyLevels})
+                AND EXISTS (
+                    SELECT 1
+                    FROM user_follow lv_follow
+                    WHERE lv_follow.followerUserId = :${viewerParam}
+                    AND lv_follow.followedUserId = ${profileAlias}.userId
                 )
             )
         )`;

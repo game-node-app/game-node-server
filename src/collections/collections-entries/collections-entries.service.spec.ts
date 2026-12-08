@@ -12,6 +12,7 @@ import { CollectionsEntriesService } from "./collections-entries.service";
 import { Library } from "../../libraries/entities/library.entity";
 import { In, IsNull, Not } from "typeorm";
 import { CreateUpdateCollectionEntryDto } from "./dto/create-update-collection-entry.dto";
+import { FindCollectionEntriesDto } from "./dto/find-collection-entries.dto";
 import { plainToInstance } from "class-transformer";
 import { validate } from "class-validator";
 import { CollectionEntry } from "./entities/collection-entry.entity";
@@ -54,6 +55,51 @@ const HIDDEN_ACCESS = {
     visibleEntryLevels: [],
 };
 
+function createQueryBuilder() {
+    const conditions: { sql: unknown; params?: Record<string, unknown> }[] = [];
+    const queryBuilder: any = {
+        conditions,
+        expressionMap: { joinAttributes: [] as { alias: { name: string } }[] },
+        innerJoin: jest.fn(() => queryBuilder),
+        leftJoin: jest.fn((_entity: unknown, alias: string) => {
+            queryBuilder.expressionMap.joinAttributes.push({
+                alias: { name: alias },
+            });
+            return queryBuilder;
+        }),
+        setParameter: jest.fn(() => queryBuilder),
+        andWhere: jest.fn((sql: unknown, params?: Record<string, unknown>) => {
+            conditions.push({ sql, params });
+            return queryBuilder;
+        }),
+        addOrderBy: jest.fn(() => queryBuilder),
+        select: jest.fn(() => queryBuilder),
+        addSelect: jest.fn(() => queryBuilder),
+        limit: jest.fn(() => queryBuilder),
+        offset: jest.fn(() => queryBuilder),
+        getCount: jest.fn().mockResolvedValue(0),
+        getRawMany: jest.fn().mockResolvedValue([]),
+    };
+    return queryBuilder;
+}
+
+/** Conditions whose SQL text contains `text`. Bracket groups are not flattened. */
+function conditionsWith(queryBuilder: any, text: string) {
+    return queryBuilder.conditions.filter(
+        (condition: { sql: unknown }) =>
+            typeof condition.sql === "string" && condition.sql.includes(text),
+    );
+}
+
+/** Makes the two-phase listing return `entries` as one page. */
+function resolvePage(queryBuilder: any, repository: any, entries: any[]) {
+    queryBuilder.getCount.mockResolvedValue(entries.length);
+    queryBuilder.getRawMany.mockResolvedValue(
+        entries.map((entry) => ({ id: entry.id, total: entries.length })),
+    );
+    repository.find.mockResolvedValue(entries);
+}
+
 function fixture(
     existing?: any,
     collections: any[] = [],
@@ -69,25 +115,32 @@ function fixture(
         insert: jest.fn().mockResolvedValue(undefined),
         existsBy: jest.fn().mockResolvedValue(false),
     };
+    const queryBuilder = createQueryBuilder();
+    const manager = {
+        query: jest.fn().mockResolvedValue([]),
+        // The empty-page fallback builds the WHERE again; keep one captured set.
+        createQueryBuilder: jest.fn(() => {
+            queryBuilder.conditions.length = 0;
+            queryBuilder.expressionMap.joinAttributes.length = 0;
+            return queryBuilder;
+        }),
+        getRepository: jest.fn((entity) =>
+            entity === CollectionEntryStatusHistory
+                ? statusHistory
+                : { findOne: lock },
+        ),
+    };
     const repository = {
         findOne: jest.fn().mockResolvedValue(existing),
         find: jest.fn().mockResolvedValue([]),
         save: jest.fn(async (row) => ({ ...row, id: "entry" })),
         update: jest.fn(),
-        findAndCount: jest.fn().mockResolvedValue([[], 0]),
-        manager: {
-            getRepository: jest.fn((entity) =>
-                entity === CollectionEntryStatusHistory
-                    ? statusHistory
-                    : { findOne: lock },
-            ),
-        },
+        manager,
     };
     const collectionsService = {
         findAllByIds: jest.fn().mockResolvedValue(collections),
         findOneById: jest.fn(),
     };
-    const userGameCovers = { find: jest.fn().mockResolvedValue([]) };
     const libraryAccess = {
         resolve: jest.fn(
             async (viewerId: string | undefined, ownerId: string) =>
@@ -102,7 +155,7 @@ function fixture(
         levels as any,
         collectionsService as any,
         {} as any,
-        userGameCovers as any,
+        {} as any,
         notifications as any,
         libraryAccess as any,
         guildQueue as any,
@@ -113,13 +166,14 @@ function fixture(
     return {
         service,
         repository,
+        manager,
+        queryBuilder,
         lock,
         achievements,
         activities,
         levels,
         notifications,
         collectionsService,
-        userGameCovers,
         libraryAccess,
         guildQueue,
         statusHistory,
@@ -454,30 +508,19 @@ describe("collection ownership", () => {
 });
 
 describe("custom cover filter", () => {
-    test("filters the owner's library by their chosen games", async () => {
-        const { service, repository, userGameCovers } = fixture();
-        userGameCovers.find.mockResolvedValue([{ gameId: 7 }]);
-        repository.findAndCount.mockResolvedValue([
-            [{ id: "entry", gameId: 7 }],
-            1,
-        ]);
+    test("filters the owner's library with an EXISTS on their chosen games", async () => {
+        const { service, queryBuilder } = fixture();
 
         await service.findAllByUserIdWithPermissions("owner", "owner", {
             hasCustomCover: true,
         });
 
-        expect(userGameCovers.find).toHaveBeenCalledWith({
-            select: { gameId: true },
-            where: { userId: "owner" },
-        });
-        expect(repository.findAndCount).toHaveBeenCalledWith(
-            expect.objectContaining({
-                where: expect.objectContaining({ gameId: In([7]) }),
-            }),
-        );
+        const [condition] = conditionsWith(queryBuilder, "user_game_cover");
+        expect(condition.sql).toContain("filteredCover.gameId = ce.gameId");
+        expect(condition.params).toEqual({ coverOwnerId: "owner" });
     });
 
-    test("returns an empty page for an owner with no choices without listing entries", async () => {
+    test("returns an empty page without hydrating when the count is zero", async () => {
         const { service, repository } = fixture();
 
         const result = await service.findAllByUserIdWithPermissions(
@@ -487,36 +530,29 @@ describe("custom cover filter", () => {
         );
 
         expect(result).toEqual([[], 0]);
-        expect(repository.findAndCount).not.toHaveBeenCalled();
+        expect(repository.find).not.toHaveBeenCalled();
     });
 
-    test("filters favorites by the owner's chosen games", async () => {
-        const { service, repository, userGameCovers } = fixture();
-        userGameCovers.find.mockResolvedValue([{ gameId: 7 }]);
+    test("filters favorites with the same EXISTS predicate", async () => {
+        const { service, queryBuilder } = fixture();
 
         await service.findFavoritesByUserId("owner", "owner", {
             hasCustomCover: true,
         });
 
-        expect(repository.findAndCount).toHaveBeenCalledWith(
-            expect.objectContaining({
-                where: expect.objectContaining({
-                    isFavorite: true,
-                    gameId: In([7]),
-                }),
-            }),
+        expect(conditionsWith(queryBuilder, "user_game_cover")).toHaveLength(1);
+        expect(conditionsWith(queryBuilder, "ce.isFavorite = 1")).toHaveLength(
+            1,
         );
     });
 
     test("filters a collection listing by the collection owner's choices", async () => {
-        const { service, repository, collectionsService, userGameCovers } =
-            fixture();
+        const { service, collectionsService, queryBuilder } = fixture();
         collectionsService.findOneById.mockResolvedValue({
             id: "collection",
             libraryUserId: "owner",
             isPublic: true,
         });
-        userGameCovers.find.mockResolvedValue([{ gameId: 7 }]);
 
         await service.findAllByCollectionIdWithPermissions(
             "viewer",
@@ -527,36 +563,27 @@ describe("custom cover filter", () => {
         expect(collectionsService.findOneById).toHaveBeenCalledWith(
             "collection",
         );
-        expect(userGameCovers.find).toHaveBeenCalledWith({
-            select: { gameId: true },
-            where: { userId: "owner" },
-        });
-        expect(repository.findAndCount).toHaveBeenCalledWith(
-            expect.objectContaining({
-                where: expect.objectContaining({ gameId: In([7]) }),
-            }),
-        );
+        const [condition] = conditionsWith(queryBuilder, "user_game_cover");
+        expect(condition.params).toEqual({ coverOwnerId: "owner" });
     });
 
     test("lists only the visibility levels the viewer may see", async () => {
-        const { service, repository, userGameCovers } = fixture();
-        userGameCovers.find.mockResolvedValue([{ gameId: 7 }]);
+        const { service, queryBuilder } = fixture();
 
         await service.findAllByUserIdWithPermissions("viewer", "owner", {
             hasCustomCover: true,
         });
 
-        const [{ where }] = repository.findAndCount.mock.calls[0] as [
-            { where: Record<string, unknown> },
-        ];
-        expect(where).toEqual(
-            expect.objectContaining({
-                libraryUserId: "owner",
-                visibility: In([LibraryVisibility.Public]),
-                gameId: In([7]),
-            }),
+        const [condition] = conditionsWith(
+            queryBuilder,
+            "ce.visibility IN (:...ceVisibleLevels)",
         );
-        expect(where).not.toHaveProperty("collectionsMap");
+        expect(condition.params).toEqual({
+            ceVisibleLevels: [LibraryVisibility.Public],
+        });
+        expect(conditionsWith(queryBuilder, "scopeCollectionId")).toHaveLength(
+            0,
+        );
     });
 
     test("selects period entries by creation and activity dates, not by last edit", async () => {
@@ -600,16 +627,15 @@ describe("library search filter", () => {
             "owner",
             {},
         );
-        const [libraryCall] = library.repository.findAndCount.mock.calls[0] as [
-            { where: Record<string, unknown> },
-        ];
-        expect(libraryCall.where.gameId).toBeUndefined();
+        expect(
+            conditionsWith(library.queryBuilder, "librarySearch"),
+        ).toHaveLength(0);
 
         const favorites = fixture();
         await favorites.service.findFavoritesByUserId("viewer", "owner", {});
-        const [favoriteCall] = favorites.repository.findAndCount.mock
-            .calls[0] as [{ where: Record<string, unknown> }];
-        expect(favoriteCall.where.gameId).toBeUndefined();
+        expect(
+            conditionsWith(favorites.queryBuilder, "librarySearch"),
+        ).toHaveLength(0);
 
         const collection = fixture();
         collection.collectionsService.findOneById.mockResolvedValue({
@@ -622,29 +648,25 @@ describe("library search filter", () => {
             "collection",
             {},
         );
-        const [collectionCall] = collection.repository.findAndCount.mock
-            .calls[0] as [{ where: Record<string, unknown> }];
-        expect(collectionCall.where.gameId).toBeUndefined();
+        expect(
+            conditionsWith(collection.queryBuilder, "librarySearch"),
+        ).toHaveLength(0);
     });
 
     test("treats a blank search as no filter", async () => {
-        const { service, repository } = fixture();
+        const { service, queryBuilder } = fixture();
 
         await service.findAllByUserIdWithPermissions("owner", "owner", {
             search: "   ",
         });
 
-        const [{ where }] = repository.findAndCount.mock.calls[0] as [
-            { where: Record<string, unknown> },
-        ];
-        expect(where).not.toHaveProperty("gameId");
+        expect(conditionsWith(queryBuilder, "librarySearch")).toHaveLength(0);
     });
 
     test.each(["%%%", "'", "_"])(
         "returns an empty page for %p when normalization leaves nothing",
         async (search) => {
-            const { service, repository, userGameCovers, libraryAccess } =
-                fixture();
+            const { service, manager, repository, libraryAccess } = fixture();
 
             await expect(
                 service.findAllByUserIdWithPermissions("owner", "owner", {
@@ -652,53 +674,37 @@ describe("library search filter", () => {
                     hasCustomCover: true,
                 }),
             ).resolves.toEqual([[], 0]);
-            expect(repository.findAndCount).not.toHaveBeenCalled();
-            expect(userGameCovers.find).not.toHaveBeenCalled();
+            expect(manager.createQueryBuilder).not.toHaveBeenCalled();
+            expect(repository.find).not.toHaveBeenCalled();
             expect(libraryAccess.resolve).not.toHaveBeenCalled();
         },
     );
 
-    test("binds the normalized term as a Raw parameter", async () => {
-        const { service, repository } = fixture();
+    test("binds the normalized term as a query parameter", async () => {
+        const { service, queryBuilder } = fixture();
 
         await service.findAllByUserIdWithPermissions("owner", "owner", {
             search: "Half-Life",
         });
 
-        const [{ where }] = repository.findAndCount.mock.calls[0] as [
-            { where: Record<string, unknown> },
-        ];
-        const searchCondition = where.gameId as any;
-        expect(searchCondition.type).toBe("raw");
-        expect(searchCondition.objectLiteralParameters).toEqual({
-            librarySearch: "%Half Life%",
-        });
-        const sql = searchCondition.getSql("ce.gameId");
-        expect(sql).toContain("g.id = ce.gameId");
-        expect(sql).toContain("a.gameId = ce.gameId");
-        expect(sql).not.toContain("Half Life");
+        const [condition] = conditionsWith(queryBuilder, "librarySearch");
+        expect(condition.params).toEqual({ librarySearch: "%Half Life%" });
+        expect(condition.sql).toContain("searchGame.id = ce.gameId");
+        expect(condition.sql).toContain("searchAlias.gameId = ce.gameId");
+        expect(condition.sql).not.toContain("Half Life");
     });
 
-    test("combines search and the custom cover ids with And", async () => {
-        const { service, repository, userGameCovers } = fixture();
-        userGameCovers.find.mockResolvedValue([{ gameId: 7 }]);
+    test("combines search and the custom cover filter with AND", async () => {
+        const { service, queryBuilder } = fixture();
 
         await service.findAllByUserIdWithPermissions("owner", "owner", {
             search: "halo",
             hasCustomCover: true,
         });
 
-        const [{ where }] = repository.findAndCount.mock.calls[0] as [
-            { where: Record<string, unknown> },
-        ];
-        const condition = where.gameId as any;
-        expect(condition.type).toBe("and");
-        expect(condition.value.map((child: any) => child.type)).toEqual([
-            "in",
-            "raw",
-        ]);
-        expect(condition.value[0].value).toEqual([7]);
-        expect(condition.value[1].objectLiteralParameters).toEqual({
+        expect(conditionsWith(queryBuilder, "user_game_cover")).toHaveLength(1);
+        const [searchCondition] = conditionsWith(queryBuilder, "librarySearch");
+        expect(searchCondition.params).toEqual({
             librarySearch: "%halo%",
         });
     });
@@ -892,26 +898,113 @@ describe("entry visibility writes", () => {
     });
 });
 
+describe("library entries by game ids", () => {
+    function entryFor(gameId: number, visibility: LibraryVisibility) {
+        const item = entryWithCollections("owner", true);
+        item.id = `entry-${gameId}`;
+        item.gameId = gameId;
+        item.visibility = visibility;
+        return item;
+    }
+
+    test("returns visible entries with playtime from one grouped read", async () => {
+        const { service, repository, manager } = fixture();
+        repository.find.mockResolvedValue([
+            entryFor(7, LibraryVisibility.Private),
+        ]);
+        manager.query.mockImplementation(async (sql: string) =>
+            String(sql).includes("user_playtime")
+                ? [{ gameId: "7", seconds: "3600" }]
+                : [],
+        );
+
+        await expect(
+            service.findByUserIdAndGameIdsForViewer("owner", "owner", [7, 7]),
+        ).resolves.toEqual([
+            expect.objectContaining({
+                id: "entry-7",
+                gameId: 7,
+                playtimeSeconds: 3600,
+            }),
+        ]);
+        expect(repository.find).toHaveBeenCalledWith(
+            expect.objectContaining({
+                where: expect.objectContaining({
+                    libraryUserId: "owner",
+                    gameId: In([7]),
+                    visibility: In(OWNER_ACCESS.visibleEntryLevels),
+                }),
+            }),
+        );
+        expect(
+            manager.query.mock.calls.filter(([sql]) =>
+                String(sql).includes("user_playtime"),
+            ),
+        ).toHaveLength(1);
+    });
+
+    test("a visitor query keeps only the levels they may see", async () => {
+        const { service, repository } = fixture();
+        repository.find.mockResolvedValue([]);
+
+        await service.findByUserIdAndGameIdsForViewer("viewer", "owner", [7]);
+
+        expect(repository.find).toHaveBeenCalledWith(
+            expect.objectContaining({
+                where: expect.objectContaining({
+                    visibility: In([LibraryVisibility.Public]),
+                }),
+            }),
+        );
+    });
+
+    test("returns [] for a hidden library without querying entries", async () => {
+        const { service, repository, libraryAccess } = fixture(
+            undefined,
+            [],
+            HIDDEN_ACCESS,
+        );
+
+        await expect(
+            service.findByUserIdAndGameIdsForViewer("viewer", "owner", [7]),
+        ).resolves.toEqual([]);
+        expect(libraryAccess.resolve).toHaveBeenCalledWith("viewer", "owner");
+        expect(repository.find).not.toHaveBeenCalled();
+    });
+
+    test("returns [] for an empty game list without resolving access", async () => {
+        const { service, repository, libraryAccess } = fixture();
+
+        await expect(
+            service.findByUserIdAndGameIdsForViewer("owner", "owner", []),
+        ).resolves.toEqual([]);
+        expect(libraryAccess.resolve).not.toHaveBeenCalled();
+        expect(repository.find).not.toHaveBeenCalled();
+    });
+});
+
 describe("library listing visibility", () => {
     test("a visitor lists public entries without a collection condition", async () => {
-        const { service, repository } = fixture();
+        const { service, queryBuilder } = fixture();
 
         await service.findAllByUserIdWithPermissions("viewer", "owner", {});
 
-        const [{ where }] = repository.findAndCount.mock.calls[0] as [
-            { where: Record<string, unknown> },
-        ];
-        expect(where).toEqual(
-            expect.objectContaining({
-                libraryUserId: "owner",
-                visibility: In([LibraryVisibility.Public]),
-            }),
+        const [ownerCondition] = conditionsWith(queryBuilder, "ceOwnerId");
+        expect(ownerCondition.params).toEqual({ ceOwnerId: "owner" });
+        const [levelsCondition] = conditionsWith(
+            queryBuilder,
+            "ce.visibility IN (:...ceVisibleLevels)",
         );
-        expect(where).not.toHaveProperty("collectionsMap");
+        expect(levelsCondition.params).toEqual({
+            ceVisibleLevels: [LibraryVisibility.Public],
+        });
+        expect(conditionsWith(queryBuilder, "scopeCollectionId")).toHaveLength(
+            0,
+        );
     });
 
     test("a follower also lists followers entries", async () => {
-        const { service, repository } = fixture(
+        const { service, queryBuilder } = fixture(
             undefined,
             [],
             FOLLOWER_ACCESS,
@@ -919,20 +1012,20 @@ describe("library listing visibility", () => {
 
         await service.findAllByUserIdWithPermissions("follower", "owner", {});
 
-        expect(repository.findAndCount).toHaveBeenCalledWith(
-            expect.objectContaining({
-                where: expect.objectContaining({
-                    visibility: In([
-                        LibraryVisibility.Public,
-                        LibraryVisibility.Followers,
-                    ]),
-                }),
-            }),
+        const [levelsCondition] = conditionsWith(
+            queryBuilder,
+            "ce.visibility IN (:...ceVisibleLevels)",
         );
+        expect(levelsCondition.params).toEqual({
+            ceVisibleLevels: [
+                LibraryVisibility.Public,
+                LibraryVisibility.Followers,
+            ],
+        });
     });
 
     test("returns an empty page when the library is hidden", async () => {
-        const { service, repository, libraryAccess } = fixture(
+        const { service, manager, repository, libraryAccess } = fixture(
             undefined,
             [],
             HIDDEN_ACCESS,
@@ -942,44 +1035,49 @@ describe("library listing visibility", () => {
             service.findAllByUserIdWithPermissions("viewer", "owner", {}),
         ).resolves.toEqual([[], 0]);
         expect(libraryAccess.resolve).toHaveBeenCalledWith("viewer", "owner");
-        expect(repository.findAndCount).not.toHaveBeenCalled();
+        expect(manager.createQueryBuilder).not.toHaveBeenCalled();
+        expect(repository.find).not.toHaveBeenCalled();
     });
 
     test("keeps the totals of status and custom cover filters", async () => {
-        const { service, repository, userGameCovers } = fixture();
-        userGameCovers.find.mockResolvedValue([{ gameId: 7 }]);
-        repository.findAndCount.mockResolvedValue([
-            [entryWithCollections("owner", true)],
-            3,
-        ]);
+        const { service, repository, queryBuilder } = fixture();
+        const entry = entryWithCollections("owner", true);
+        entry.id = "entry";
+        queryBuilder.getRawMany.mockResolvedValue([{ id: entry.id, total: 3 }]);
+        repository.find.mockResolvedValue([entry]);
 
         const result = await service.findAllByUserIdWithPermissions(
             "viewer",
             "owner",
             {
-                status: CollectionEntryStatus.FINISHED,
+                status: [CollectionEntryStatus.FINISHED],
                 hasCustomCover: true,
             },
         );
 
         expect(result[1]).toBe(3);
-        expect(repository.findAndCount).toHaveBeenCalledWith(
-            expect.objectContaining({
-                where: expect.objectContaining({
-                    status: CollectionEntryStatus.FINISHED,
-                    visibility: In([LibraryVisibility.Public]),
-                    gameId: In([7]),
-                }),
-            }),
+        const [statusCondition] = conditionsWith(
+            queryBuilder,
+            "filterStatuses",
         );
+        expect(statusCondition.params).toEqual({
+            filterStatuses: [CollectionEntryStatus.FINISHED],
+        });
+        expect(conditionsWith(queryBuilder, "user_game_cover")).toHaveLength(1);
+        const [levelsCondition] = conditionsWith(
+            queryBuilder,
+            "ce.visibility IN (:...ceVisibleLevels)",
+        );
+        expect(levelsCondition.params).toEqual({
+            ceVisibleLevels: [LibraryVisibility.Public],
+        });
     });
 
     test("removes private collections from an entry for a visitor", async () => {
-        const { service, repository } = fixture();
-        repository.findAndCount.mockResolvedValue([
-            [entryWithCollections("owner", true, false)],
-            1,
-        ]);
+        const { service, repository, queryBuilder } = fixture();
+        const entry = entryWithCollections("owner", true, false);
+        entry.id = "entry";
+        resolvePage(queryBuilder, repository, [entry]);
 
         const [entries] = await service.findAllByUserIdWithPermissions(
             "viewer",
@@ -987,16 +1085,16 @@ describe("library listing visibility", () => {
             {},
         );
 
-        expect(entries[0].collections.map((collection) => collection.isPublic))
-            .toEqual([true]);
+        expect(
+            entries[0].collections.map((collection) => collection.isPublic),
+        ).toEqual([true]);
     });
 
     test("keeps every collection and level for the owner", async () => {
-        const { service, repository } = fixture();
-        repository.findAndCount.mockResolvedValue([
-            [entryWithCollections("owner", true, false)],
-            1,
-        ]);
+        const { service, repository, queryBuilder } = fixture();
+        const entry = entryWithCollections("owner", true, false);
+        entry.id = "entry";
+        resolvePage(queryBuilder, repository, [entry]);
 
         const [entries] = await service.findAllByUserIdWithPermissions(
             "owner",
@@ -1005,51 +1103,92 @@ describe("library listing visibility", () => {
         );
 
         expect(entries[0].collections).toHaveLength(2);
-        expect(repository.findAndCount).toHaveBeenCalledWith(
-            expect.objectContaining({
-                where: expect.objectContaining({
-                    visibility: In([
-                        LibraryVisibility.Public,
-                        LibraryVisibility.Followers,
-                        LibraryVisibility.Private,
-                    ]),
-                }),
-            }),
+        const [levelsCondition] = conditionsWith(
+            queryBuilder,
+            "ce.visibility IN (:...ceVisibleLevels)",
         );
+        expect(levelsCondition.params).toEqual({
+            ceVisibleLevels: [
+                LibraryVisibility.Public,
+                LibraryVisibility.Followers,
+                LibraryVisibility.Private,
+            ],
+        });
+    });
+
+    test("hydrates the embedded game without its long text columns", async () => {
+        const { service, repository, queryBuilder } = fixture();
+        const entry = entryWithCollections("owner", true);
+        entry.id = "entry";
+        resolvePage(queryBuilder, repository, [entry]);
+
+        await service.findAllByUserIdWithPermissions("viewer", "owner", {});
+
+        const [{ select }] = repository.find.mock.calls[0] as [
+            { select: { game: Record<string, unknown> } },
+        ];
+        expect(select.game).toEqual(
+            expect.objectContaining({ id: true, name: true }),
+        );
+        expect(select.game).not.toHaveProperty("summary");
+        expect(select.game).not.toHaveProperty("storyline");
+        expect(select.game).not.toHaveProperty("url");
+        expect(select.game).not.toHaveProperty("checksum");
+    });
+
+    test("applies the DTO's default categories as an always-on filter", async () => {
+        const { service, queryBuilder } = fixture();
+        const dto = plainToInstance(FindCollectionEntriesDto, {});
+
+        await service.findAllByUserIdWithPermissions("viewer", "owner", dto);
+
+        const [condition] = conditionsWith(
+            queryBuilder,
+            "g.category IN (:...defaultGameCategories)",
+        );
+        expect(condition.params).toEqual({
+            defaultGameCategories: [0, 9, 8, 10],
+        });
     });
 
     test("favorites follow the same visibility rule", async () => {
-        const { service, repository } = fixture(
+        const { service, repository, queryBuilder } = fixture(
             undefined,
             [],
             FOLLOWER_ACCESS,
         );
-        repository.findAndCount.mockResolvedValue([
-            [entryWithCollections("owner", false)],
-            1,
-        ]);
+        const entry = entryWithCollections("owner", false);
+        entry.id = "entry";
+        resolvePage(queryBuilder, repository, [entry]);
 
         const [entries, total] = await service.findFavoritesByUserId(
             "follower",
             "owner",
-            { status: CollectionEntryStatus.PLAYING },
+            { status: [CollectionEntryStatus.PLAYING] },
         );
 
         expect(total).toBe(1);
         expect(entries[0].collections).toEqual([]);
-        expect(repository.findAndCount).toHaveBeenCalledWith(
-            expect.objectContaining({
-                where: expect.objectContaining({
-                    isFavorite: true,
-                    libraryUserId: "owner",
-                    status: CollectionEntryStatus.PLAYING,
-                    visibility: In([
-                        LibraryVisibility.Public,
-                        LibraryVisibility.Followers,
-                    ]),
-                }),
-            }),
+        expect(conditionsWith(queryBuilder, "ce.isFavorite = 1")).toHaveLength(
+            1,
         );
+        const [statusCondition] = conditionsWith(
+            queryBuilder,
+            "filterStatuses",
+        );
+        expect(statusCondition.params).toEqual({
+            filterStatuses: [CollectionEntryStatus.PLAYING],
+        });
+        const [levelsCondition] = conditionsWith(
+            queryBuilder,
+            "ce.visibility IN (:...ceVisibleLevels)",
+        );
+        expect(levelsCondition.params).toEqual({
+            ceVisibleLevels: [
+                LibraryVisibility.Public,
+                LibraryVisibility.Followers,
+            ],
+        });
     });
 });
 

@@ -298,7 +298,7 @@ describe("ActivitiesRepositoryService (behavioral integration)", () => {
 
         const activityRepo = dataSource.getRepository(Activity);
         const t0 = Date.now() - 10_000;
-        const seeded = await activityRepo.save([
+        await activityRepo.save([
             activityRepo.create({
                 type: ActivityType.COLLECTION_ENTRY,
                 profileUserId: authorId,
@@ -513,15 +513,20 @@ describe("ActivitiesRepositoryService (behavioral integration)", () => {
             [followerId, ownerId],
         );
 
+        await dataSource.query(
+            "INSERT IGNORE INTO game (id, name, slug) VALUES (2, 'Visibility fixture 2', 'visibility-fixture-2'), (3, 'Visibility fixture 3', 'visibility-fixture-3')",
+        );
         const entryIds: Record<LibraryVisibility, string> = {
             [LibraryVisibility.Public]: randomUUID(),
             [LibraryVisibility.Followers]: randomUUID(),
             [LibraryVisibility.Private]: randomUUID(),
         };
-        for (const [visibility, entryId] of Object.entries(entryIds)) {
+        for (const [index, [visibility, entryId]] of Object.entries(
+            entryIds,
+        ).entries()) {
             await dataSource.query(
-                "INSERT INTO collection_entry (id, gameId, libraryUserId, status, visibility) VALUES (?, 1, ?, 'playing', ?)",
-                [entryId, ownerId, visibility],
+                "INSERT INTO collection_entry (id, gameId, libraryUserId, status, visibility) VALUES (?, ?, ?, 'playing', ?)",
+                [entryId, index + 1, ownerId, visibility],
             );
         }
 
@@ -548,53 +553,85 @@ describe("ActivitiesRepositoryService (behavioral integration)", () => {
             }),
         );
 
-        const visibleIds = async (viewerUserId?: string) => {
-            const [items] = await service.findLatestBy(
+        const visibleIdsAndTotal = async (viewerUserId?: string) => {
+            const [items, total] = await service.findLatestBy(
                 { where: { profileUserId: ownerId }, take: 20 },
                 viewerUserId,
             );
-            return items.map((item) => item.id);
+            return { ids: items.map((item) => item.id), total };
         };
 
-        expect(await visibleIds(ownerId)).toEqual(
+        const ownerResult = await visibleIdsAndTotal(ownerId);
+        expect(ownerResult.total).toBe(3);
+        expect(ownerResult.ids).toEqual(
             expect.arrayContaining([
                 privateActivity.id,
                 followersActivity.id,
                 publicActivity.id,
             ]),
         );
-        const followerIds = await visibleIds(followerId);
-        expect(followerIds).toEqual(
+        const followerResult = await visibleIdsAndTotal(followerId);
+        expect(followerResult.total).toBe(2);
+        expect(followerResult.ids).toEqual(
             expect.arrayContaining([followersActivity.id, publicActivity.id]),
         );
-        expect(followerIds).not.toContain(privateActivity.id);
+        expect(followerResult.ids).not.toContain(privateActivity.id);
         for (const viewerUserId of [strangerId, undefined]) {
-            expect(await visibleIds(viewerUserId)).toEqual([
-                publicActivity.id,
-            ]);
-            const [general] = await service.findLatestBy(
+            const res = await visibleIdsAndTotal(viewerUserId);
+            expect(res.total).toBe(1);
+            expect(res.ids).toEqual([publicActivity.id]);
+            const [general, generalTotal] = await service.findLatestBy(
                 { take: 50 },
                 viewerUserId,
             );
             const generalIds = general.map((item) => item.id);
             expect(generalIds).not.toContain(privateActivity.id);
             expect(generalIds).toContain(publicActivity.id);
-            const [latest] = await service.findLatest(
+            expect(generalTotal).toBeGreaterThanOrEqual(general.length);
+            const [latest, latestTotal] = await service.findLatest(
                 { userId: ownerId, limit: 20 },
                 viewerUserId,
             );
+            expect(latestTotal).toBe(1);
             expect(latest.map((item) => item.id)).toEqual([
                 publicActivity.id,
             ]);
-            const [excluding] = await service.findLatestExcludingTypes(
-                { userId: ownerId, limit: 20 },
-                [ActivityType.POST],
-                viewerUserId,
-            );
+            const [excluding, excludingTotal] =
+                await service.findLatestExcludingTypes(
+                    { userId: ownerId, limit: 20 },
+                    [ActivityType.POST],
+                    viewerUserId,
+                );
+            expect(excludingTotal).toBe(1);
             expect(excluding.map((item) => item.id)).toEqual([
                 publicActivity.id,
             ]);
         }
+
+        // Verify library-level visibility ceilings (followers and private) also keep total exact
+        // without double-counting entries that are also non-public.
+        await dataSource.query(
+            "UPDATE profile SET libraryVisibility = ? WHERE userId = ?",
+            [LibraryVisibility.Followers, ownerId],
+        );
+        expect((await visibleIdsAndTotal(ownerId)).total).toBe(3);
+        expect((await visibleIdsAndTotal(followerId)).total).toBe(2);
+        expect((await visibleIdsAndTotal(strangerId)).total).toBe(0);
+        expect((await visibleIdsAndTotal(undefined)).total).toBe(0);
+
+        await dataSource.query(
+            "UPDATE profile SET libraryVisibility = ? WHERE userId = ?",
+            [LibraryVisibility.Private, ownerId],
+        );
+        expect((await visibleIdsAndTotal(ownerId)).total).toBe(3);
+        expect((await visibleIdsAndTotal(followerId)).total).toBe(0);
+        expect((await visibleIdsAndTotal(strangerId)).total).toBe(0);
+        expect((await visibleIdsAndTotal(undefined)).total).toBe(0);
+
+        await dataSource.query(
+            "UPDATE profile SET libraryVisibility = ? WHERE userId = ?",
+            [LibraryVisibility.Public, ownerId],
+        );
 
         await expect(
             service.findOneByOrFail(
@@ -654,13 +691,18 @@ describe("ActivitiesRepositoryService (behavioral integration)", () => {
             } else {
                 const entryId = randomUUID();
                 const reviewId = randomUUID();
+                const entryGameId = gameId + i;
+                await dataSource.query(
+                    "INSERT IGNORE INTO game (id, name, slug) VALUES (?, 'Review entry fixture', ?)",
+                    [entryGameId, `review-entry-${entryGameId}`],
+                );
                 await dataSource.query(
                     "INSERT INTO collection_entry (id, gameId, libraryUserId, status) VALUES (?, ?, ?, 'playing')",
-                    [entryId, gameId, authorId],
+                    [entryId, entryGameId, authorId],
                 );
                 await dataSource.query(
                     "INSERT INTO review (id, content, rating, gameId, profileUserId, collectionEntryId) VALUES (?, 'Review', 8, ?, ?, ?)",
-                    [reviewId, gameId, authorId, entryId],
+                    [reviewId, entryGameId, authorId, entryId],
                 );
                 await activityRepo.save(
                     activityRepo.create({

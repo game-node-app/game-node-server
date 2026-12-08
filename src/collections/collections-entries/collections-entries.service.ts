@@ -9,17 +9,15 @@ import {
 import { CollectionEntry } from "./entities/collection-entry.entity";
 import { InjectRepository } from "@nestjs/typeorm";
 import {
-    And,
     Between,
     DeepPartial,
-    FindManyOptions,
-    FindOperator,
+    EntityManager,
     FindOptionsRelations,
+    FindOptionsSelect,
     FindOptionsWhere,
     In,
     IsNull,
     Not,
-    Raw,
     Repository,
 } from "typeorm";
 import { CreateUpdateCollectionEntryDto } from "./dto/create-update-collection-entry.dto";
@@ -40,13 +38,11 @@ import {
     CollectionEntryStatusHistorySource,
 } from "./collections-entries.constants";
 import { match } from "ts-pattern";
-import { buildGameFilterFindOptions } from "../../game/game-repository/utils/build-game-filter-find-options";
 import { runOnTransactionCommit, Transactional } from "typeorm-transactional";
 import { GameRepositoryService } from "../../game/game-repository/game-repository.service";
 import { FindRelatedCollectionEntriesResponseDto } from "./dto/find-related-collection-entries.dto";
 import { toMap } from "../../utils/toMap";
 import { DEFAULT_ORDERING_GAP } from "../../utils/ordering";
-import { Cacheable } from "../../utils/cacheable";
 import { NotificationsLifecycleService } from "../../notifications/notifications-lifecycle.service";
 import { deactivateStatisticsContent } from "../../statistics/statistics-target.repository";
 import { randomUUID } from "node:crypto";
@@ -60,6 +56,47 @@ import {
 } from "../../libraries/library-visibility.constants";
 import { normalizeGameSearchQuery } from "../../search/search.service";
 import { GuildQueueService } from "../../guild/guild-queue/guild-queue.service";
+import {
+    applyCollectionEntriesSort,
+    buildCollectionEntriesQuery,
+    CollectionEntriesScope,
+    resolveListingVisibilityLevels,
+} from "./collection-entries-query.builder";
+import { CollectionEntryListItemDto } from "./dto/collection-entry-list-item.dto";
+
+const LISTING_SELECT: FindOptionsSelect<CollectionEntry> = {
+    id: true,
+    gameId: true,
+    isFavorite: true,
+    status: true,
+    visibility: true,
+    libraryUserId: true,
+    finishedAt: true,
+    startedAt: true,
+    droppedAt: true,
+    plannedAt: true,
+    createdAt: true,
+    updatedAt: true,
+    // The listing's embedded game drops the long text columns (design 2).
+    game: {
+        id: true,
+        name: true,
+        slug: true,
+        aggregatedRating: true,
+        aggregatedRatingCount: true,
+        totalRating: true,
+        totalRatingCount: true,
+        category: true,
+        status: true,
+        firstReleaseDate: true,
+        createdAt: true,
+        updatedAt: true,
+        igdbUpdatedAt: true,
+        statisticsTargetId: true,
+        versionParentId: true,
+        versionTitle: true,
+    },
+};
 
 @Injectable()
 export class CollectionsEntriesService {
@@ -259,6 +296,40 @@ export class CollectionsEntriesService {
         });
     }
 
+    /**
+     * The owner's entries for the given games that the viewer may see, with one grouped
+     * playtime read; unlike the paginated listings, this never counts or orders.
+     */
+    async findByUserIdAndGameIdsForViewer(
+        viewerId: string | undefined,
+        userId: string,
+        gameIds: number[],
+    ): Promise<CollectionEntryListItemDto[]> {
+        if (gameIds.length === 0) return [];
+
+        const access = await this.libraryAccessService.resolve(
+            viewerId,
+            userId,
+        );
+        if (!access.canViewLibrary) return [];
+
+        const entries = await this.collectionEntriesRepository.find({
+            select: LISTING_SELECT,
+            where: {
+                libraryUserId: userId,
+                gameId: In([...new Set(gameIds)]),
+                visibility: In(access.visibleEntryLevels),
+            },
+            relations: this.relations,
+        });
+
+        return this.redactEntriesForViewer(
+            await this.attachListingMetadata(userId, entries),
+            viewerId,
+            access.canViewLibrary,
+        );
+    }
+
     async findOneByUserIdAndGameIdForViewer(
         viewerId: string | undefined,
         userId: string,
@@ -266,7 +337,8 @@ export class CollectionsEntriesService {
     ) {
         const entry = await this.findOneByUserIdAndGameId(userId, gameId);
         const access =
-            entry && (await this.libraryAccessService.resolve(viewerId, userId));
+            entry &&
+            (await this.libraryAccessService.resolve(viewerId, userId));
         if (
             !entry ||
             !access ||
@@ -288,11 +360,11 @@ export class CollectionsEntriesService {
      * Drops the collections a viewer may not see from entries returned to a non-owner.
      * Returns nothing when the viewer may not see the library at all.
      */
-    redactEntriesForViewer(
-        entries: CollectionEntry[],
+    redactEntriesForViewer<T extends CollectionEntry>(
+        entries: T[],
         viewerId: string | undefined,
         canViewLibrary: boolean,
-    ): CollectionEntry[] {
+    ): T[] {
         if (!canViewLibrary) return [];
         return entries.map((entry) => {
             if (entry.libraryUserId === viewerId || !entry.collectionsMap) {
@@ -364,55 +436,121 @@ export class CollectionsEntriesService {
         };
     }
 
-    private async findGameIdsWithCustomCover(userId: string) {
-        // shortcut: loads all chosen IDs of the owner, replace with a join if a user reaches tens of thousands of choices.
-        const choices = await this.userGameCoverRepository.find({
-            select: { gameId: true },
-            where: { userId },
-        });
-        return choices.map((choice) => choice.gameId);
-    }
-
-    private resolveLibrarySearch(
-        search?: string,
-    ): { empty: true } | { empty: false; gameId?: FindOperator<number> } {
-        if (!search || search.trim() === "") return { empty: false };
-        const normalized = normalizeGameSearchQuery(search);
-        if (!normalized) return { empty: true };
-
-        // shortcut: scans the target listing; at ≥20k entries per library, switch to an id-page query or a per-library index and revisit if p95 exceeds 200 ms.
-        return {
-            empty: false,
-            gameId: Raw(
-                (alias) =>
-                    `(EXISTS (SELECT 1 FROM game g WHERE g.id = ${alias} AND g.searchName LIKE :librarySearch) OR EXISTS (SELECT 1 FROM game_alternative_name a WHERE a.gameId = ${alias} AND a.searchName LIKE :librarySearch))`,
-                { librarySearch: `%${normalized}%` },
-            ),
-        };
-    }
-
-    private combineGameIdConditions(
-        ...conditions: (FindOperator<number> | undefined)[]
-    ): FindOperator<number> | undefined {
-        const defined = conditions.filter(
-            (condition): condition is FindOperator<number> =>
-                condition !== undefined,
+    /** A non-blank search that normalization empties matches nothing, before any query runs. */
+    private isUnmatchableSearch(search?: string) {
+        return (
+            !!search &&
+            search.trim() !== "" &&
+            normalizeGameSearchQuery(search) === ""
         );
-        return defined.length > 1 ? And(...defined) : defined[0];
+    }
+
+    /**
+     * Two-phase listing (design 2): an id page ordered by the requested key, then hydration of
+     * that page with the usual relations, the owner's review rating and synced playtime.
+     */
+    private async findEntryPage(
+        scope: CollectionEntriesScope,
+        access: LibraryAccess,
+        viewerId: string | undefined,
+        dto: FindCollectionEntriesDto,
+    ): Promise<[CollectionEntryListItemDto[], number]> {
+        const params = { scope, access, viewerId, dto };
+        const query = buildCollectionEntriesQuery(
+            this.collectionEntriesRepository.manager,
+            params,
+        );
+        applyCollectionEntriesSort(query, params);
+        const idPage = await query
+            .select("ce.id", "id")
+            .addSelect("COUNT(*) OVER ()", "total")
+            .limit(dto.limit || 20)
+            .offset(dto.offset ?? 0)
+            .getRawMany<{ id: string; total: number | string }>();
+        if (idPage.length === 0) {
+            // Only an empty page (offset past the end) needs the separate count.
+            return [
+                [],
+                await buildCollectionEntriesQuery(
+                    this.collectionEntriesRepository.manager,
+                    params,
+                ).getCount(),
+            ];
+        }
+        const total = Number(idPage[0].total);
+
+        const entries = await this.collectionEntriesRepository.find({
+            select: LISTING_SELECT,
+            where: {
+                id: In(idPage.map((row) => row.id)),
+                // Same predicate as the id page: an entry hidden mid-request must not hydrate.
+                visibility: In(resolveListingVisibilityLevels(access, dto)),
+            },
+            relations: this.relations,
+        });
+        const byId = new Map(entries.map((entry) => [entry.id, entry]));
+        const page = idPage
+            .map((row) => byId.get(row.id))
+            .filter((entry): entry is CollectionEntry => entry !== undefined);
+
+        return [
+            this.redactEntriesForViewer(
+                await this.attachListingMetadata(scope.ownerId, page),
+                viewerId,
+                access.canViewLibrary,
+            ),
+            total,
+        ];
+    }
+
+    /** Attaches the owner's review rating and the game's summed synced playtime to one page. */
+    private async attachListingMetadata(
+        ownerId: string,
+        entries: CollectionEntry[],
+    ): Promise<CollectionEntryListItemDto[]> {
+        const entryIds = entries.map((entry) => entry.id);
+        const gameIds = [...new Set(entries.map((entry) => entry.gameId))];
+        if (entryIds.length === 0) return [];
+
+        const manager = this.collectionEntriesRepository.manager;
+        const [ratings, playtimes] = await Promise.all([
+            manager.query(
+                "SELECT `collectionEntryId` AS `id`, `rating` FROM `review` WHERE `collectionEntryId` IN (?)",
+                [entryIds],
+            ),
+            manager.query(
+                "SELECT `gameId`, SUM(`totalPlaytimeSeconds`) AS `seconds` FROM `user_playtime` WHERE `profileUserId` = ? AND `gameId` IN (?) GROUP BY `gameId`",
+                [ownerId, gameIds],
+            ),
+        ]);
+        const ratingByEntryId = new Map<string, number>(
+            ratings.map((row: { id: string; rating: number }) => [
+                row.id,
+                Number(row.rating),
+            ]),
+        );
+        const playtimeByGameId = new Map<number, number>(
+            playtimes.map((row: { gameId: number; seconds: number }) => [
+                Number(row.gameId),
+                Number(row.seconds ?? 0),
+            ]),
+        );
+
+        return entries.map((entry) => {
+            const item = entry as CollectionEntryListItemDto;
+            item.rating = ratingByEntryId.get(entry.id) ?? null;
+            item.playtimeSeconds = playtimeByGameId.get(entry.gameId) ?? 0;
+            return item;
+        });
     }
 
     async findAllByCollectionIdWithPermissions(
         userId: string | undefined,
         collectionId: string,
         dto?: FindCollectionEntriesForCollectionIdDto,
-    ): Promise<[CollectionEntry[], number]> {
-        const searchFilter = this.resolveLibrarySearch(dto?.search);
-        if (searchFilter.empty) return [[], 0];
-
-        const baseFindOptions = buildBaseFindOptions<CollectionEntry>({
-            ...dto,
-            orderBy: undefined,
-        });
+    ): Promise<[CollectionEntryListItemDto[], number]> {
+        const listingDto = dto ?? {};
+        if (this.isUnmatchableSearch(listingDto.search)) return [[], 0];
 
         const collection =
             await this.collectionsService.findOneById(collectionId);
@@ -428,55 +566,16 @@ export class CollectionsEntriesService {
             return [[], 0];
         }
 
-        let customCoverGameIds: number[] | undefined;
-        if (dto?.hasCustomCover) {
-            customCoverGameIds = await this.findGameIdsWithCustomCover(
-                collection.libraryUserId,
-            );
-            if (customCoverGameIds.length === 0) {
-                return [[], 0];
-            }
-        }
-
-        const gameId = this.combineGameIdConditions(
-            customCoverGameIds ? In(customCoverGameIds) : undefined,
-            searchFilter.gameId,
+        return this.findEntryPage(
+            {
+                type: "collection",
+                ownerId: collection.libraryUserId,
+                collectionId,
+            },
+            access,
+            userId,
+            listingDto,
         );
-
-        const findOptions: FindManyOptions<CollectionEntry> = {
-            ...baseFindOptions,
-            where: {
-                collectionsMap: {
-                    collection: {
-                        id: collectionId,
-                    },
-                },
-                visibility: In(access.visibleEntryLevels),
-                ...(gameId !== undefined && { gameId }),
-                game: buildGameFilterFindOptions(dto?.gameFilters),
-            },
-            order: {
-                game: {
-                    firstReleaseDate: dto?.orderBy?.releaseDate,
-                },
-                collectionsMap: {
-                    order: dto?.orderBy?.userCustom,
-                    createdAt: dto?.orderBy?.addedDate,
-                },
-            },
-            relations: this.relations,
-        };
-
-        const [entries, total] =
-            await this.collectionEntriesRepository.findAndCount(findOptions);
-        return [
-            this.redactEntriesForViewer(
-                entries,
-                userId,
-                access.canViewLibrary,
-            ),
-            total,
-        ];
     }
 
     /** Start and finish dates of every entry the viewer can see, for stats that only count them. */
@@ -511,9 +610,8 @@ export class CollectionsEntriesService {
         userId: string | undefined,
         targetUserId: string,
         dto: FindCollectionEntriesDto,
-    ): Promise<[CollectionEntry[], number]> {
-        const searchFilter = this.resolveLibrarySearch(dto?.search);
-        if (searchFilter.empty) return [[], 0];
+    ): Promise<[CollectionEntryListItemDto[], number]> {
+        if (this.isUnmatchableSearch(dto.search)) return [[], 0];
 
         const access = await this.libraryAccessService.resolve(
             userId,
@@ -521,52 +619,12 @@ export class CollectionsEntriesService {
         );
         if (!access.canViewLibrary) return [[], 0];
 
-        const findOptions = buildBaseFindOptions({
-            ...dto,
-            orderBy: undefined,
-        });
-
-        let customCoverGameIds: number[] | undefined;
-        if (dto.hasCustomCover) {
-            customCoverGameIds = await this.findGameIdsWithCustomCover(
-                targetUserId,
-            );
-            if (customCoverGameIds.length === 0) {
-                return [[], 0];
-            }
-        }
-
-        const gameId = this.combineGameIdConditions(
-            customCoverGameIds ? In(customCoverGameIds) : undefined,
-            searchFilter.gameId,
+        return this.findEntryPage(
+            { type: "library", ownerId: targetUserId },
+            access,
+            userId,
+            dto,
         );
-
-        const [entries, total] =
-            await this.collectionEntriesRepository.findAndCount({
-                ...findOptions,
-                where: {
-                    libraryUserId: targetUserId,
-                    visibility: In(access.visibleEntryLevels),
-                    ...(dto.status !== undefined && { status: dto.status }),
-                    ...(gameId !== undefined && { gameId }),
-                    game: buildGameFilterFindOptions(dto.gameFilters),
-                },
-                order: {
-                    createdAt: dto?.orderBy?.addedDate,
-                    game: {
-                        firstReleaseDate: dto?.orderBy?.releaseDate,
-                    },
-                },
-                relations: this.relations,
-            });
-        return [
-            this.redactEntriesForViewer(
-                entries,
-                userId,
-                access.canViewLibrary,
-            ),
-            total,
-        ];
     }
 
     /**
@@ -609,9 +667,8 @@ export class CollectionsEntriesService {
         userId: string | undefined,
         targetUserId: string,
         dto: FindCollectionEntriesDto,
-    ): Promise<[CollectionEntry[], number]> {
-        const searchFilter = this.resolveLibrarySearch(dto?.search);
-        if (searchFilter.empty) return [[], 0];
+    ): Promise<[CollectionEntryListItemDto[], number]> {
+        if (this.isUnmatchableSearch(dto.search)) return [[], 0];
 
         const access = await this.libraryAccessService.resolve(
             userId,
@@ -619,52 +676,12 @@ export class CollectionsEntriesService {
         );
         if (!access.canViewLibrary) return [[], 0];
 
-        const findOptions = buildBaseFindOptions({
-            ...dto,
-            orderBy: undefined,
-        });
-
-        let customCoverGameIds: number[] | undefined;
-        if (dto.hasCustomCover) {
-            customCoverGameIds = await this.findGameIdsWithCustomCover(
-                targetUserId,
-            );
-            if (customCoverGameIds.length === 0) {
-                return [[], 0];
-            }
-        }
-
-        const gameId = this.combineGameIdConditions(
-            customCoverGameIds ? In(customCoverGameIds) : undefined,
-            searchFilter.gameId,
+        return this.findEntryPage(
+            { type: "favorites", ownerId: targetUserId },
+            access,
+            userId,
+            dto,
         );
-
-        const [entries, total] =
-            await this.collectionEntriesRepository.findAndCount({
-                ...findOptions,
-                where: {
-                    isFavorite: true,
-                    libraryUserId: targetUserId,
-                    visibility: In(access.visibleEntryLevels),
-                    ...(dto.status !== undefined && { status: dto.status }),
-                    ...(gameId !== undefined && { gameId }),
-                },
-                order: {
-                    createdAt: dto?.orderBy?.addedDate,
-                    game: {
-                        firstReleaseDate: dto?.orderBy?.releaseDate,
-                    },
-                },
-                relations: this.relations,
-            });
-        return [
-            this.redactEntriesForViewer(
-                entries,
-                userId,
-                access.canViewLibrary,
-            ),
-            total,
-        ];
     }
 
     /**
@@ -686,6 +703,7 @@ export class CollectionsEntriesService {
             gameId,
             platformIds,
             finishedAt,
+            startedAt,
             status,
             relatedGameIds,
             visibility,
@@ -735,7 +753,10 @@ export class CollectionsEntriesService {
             inferredStatusAndDates.status === possibleExistingEntry.status
                 ? {
                       plannedAt: possibleExistingEntry.plannedAt,
-                      startedAt: possibleExistingEntry.startedAt,
+                      startedAt:
+                          startedAt !== undefined
+                              ? startedAt
+                              : possibleExistingEntry.startedAt,
                       droppedAt: possibleExistingEntry.droppedAt,
                       finishedAt:
                           finishedAt !== undefined
@@ -757,6 +778,8 @@ export class CollectionsEntriesService {
                 LibraryVisibility.Public,
             ...inferredStatusAndDates,
             ...storedStatusDates,
+            // A sent start date wins over the inferred one on a status change (spec: Start date editing).
+            ...(startedAt !== undefined ? { startedAt } : {}),
         };
 
         const upsertedEntry =
@@ -1239,6 +1262,50 @@ export class CollectionsEntriesService {
     }
 
     /**
+     * Locks the reviews and activities of the given entries, invalidates their notifications and
+     * deactivates their statistics. Runs inside the caller's transaction so bulk removal reuses it.
+     */
+    async cleanupRemovedEntries(manager: EntityManager, entryIds: string[]) {
+        if (entryIds.length === 0) return;
+
+        for (const type of ["review", "activity"] as const) {
+            const sources = await manager.query(
+                `SELECT id FROM ${type} WHERE collectionEntryId IN (?) ORDER BY id FOR UPDATE`,
+                [entryIds],
+            );
+            for (const source of sources) {
+                await this.notificationsLifecycleService?.invalidateContent(
+                    type,
+                    source.id,
+                    manager,
+                );
+                await deactivateStatisticsContent(manager, type, source.id);
+            }
+        }
+    }
+
+    /** Bulk actions compute one date set per request, ignoring collection default statuses (design 5). */
+    async inferStatusDatesForBulk(
+        userId: string,
+        status: CollectionEntryStatus,
+    ) {
+        return this.inferStatusAndAssociatedDates(userId, [], status, null);
+    }
+
+    /** Bulk actions append history only for the entries whose status actually changed. */
+    async appendStatusHistoryForBulk(
+        rows: Array<{
+            libraryUserId: string;
+            gameId: number;
+            collectionEntryId: string;
+            fromStatus: CollectionEntryStatus | null;
+            toStatus: CollectionEntryStatus;
+        }>,
+    ) {
+        return this.appendStatusHistory(rows, "manual");
+    }
+
+    /**
      * Removes a collection entry. Will also remove any entity that references it and has the DELETE cascade on.
      * @param userId
      * @param entryId
@@ -1247,11 +1314,7 @@ export class CollectionsEntriesService {
         const entry = await this.collectionEntriesRepository.findOne({
             where: {
                 id: entryId,
-                collectionsMap: {
-                    collection: {
-                        libraryUserId: userId,
-                    },
-                },
+                libraryUserId: userId,
             },
         });
 
@@ -1261,31 +1324,16 @@ export class CollectionsEntriesService {
 
         await this.collectionEntriesRepository.manager.transaction(
             async (manager) => {
-                for (const type of ["review", "activity"] as const) {
-                    const sources = await manager.query(
-                        `SELECT id FROM ${type} WHERE collectionEntryId = ? ORDER BY id FOR UPDATE`,
-                        [entry.id],
-                    );
-                    for (const source of sources) {
-                        await this.notificationsLifecycleService?.invalidateContent(
-                            type,
-                            source.id,
-                            manager,
-                        );
-                        await deactivateStatisticsContent(
-                            manager,
-                            type,
-                            source.id,
-                        );
-                    }
-                }
+                await this.cleanupRemovedEntries(manager, [entry.id]);
                 await manager.getRepository(CollectionEntry).delete(entry.id);
             },
         );
     }
 
     async findIconsForOwnedPlatforms(entryId: string) {
-        return this.iconsForOwnedPlatforms(await this.findOneByIdOrFail(entryId));
+        return this.iconsForOwnedPlatforms(
+            await this.findOneByIdOrFail(entryId),
+        );
     }
 
     async findIconsForOwnedPlatformsForViewer(

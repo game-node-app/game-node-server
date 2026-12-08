@@ -36,6 +36,15 @@ import {
 } from "../notifications/notifications-lifecycle.service";
 import { AchievementsQueueService } from "../achievements/achievements-queue/achievements-queue.service";
 import { LibraryAccessService } from "../libraries/library-access.service";
+import { LibraryVisibility } from "../libraries/library-visibility.constants";
+import { ContentTranslationQueueService } from "../translation/content-translation-queue.service";
+import { ContentTranslationSourceType } from "../translation/translation.registry";
+
+const COMMENT_TRANSLATION_SOURCE = {
+    [CommentSourceType.REVIEW]: ContentTranslationSourceType.REVIEW_COMMENT,
+    [CommentSourceType.ACTIVITY]: ContentTranslationSourceType.ACTIVITY_COMMENT,
+    [CommentSourceType.POST]: ContentTranslationSourceType.POST_COMMENT,
+} satisfies Record<CommentSourceType, ContentTranslationSourceType>;
 
 @Injectable()
 export class CommentService {
@@ -44,6 +53,7 @@ export class CommentService {
     constructor(
         private readonly dataSource: DataSource,
         private readonly libraryAccessService: LibraryAccessService,
+        private readonly contentTranslationQueue: ContentTranslationQueueService,
         private readonly notificationsLifecycleService?: NotificationsLifecycleService,
         @Optional()
         private readonly achievementsQueueService?: AchievementsQueueService,
@@ -73,10 +83,123 @@ export class CommentService {
             .exhaustive();
     }
 
+    private async isSourceReadable(
+        sourceType: CommentSourceType,
+        sourceId: string,
+        viewerId?: string,
+    ): Promise<boolean> {
+        if (sourceType === CommentSourceType.REVIEW) {
+            return true;
+        }
+        if (sourceType === CommentSourceType.POST) {
+            const rows: unknown[] = await this.dataSource.query(
+                "SELECT 1 FROM post WHERE id = ? AND deletedAt IS NULL LIMIT 1",
+                [sourceId],
+            );
+            return rows.length > 0;
+        }
+
+        const [activity]: Array<{
+            profileUserId: string;
+            postId: string | null;
+            visiblePostId: string | null;
+            collectionId: string | null;
+            collectionIsPublic: number | boolean | null;
+            collectionLibraryUserId: string | null;
+            collectionEntryId: string | null;
+            entryLibraryUserId: string | null;
+            entryVisibility: LibraryVisibility | null;
+            obtainedGameAchievementActivityId: number | null;
+            achievementGameId: number | string | null;
+        }> = await this.dataSource.query(
+            `SELECT a.profileUserId,
+                    a.postId,
+                    p.id AS visiblePostId,
+                    a.collectionId,
+                    c.isPublic AS collectionIsPublic,
+                    c.libraryUserId AS collectionLibraryUserId,
+                    a.collectionEntryId,
+                    ce.libraryUserId AS entryLibraryUserId,
+                    ce.visibility AS entryVisibility,
+                    a.obtainedGameAchievementActivityId,
+                    eg.gameId AS achievementGameId
+             FROM activity a
+             LEFT JOIN post p ON p.id = a.postId AND p.deletedAt IS NULL
+             LEFT JOIN collection c ON c.id = a.collectionId
+             LEFT JOIN collection_entry ce ON ce.id = a.collectionEntryId
+             LEFT JOIN obtained_game_achievement_activity ogaa ON ogaa.id = a.obtainedGameAchievementActivityId
+             LEFT JOIN game_external_game eg ON eg.id = ogaa.externalGameId
+             WHERE a.id = ?
+             LIMIT 1`,
+            [sourceId],
+        );
+        if (!activity) return false;
+        if (activity.postId && !activity.visiblePostId) return false;
+
+        let cachedOwnerId: string | undefined;
+        let cachedAccess:
+            | Awaited<ReturnType<LibraryAccessService["resolve"]>>
+            | undefined;
+        const resolveAccess = async (ownerId: string) => {
+            if (cachedAccess && cachedOwnerId === ownerId) return cachedAccess;
+            cachedOwnerId = ownerId;
+            cachedAccess = await this.libraryAccessService.resolve(
+                viewerId,
+                ownerId,
+            );
+            return cachedAccess;
+        };
+
+        if (activity.collectionId) {
+            if (!activity.collectionLibraryUserId) return false;
+            if (viewerId !== activity.collectionLibraryUserId) {
+                if (!Number(activity.collectionIsPublic)) return false;
+                const access = await resolveAccess(
+                    activity.collectionLibraryUserId,
+                );
+                if (!access.canViewLibrary) return false;
+            }
+        }
+        if (activity.collectionEntryId) {
+            if (!activity.entryLibraryUserId || !activity.entryVisibility) {
+                return false;
+            }
+            const access = await resolveAccess(activity.entryLibraryUserId);
+            if (!access.visibleEntryLevels.includes(activity.entryVisibility)) {
+                return false;
+            }
+        }
+        if (activity.obtainedGameAchievementActivityId != null) {
+            const hidden =
+                await this.libraryAccessService.hiddenGameIdsForViewer(
+                    viewerId,
+                    activity.profileUserId,
+                );
+            if (
+                hidden === null ||
+                activity.achievementGameId == null ||
+                hidden.includes(Number(activity.achievementGameId))
+            ) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     async findAll(
         dto: FindAllCommentsDto,
+        viewerId?: string,
     ): Promise<TPaginationData<AnyComment>> {
         const targetRepository = this.getTargetRepository(dto.sourceType);
+        if (
+            !(await this.isSourceReadable(
+                dto.sourceType,
+                dto.sourceId,
+                viewerId,
+            ))
+        ) {
+            return [[], 0];
+        }
 
         const baseFindOptions = buildBaseFindOptions(dto);
 
@@ -153,9 +276,19 @@ export class CommentService {
     async findOneByIdOrFail(
         sourceType: CommentSourceType,
         commentId: string,
+        viewerId?: string,
     ): Promise<AnyComment> {
         const comment = await this.findOneById(sourceType, commentId);
-        if (!comment) {
+        const rootId = comment
+            ? (comment as unknown as Record<string, string | undefined>)[
+                  this.getTargetRelationIdProperty(sourceType)
+              ]
+            : undefined;
+        if (
+            !comment ||
+            !rootId ||
+            !(await this.isSourceReadable(sourceType, rootId, viewerId))
+        ) {
             throw new HttpException(
                 "No comment found for given criteria",
                 HttpStatus.NOT_FOUND,
@@ -169,8 +302,23 @@ export class CommentService {
         sourceType: CommentSourceType,
         commentId: string,
         dto: BaseFindDto<UserComment>,
+        viewerId?: string,
     ): Promise<AnyComment[]> {
         const targetRepository = this.getTargetRepository(sourceType);
+        if (sourceType !== CommentSourceType.REVIEW) {
+            const parent = await targetRepository.findOneBy({ id: commentId });
+            const rootId = parent
+                ? (parent as unknown as Record<string, string | undefined>)[
+                      this.getTargetRelationIdProperty(sourceType)
+                  ]
+                : undefined;
+            if (
+                !rootId ||
+                !(await this.isSourceReadable(sourceType, rootId, viewerId))
+            ) {
+                return [];
+            }
+        }
 
         const baseFindOptions = buildBaseFindOptions(dto);
 
@@ -328,6 +476,11 @@ export class CommentService {
             },
         );
 
+        void this.contentTranslationQueue.enqueue(
+            COMMENT_TRANSLATION_SOURCE[sourceType],
+            insertedEntry.id,
+        );
+
         this.achievementsQueueService?.addTrackingJob({
             userId,
             metric: "comments_written",
@@ -339,7 +492,7 @@ export class CommentService {
     async update(userId: string, commentId: string, dto: UpdateCommentDto) {
         const targetRepository = this.getTargetRepository(dto.sourceType);
 
-        await targetRepository.update(
+        const result = await targetRepository.update(
             {
                 profileUserId: userId,
                 id: commentId,
@@ -348,6 +501,11 @@ export class CommentService {
                 content: dto.content,
             },
         );
+        if (result.affected)
+            void this.contentTranslationQueue.enqueue(
+                COMMENT_TRANSLATION_SOURCE[dto.sourceType],
+                commentId,
+            );
     }
 
     async delete(userId: string, commentId: string, dto: DeleteCommentDto) {

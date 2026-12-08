@@ -21,6 +21,7 @@ import { ProfileVideo } from "../profile/entities/profile-video.entity";
 import { Profile } from "../profile/entities/profile.entity";
 import { SupporterPreferencesService } from "../profile/supporter-preferences/supporter-preferences.service";
 import { BillingService } from "../billing/billing.service";
+import { CapturesShowcaseService } from "../captures/captures-showcase.service";
 import { GuildRewardsService } from "./guild-rewards.service";
 import { GuildSealsService } from "./guild-seals.service";
 import type { UpdateGuildCosmeticsDto } from "./dto/guild-rewards.dto";
@@ -120,6 +121,7 @@ describe("GuildRewardsService (integration)", () => {
                         source.getRepository(ProfileVideo),
                         {} as any,
                         { delete: jest.fn() } as any,
+                        { enqueue: jest.fn() } as any,
                     ),
                 },
                 { provide: ProfileVideoService, useValue: videoService },
@@ -136,6 +138,15 @@ describe("GuildRewardsService (integration)", () => {
                     useValue: {
                         findSupporterUserIdsIn: jest.fn(
                             async () => new Set<string>(),
+                        ),
+                    },
+                },
+                {
+                    provide: CapturesShowcaseService,
+                    useValue: {
+                        findCoverCaptureForProfile: jest.fn(async () => null),
+                        findCoverCapturesForProfiles: jest.fn(
+                            async () => new Map(),
                         ),
                     },
                 },

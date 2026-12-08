@@ -25,6 +25,8 @@ import { UploadService } from "../upload/upload.service";
 import { NotificationsLifecycleService } from "../notifications/notifications-lifecycle.service";
 import { cleanupStatisticsProfile } from "../statistics/statistics-target.repository";
 import { LIBRARY_VISIBILITY_RANK } from "../libraries/library-visibility.constants";
+import { ContentTranslationQueueService } from "../translation/content-translation-queue.service";
+import { ContentTranslationSourceType } from "../translation/translation.registry";
 
 @Injectable()
 export class ProfileService {
@@ -38,6 +40,7 @@ export class ProfileService {
         @Inject(forwardRef(() => AuthService))
         private readonly authService: AuthService,
         private readonly uploadService: UploadService,
+        private readonly contentTranslationQueue: ContentTranslationQueueService,
         @Optional()
         private readonly notificationsLifecycleService?: NotificationsLifecycleService,
     ) {}
@@ -64,13 +67,11 @@ export class ProfileService {
     private async storeImage(
         userId: string,
         file: Express.Multer.File,
-    ): Promise<{ fileName: string; fileExt: string }> {
+    ): Promise<{ fileName: string; fileExt: string; contentType?: string }> {
         try {
-            const { fileName, fileExt } = await this.uploadService.save(
-                userId,
-                file,
-            );
-            return { fileName, fileExt };
+            const { fileName, fileExt, contentType } =
+                await this.uploadService.save(userId, file);
+            return { fileName, fileExt, contentType };
         } catch (e) {
             if (e instanceof HttpException) throw e;
             this.logger.error(e);
@@ -127,7 +128,7 @@ export class ProfileService {
                     const imageDetails = {
                         encoding: file.encoding,
                         filename: stored.fileName,
-                        mimetype: file.mimetype,
+                        mimetype: stored.contentType ?? file.mimetype,
                         extension: stored.fileExt,
                         size: file.size,
                     };
@@ -289,6 +290,12 @@ export class ProfileService {
             libraryVisibility ?? profile.libraryVisibility;
 
         await this.profileRepository.save(profile);
+
+        if (updateProfileDto.bio !== undefined)
+            void this.contentTranslationQueue.enqueue(
+                ContentTranslationSourceType.PROFILE_BIO,
+                userId,
+            );
 
         // Notifications about the owner's entries can expose a level the new one hides.
         if (becomesStricter) {

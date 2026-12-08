@@ -437,6 +437,27 @@ describe("ProfileSocialTools", () => {
         });
     });
 
+    it("passes the acting user id when listing comments", async () => {
+        comments.findAll.mockResolvedValue([[], 0]);
+        const registered = register(tools.tools());
+        const result = await registered.get("list_comments")!.handler({
+            source_type: "activity",
+            source_id: "act-1",
+            limit: 10,
+            page: 1,
+        });
+        expect(result.isError).toBeUndefined();
+        expect(comments.findAll).toHaveBeenCalledWith(
+            {
+                sourceType: "activity",
+                sourceId: "act-1",
+                offset: 0,
+                limit: 10,
+            },
+            "user-1",
+        );
+    });
+
     it("creates a reply with the parent id and escaped content", async () => {
         comments.create.mockResolvedValue({ id: "c2", childOfId: "c1" });
         const registered = register(tools.tools());

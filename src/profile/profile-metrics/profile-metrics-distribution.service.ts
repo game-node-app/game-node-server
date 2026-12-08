@@ -1,6 +1,6 @@
 import { Injectable } from "@nestjs/common";
-import { CollectionsEntriesService } from "../../collections/collections-entries/collections-entries.service";
-import { GameRepositoryService } from "../../game/game-repository/game-repository.service";
+import { DataSource } from "typeorm";
+import dayjs from "dayjs";
 import {
     ProfileMetricsYearDistributionBy,
     ProfileMetricsYearDistributionItem,
@@ -14,150 +14,162 @@ import {
     ProfileMetricsTypeDistributionResponseDto,
 } from "./dto/profile-metrics-type-distribution.dto";
 import { getGameCategoryName } from "../../game/game-repository/game-repository.utils";
-import { ReviewsService } from "../../reviews/reviews.service";
-import { PlaytimeService } from "../../playtime/playtime.service";
-import dayjs from "dayjs";
 import { CollectionEntryStatus } from "../../collections/collections-entries/collections-entries.constants";
-import { CollectionEntry } from "../../collections/collections-entries/entities/collection-entry.entity";
-import { LibraryAccess } from "../../libraries/library-visibility.constants";
+import {
+    LIBRARY_VISIBILITY_LEVELS,
+    LibraryAccess,
+    LibraryVisibility,
+} from "../../libraries/library-visibility.constants";
+
+interface YearRow {
+    year: number | string;
+    count: number | string;
+    reviewedCount?: number | string;
+}
+
+interface TypeRow {
+    criteriaId: number | string;
+    criteriaName: string;
+    count: number | string;
+    finishedCount: number | string;
+}
+
+interface CategoryRow {
+    criteriaId: number | string;
+    count: number | string;
+}
+
+interface StatusRow {
+    status: CollectionEntryStatus;
+    count: number | string;
+}
+
+const placeholders = (values: readonly unknown[]) =>
+    values.map(() => "?").join(", ");
+
+const hiddenVisibilityLevels = (
+    access?: LibraryAccess,
+): LibraryVisibility[] => {
+    if (!access) return [];
+    return LIBRARY_VISIBILITY_LEVELS.filter(
+        (level) => !access.visibleEntryLevels.includes(level),
+    );
+};
+
+const GAME_TAXONOMY_TABLES: Record<
+    | ProfileMetricsTypeDistributionBy.GENRE
+    | ProfileMetricsTypeDistributionBy.MODE
+    | ProfileMetricsTypeDistributionBy.THEME,
+    {
+        joinTable: string;
+        joinColumn: string;
+        targetTable: string;
+        requireNonEmptyName: boolean;
+    }
+> = {
+    [ProfileMetricsTypeDistributionBy.GENRE]: {
+        joinTable: "game_genres_game_genre",
+        joinColumn: "gameGenreId",
+        targetTable: "game_genre",
+        requireNonEmptyName: true,
+    },
+    [ProfileMetricsTypeDistributionBy.MODE]: {
+        joinTable: "game_game_modes_game_mode",
+        joinColumn: "gameModeId",
+        targetTable: "game_mode",
+        requireNonEmptyName: false,
+    },
+    [ProfileMetricsTypeDistributionBy.THEME]: {
+        joinTable: "game_themes_game_theme",
+        joinColumn: "gameThemeId",
+        targetTable: "game_theme",
+        requireNonEmptyName: true,
+    },
+};
 
 @Injectable()
 export class ProfileMetricsDistributionService {
-    constructor(
-        private readonly collectionsEntriesService: CollectionsEntriesService,
-        private readonly playtimeService: PlaytimeService,
-        private readonly gameRepositoryService: GameRepositoryService,
-        private readonly reviewsService: ReviewsService,
-    ) {}
+    constructor(private readonly dataSource: DataSource) {}
 
     async getYearDistribution(
         userId: string,
         dto: ProfileMetricsYearDistributionRequestDto,
         access?: LibraryAccess,
     ): Promise<ProfileMetricsYearDistributionResponseDto> {
-        if (access && !access.canViewLibrary) {
+        if (this.isLibraryHidden(access)) {
             return { distribution: [] };
         }
 
-        /**
-         * A map connecting a year (number) to a distribution item object.
-         */
-        const distributionMap = new Map<
-            number,
-            ProfileMetricsYearDistributionItem
-        >();
-
-        const [entries] =
-            await this.collectionsEntriesService.findAllByUserIdWithPermissions(
-                userId,
-                userId,
-                {
-                    limit: 9999999,
-                    offset: 0,
-                },
-            );
-        const collectionEntries = this.visibleEntries(entries, access);
-
-        const gameIds = collectionEntries.map((entry) => entry.gameId);
-
-        const [reviewedGames] =
-            await this.reviewsService.findAllByUserIdAndGameIds(
-                userId,
-                gameIds,
-            );
-
-        const isReviewed = (gameId: number) =>
-            reviewedGames.some((review) => review.gameId === gameId);
-
-        const incrementDistribution = (
-            year: number,
-            count: number,
-            isReviewed: boolean,
-        ) => {
-            const existing = distributionMap.get(year);
-            if (!existing) {
-                distributionMap.set(year, {
-                    year,
-                    count,
-                    reviewedCount: isReviewed ? 1 : 0,
-                });
-                return;
-            }
-            distributionMap.set(year, {
-                year,
-                count: existing.count + count,
-                reviewedCount: isReviewed
-                    ? (existing.reviewedCount ?? 0) + 1
-                    : existing.reviewedCount,
-            });
-        };
-
         switch (dto.by) {
             case ProfileMetricsYearDistributionBy.FINISH_YEAR: {
-                const finishedGames = collectionEntries.filter(
-                    (entry) => entry.finishedAt != undefined,
+                const filter = this.entryFilter(userId, access);
+                const rows = await this.dataSource.query<YearRow[]>(
+                    `SELECT YEAR(ce.finishedAt) AS year,
+                            COUNT(*) AS count,
+                            COUNT(r.id) AS reviewedCount
+                     FROM collection_entry ce
+                     LEFT JOIN review r ON r.collectionEntryId = ce.id
+                     WHERE ${filter.sql}
+                       AND ce.finishedAt IS NOT NULL
+                     GROUP BY YEAR(ce.finishedAt)
+                     ORDER BY year ASC`,
+                    filter.params,
                 );
-
-                for (const entry of finishedGames) {
-                    const finishYear = dayjs(entry.finishedAt).year();
-
-                    incrementDistribution(
-                        finishYear,
-                        1,
-                        isReviewed(entry.gameId),
-                    );
-                }
-                break;
+                return { distribution: this.mapYearRows(rows) };
             }
 
             case ProfileMetricsYearDistributionBy.RELEASE_YEAR: {
-                const gamesIds = collectionEntries.map((entry) => entry.gameId);
-                const games = await this.gameRepositoryService.findAllByIds({
-                    gameIds: gamesIds,
-                });
-
-                for (const game of games) {
-                    if (game.firstReleaseDate == undefined) {
-                        continue;
-                    }
-
-                    const releaseYear = dayjs(game.firstReleaseDate).year();
-                    incrementDistribution(releaseYear, 1, isReviewed(game.id));
-                }
-
-                break;
+                const filter = this.entryFilter(userId, access);
+                const rows = await this.dataSource.query<YearRow[]>(
+                    `SELECT YEAR(g.firstReleaseDate) AS year,
+                            COUNT(*) AS count,
+                            COUNT(r.id) AS reviewedCount
+                     FROM collection_entry ce
+                     INNER JOIN game g ON g.id = ce.gameId
+                     LEFT JOIN review r ON r.collectionEntryId = ce.id
+                     WHERE ${filter.sql}
+                       AND g.firstReleaseDate IS NOT NULL
+                     GROUP BY YEAR(g.firstReleaseDate)
+                     ORDER BY year ASC`,
+                    filter.params,
+                );
+                return { distribution: this.mapYearRows(rows) };
             }
 
             case ProfileMetricsYearDistributionBy.PLAYTIME: {
-                const [playtimes] = await this.playtimeService.findAllByUserId(
-                    userId,
-                    {
-                        limit: 9999999,
-                    },
-                    access,
-                );
-
-                for (const playtime of playtimes) {
-                    const registeredYear = dayjs(playtime.createdAt).year();
-
-                    incrementDistribution(
-                        registeredYear,
-                        playtime.totalPlaytimeSeconds,
-                        false,
-                    );
-                }
+                const hiddenLevels = hiddenVisibilityLevels(access);
+                // Anti-join uses IDX_collection_entry_library_game instead of materializing all entries.
+                const rows =
+                    hiddenLevels.length > 0
+                        ? await this.dataSource.query<YearRow[]>(
+                              `SELECT YEAR(up.createdAt) AS year,
+                                      COALESCE(SUM(up.totalPlaytimeSeconds), 0) AS count
+                               FROM user_playtime up
+                               LEFT JOIN collection_entry entry
+                                 ON entry.libraryUserId = up.profileUserId
+                                AND entry.gameId = up.gameId
+                                AND entry.visibility IN (${placeholders(hiddenLevels)})
+                               WHERE up.profileUserId = ?
+                                 AND entry.id IS NULL
+                               GROUP BY YEAR(up.createdAt)
+                               ORDER BY year ASC`,
+                              [...hiddenLevels, userId],
+                          )
+                        : await this.dataSource.query<YearRow[]>(
+                              `SELECT YEAR(up.createdAt) AS year,
+                                      COALESCE(SUM(up.totalPlaytimeSeconds), 0) AS count
+                               FROM user_playtime up
+                               WHERE up.profileUserId = ?
+                               GROUP BY YEAR(up.createdAt)
+                               ORDER BY year ASC`,
+                              [userId],
+                          );
+                return { distribution: this.mapYearRows(rows) };
             }
+
+            default:
+                return { distribution: [] };
         }
-
-        const orderedDistributionItems = Array.from(
-            distributionMap.values(),
-        ).toSorted((a, b) => {
-            return a.year - b.year;
-        });
-
-        return {
-            distribution: orderedDistributionItems,
-        };
     }
 
     async getTypeDistribution(
@@ -165,187 +177,171 @@ export class ProfileMetricsDistributionService {
         dto: ProfileMetricsTypeDistributionRequestDto,
         access?: LibraryAccess,
     ): Promise<ProfileMetricsTypeDistributionResponseDto> {
-        if (access && !access.canViewLibrary) {
+        if (this.isLibraryHidden(access)) {
             return { distribution: [] };
         }
 
-        /**
-         * Map connecting a criteriaId (e.g. game genre id) to an item object.
-         */
-        const distributionMap = new Map<
-            number,
-            ProfileMetricsTypeDistributionItem
-        >();
-
-        const collectionEntries: CollectionEntry[] = [];
-        if (dto.year) {
-            const startDate = dayjs().year(dto.year).startOf("year").toDate();
-            const endDate = dayjs().year(dto.year).endOf("year").toDate();
-            const entries =
-                await this.collectionsEntriesService.findAllByUserIdInPeriod(
-                    userId,
-                    { startDate, endDate },
-                );
-            collectionEntries.push(...this.visibleEntries(entries, access));
-        } else {
-            const [entries] =
-                await this.collectionsEntriesService.findAllByUserIdWithPermissions(
-                    userId,
-                    userId,
-                    {
-                        limit: 9999999,
-                        offset: 0,
-                    },
-                );
-
-            collectionEntries.push(...this.visibleEntries(entries, access));
-        }
-
-        const gameIds = collectionEntries.map((entry) => entry.gameId);
-
-        const isGameFinished = (gameId: number) =>
-            collectionEntries.some(
-                (entry) => entry.gameId === gameId && !!entry.finishedAt,
-            );
-
-        const incrementDistribution = (
-            id: number,
-            name: string,
-            isFinished: boolean,
-        ) => {
-            const existing = distributionMap.get(id);
-            if (!existing) {
-                distributionMap.set(id, {
-                    criteriaId: id,
-                    criteriaName: name,
-                    count: 1,
-                    finishedCount: isFinished ? 1 : 0,
-                });
-                return;
-            }
-
-            distributionMap.set(id, {
-                ...existing,
-                count: existing.count + 1,
-                finishedCount: isFinished
-                    ? existing.finishedCount + 1
-                    : existing.finishedCount,
-            });
-        };
+        const filter = this.entryFilter(userId, access, dto.year);
 
         switch (dto.by) {
             case ProfileMetricsTypeDistributionBy.CATEGORY: {
-                const games = await this.gameRepositoryService.findAllByIds({
-                    gameIds,
-                });
-
-                for (const game of games) {
-                    const categoryId = game.category.valueOf();
-                    const categoryName = getGameCategoryName(categoryId);
-                    incrementDistribution(categoryId, categoryName!, false);
-                }
-                break;
+                const rows = await this.dataSource.query<CategoryRow[]>(
+                    `SELECT g.category AS criteriaId,
+                            COUNT(*) AS count
+                     FROM collection_entry ce
+                     INNER JOIN game g ON g.id = ce.gameId
+                     WHERE ${filter.sql}
+                     GROUP BY g.category`,
+                    filter.params,
+                );
+                return {
+                    distribution: rows.map((row) => {
+                        const categoryId = Number(row.criteriaId);
+                        return {
+                            criteriaId: categoryId,
+                            criteriaName: getGameCategoryName(categoryId)!,
+                            count: Number(row.count),
+                            finishedCount: 0,
+                        };
+                    }),
+                };
             }
 
-            case ProfileMetricsTypeDistributionBy.GENRE: {
-                const games = await this.gameRepositoryService.findAllByIds({
-                    gameIds,
-                    relations: { genres: true },
-                });
-
-                for (const game of games) {
-                    if (!game.genres) continue;
-                    for (const genre of game.genres) {
-                        if (!genre.name) continue;
-                        incrementDistribution(
-                            genre.id,
-                            genre.name,
-                            isGameFinished(game.id),
-                        );
-                    }
-                }
-                break;
-            }
-
-            case ProfileMetricsTypeDistributionBy.MODE: {
-                const games = await this.gameRepositoryService.findAllByIds({
-                    gameIds,
-                    relations: {
-                        gameModes: true,
-                    },
-                });
-
-                for (const game of games) {
-                    for (const mode of game.gameModes!) {
-                        if (mode.name == undefined) continue;
-                        const criteriaId = mode.id;
-                        const criteriaName = mode.name;
-                        incrementDistribution(
-                            criteriaId,
-                            criteriaName,
-                            isGameFinished(game.id),
-                        );
-                    }
-                }
-                break;
-            }
-
+            case ProfileMetricsTypeDistributionBy.GENRE:
+            case ProfileMetricsTypeDistributionBy.MODE:
             case ProfileMetricsTypeDistributionBy.THEME: {
-                const games = await this.gameRepositoryService.findAllByIds({
-                    gameIds,
-                    relations: { themes: true },
-                });
-                for (const game of games) {
-                    for (const theme of game.themes ?? []) {
-                        if (!theme.name) continue;
-                        incrementDistribution(
-                            theme.id,
-                            theme.name,
-                            isGameFinished(game.id),
-                        );
-                    }
-                }
-                break;
+                const {
+                    joinTable,
+                    joinColumn,
+                    targetTable,
+                    requireNonEmptyName,
+                } = GAME_TAXONOMY_TABLES[dto.by];
+                const nameCondition = requireNonEmptyName
+                    ? "t.name IS NOT NULL AND t.name <> ''"
+                    : "t.name IS NOT NULL";
+                const rows = await this.dataSource.query<TypeRow[]>(
+                    `SELECT t.id AS criteriaId,
+                            t.name AS criteriaName,
+                            COUNT(*) AS count,
+                            COALESCE(SUM(ce.finishedAt IS NOT NULL), 0) AS finishedCount
+                     FROM collection_entry ce
+                     INNER JOIN ${joinTable} jt ON jt.gameId = ce.gameId
+                     INNER JOIN ${targetTable} t ON t.id = jt.${joinColumn}
+                     WHERE ${filter.sql}
+                       AND ${nameCondition}
+                     GROUP BY t.id, t.name`,
+                    filter.params,
+                );
+                return { distribution: this.mapTypeRows(rows) };
             }
 
             case ProfileMetricsTypeDistributionBy.PLATFORM: {
-                for (const entry of collectionEntries) {
-                    const isFinished = !!entry.finishedAt;
-                    for (const platform of entry.ownedPlatforms) {
-                        incrementDistribution(
-                            platform.id,
-                            platform.name,
-                            isFinished,
-                        );
-                    }
-                }
-                break;
+                const rows = await this.dataSource.query<TypeRow[]>(
+                    `SELECT op.id AS criteriaId,
+                            op.name AS criteriaName,
+                            COUNT(*) AS count,
+                            COALESCE(SUM(ce.finishedAt IS NOT NULL), 0) AS finishedCount
+                     FROM collection_entry ce
+                     INNER JOIN collection_entry_owned_platforms_game_platform opm
+                       ON opm.collectionEntryId = ce.id
+                     INNER JOIN game_platform op ON op.id = opm.gamePlatformId
+                     WHERE ${filter.sql}
+                     GROUP BY op.id, op.name`,
+                    filter.params,
+                );
+                return { distribution: this.mapTypeRows(rows) };
             }
-            case ProfileMetricsTypeDistributionBy.STATUS: {
-                for (const entry of collectionEntries) {
-                    const statusValues = Object.values(CollectionEntryStatus);
-                    const statusIndex = statusValues.indexOf(entry.status);
-                    const statusText =
-                        entry.status.charAt(0).toUpperCase() +
-                        entry.status.slice(1);
-                    incrementDistribution(statusIndex, statusText, false);
-                }
-            }
-        }
 
-        return {
-            distribution: Array.from(distributionMap.values()),
-        };
+            case ProfileMetricsTypeDistributionBy.STATUS: {
+                const rows = await this.dataSource.query<StatusRow[]>(
+                    `SELECT ce.status AS status,
+                            COUNT(*) AS count
+                     FROM collection_entry ce
+                     WHERE ${filter.sql}
+                     GROUP BY ce.status`,
+                    filter.params,
+                );
+                const statusValues = Object.values(CollectionEntryStatus);
+                return {
+                    distribution: rows.map((row) => ({
+                        criteriaId: statusValues.indexOf(row.status),
+                        criteriaName:
+                            row.status.charAt(0).toUpperCase() +
+                            row.status.slice(1),
+                        count: Number(row.count),
+                        finishedCount: 0,
+                    })),
+                };
+            }
+
+            default:
+                return { distribution: [] };
+        }
     }
 
-    /** Drops the entries a non-owner viewer may not see; owner-only callers pass no access. */
-    private visibleEntries(
-        entries: CollectionEntry[],
-        access?: LibraryAccess,
-    ): CollectionEntry[] {
-        if (!access) return entries;
-        return entries.filter((entry) =>
-            access.visibleEntryLevels.includes(entry.visibility),
+    private isLibraryHidden(access?: LibraryAccess): boolean {
+        return (
+            access != undefined &&
+            (!access.canViewLibrary || access.visibleEntryLevels.length === 0)
         );
+    }
+
+    private entryFilter(
+        userId: string,
+        access?: LibraryAccess,
+        year?: number,
+    ): { sql: string; params: unknown[] } {
+        const clauses = ["ce.libraryUserId = ?"];
+        const params: unknown[] = [userId];
+
+        if (access && hiddenVisibilityLevels(access).length > 0) {
+            clauses.push(
+                `ce.visibility IN (${placeholders(access.visibleEntryLevels)})`,
+            );
+            params.push(...access.visibleEntryLevels);
+        }
+
+        if (year) {
+            const startDate = dayjs().year(year).startOf("year").toDate();
+            const endDate = dayjs().year(year).endOf("year").toDate();
+            clauses.push(
+                `(ce.createdAt BETWEEN ? AND ?
+                    OR ce.startedAt BETWEEN ? AND ?
+                    OR ce.finishedAt BETWEEN ? AND ?
+                    OR ce.droppedAt BETWEEN ? AND ?
+                    OR ce.plannedAt BETWEEN ? AND ?)`,
+            );
+            params.push(
+                startDate,
+                endDate,
+                startDate,
+                endDate,
+                startDate,
+                endDate,
+                startDate,
+                endDate,
+                startDate,
+                endDate,
+            );
+        }
+
+        return { sql: clauses.join(" AND "), params };
+    }
+
+    private mapYearRows(rows: YearRow[]): ProfileMetricsYearDistributionItem[] {
+        return rows.map((row) => ({
+            year: Number(row.year),
+            count: Number(row.count),
+            reviewedCount: Number(row.reviewedCount ?? 0),
+        }));
+    }
+
+    private mapTypeRows(rows: TypeRow[]): ProfileMetricsTypeDistributionItem[] {
+        return rows.map((row) => ({
+            criteriaId: Number(row.criteriaId),
+            criteriaName: row.criteriaName,
+            count: Number(row.count),
+            finishedCount: Number(row.finishedCount),
+        }));
     }
 }

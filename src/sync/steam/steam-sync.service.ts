@@ -8,7 +8,10 @@ import { Cacheable } from "../../utils/cacheable";
 import { providerCall, ProviderSyncError } from "../provider-sync.error";
 import axios from "axios";
 import { cancellableProviderCall } from "../player-sync-attempt";
-import { GameStatsResponse } from "./steam-sync.types";
+import {
+    GameStatsResponse,
+    SteamPublishedFilesResponse,
+} from "./steam-sync.types";
 
 /** Owned-games entries carry `game.name` only when the request asked for app info. */
 export function steamGameName({ game }: { game: object }) {
@@ -55,7 +58,8 @@ export class SteamSyncService {
                         data?.response &&
                         Object.keys(data.response).length === 0 &&
                         (path === "/IPlayerService/GetOwnedGames/v1" ||
-                            path === "/IPlayerService/GetRecentlyPlayedGames/v1")
+                            path ===
+                                "/IPlayerService/GetRecentlyPlayedGames/v1")
                     )
                         throw new ProviderSyncError(
                             "unavailable",
@@ -235,5 +239,58 @@ export class SteamSyncService {
     @Cacheable(`${SteamSyncService.name}:complete-v1`, hours(24))
     public async getUserBadges(steamUserId: string) {
         return await this.client.getUserBadges(steamUserId);
+    }
+
+    /**
+     * A profile's public files filtered to screenshots (`filetype=4`), paginated. Profiles with
+     * no public screenshots return an empty `response`, not an error.
+     */
+    public async getPublicScreenshots(
+        steamUserId: string,
+        page: number,
+        perPage: number,
+    ): Promise<SteamPublishedFilesResponse> {
+        const key = this.configService.get<string>("STEAM_API_KEY");
+        if (!key) {
+            throw new ProviderSyncError(
+                "unavailable",
+                "Steam API key is not configured",
+            );
+        }
+
+        const { data } = await providerCall("Steam", () =>
+            axios.get<{
+                response?: {
+                    total?: number;
+                    publishedfiledetails?: SteamPublishedFilesResponse["items"];
+                };
+            }>(
+                "https://api.steampowered.com/IPublishedFileService/GetUserFiles/v1/",
+                {
+                    params: {
+                        key,
+                        steamid: steamUserId,
+                        appid: 0,
+                        filetype: 4,
+                        numperpage: perPage,
+                        page,
+                    },
+                    timeout: 30_000,
+                },
+            ),
+        );
+
+        const response = data?.response;
+        const details = response?.publishedfiledetails;
+        if (details !== undefined && !Array.isArray(details)) {
+            throw new ProviderSyncError(
+                "incomplete",
+                "Incomplete Steam screenshots response",
+            );
+        }
+        return {
+            total: Number(response?.total ?? 0),
+            items: details ?? [],
+        };
     }
 }

@@ -56,6 +56,8 @@ import { ProfilePresenceModule } from "./profile/profile-presence/profile-presen
 import { GuildModule } from "./guild/guild.module";
 import { RUNS_BACKGROUND_WORK } from "./utils/app-role";
 import { API_MAX_SELECT_MS, limitSelectTime } from "./utils/limit-select-time";
+import { TranslationModule } from "./translation/translation.module";
+import { CapturesModule } from "./captures/captures.module";
 
 /**
  * IMPORTANT: For any package that uses the "ioredis" module internally, make sure to use "forRootAsync".
@@ -219,6 +221,8 @@ import { API_MAX_SELECT_MS, limitSelectTime } from "./utils/limit-select-time";
         SupportersModule,
         ProfilePresenceModule,
         GuildModule,
+        TranslationModule,
+        CapturesModule,
     ],
     providers: [{ provide: APP_GUARD, useClass: AppThrottlerGuard }],
 })

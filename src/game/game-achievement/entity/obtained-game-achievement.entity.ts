@@ -21,6 +21,7 @@ import { GameExternalGame } from "../../external-game/entity/game-external-game.
 @Index(["profile", "externalGame"])
 @Index("IDX_obtained_game_achievement_profile_obtained", [
     "profileUserId",
+    "deletedAt",
     "obtainedAt",
 ])
 export class ObtainedGameAchievement extends BaseEntity {
