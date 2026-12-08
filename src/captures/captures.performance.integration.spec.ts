@@ -595,6 +595,7 @@ describe("captures endpoints performance (MySQL 8.4)", () => {
             {
                 update: async (_u: string, dto: any) => dto,
             } as unknown as SupporterPreferencesService,
+            source.getRepository(Game),
         );
 
         albumsService = new CapturesAlbumsService(
