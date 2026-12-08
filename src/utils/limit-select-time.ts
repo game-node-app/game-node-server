@@ -9,6 +9,19 @@ import type { MysqlDriver } from "typeorm/driver/mysql/MysqlDriver";
  */
 export const API_MAX_SELECT_MS = 5_000;
 
+/** Parses DB_POOL_SIZE into a positive integer for TypeORM's mysql2 connectionLimit, or undefined for the driver default. */
+export function parseDbPoolSize(value: string | undefined): number | undefined {
+    const trimmed = value?.trim();
+    if (!trimmed) return undefined;
+    const parsed = Number(trimmed);
+    if (!Number.isInteger(parsed) || parsed <= 0) {
+        throw new Error(
+            `Invalid DB_POOL_SIZE "${value}", expected a positive integer`,
+        );
+    }
+    return parsed;
+}
+
 const logger = new Logger("LimitSelectTime");
 
 /** MySQL aborts read-only SELECTs on this pool's connections after `ms` (ER_QUERY_TIMEOUT). */

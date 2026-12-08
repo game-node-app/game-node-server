@@ -55,7 +55,11 @@ import { SupportersModule } from "./supporters/supporters.module";
 import { ProfilePresenceModule } from "./profile/profile-presence/profile-presence.module";
 import { GuildModule } from "./guild/guild.module";
 import { RUNS_BACKGROUND_WORK } from "./utils/app-role";
-import { API_MAX_SELECT_MS, limitSelectTime } from "./utils/limit-select-time";
+import {
+    API_MAX_SELECT_MS,
+    limitSelectTime,
+    parseDbPoolSize,
+} from "./utils/limit-select-time";
 import { TranslationModule } from "./translation/translation.module";
 import { CapturesModule } from "./captures/captures.module";
 
@@ -84,6 +88,9 @@ import { CapturesModule } from "./captures/captures.module";
                     configService
                         .get<string>("TYPEORM_LOGGING")
                         ?.toLowerCase() === "true";
+                const poolSize = parseDbPoolSize(
+                    configService.get<string>("DB_POOL_SIZE"),
+                );
                 return {
                     // Fixes Bigint values being returned as string
                     // https://github.com/typeorm/typeorm/issues/2400#issuecomment-582643862
@@ -93,6 +100,7 @@ import { CapturesModule } from "./captures/captures.module";
                     retryAttempts: 999999,
                     host: process.env.DB_HOST,
                     port: parseInt(process.env.DB_PORT as string) as any,
+                    ...(poolSize ? { poolSize } : {}),
                     timezone: "Z",
                     // DATE columns (daily_puzzle.date) stay "YYYY-MM-DD"; as Dates they shift a day west of UTC.
                     dateStrings: ["DATE"],
