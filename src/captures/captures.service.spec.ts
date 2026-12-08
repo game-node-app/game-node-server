@@ -21,16 +21,19 @@ import {
     CAPTURE_STEAM_IMPORT_PAGE_SIZE,
     CAPTURE_SUPPORTER_QUOTA_BYTES,
     CaptureBulkAction,
+    CaptureMoment,
     CaptureProcessingStatus,
     CaptureSort,
     CaptureSource,
     CaptureVisibility,
+    GameCaptureSort,
 } from "./captures.constants";
 import { CapturesImageService } from "./captures-image.service";
 import { CapturesService } from "./captures.service";
 import {
     BulkCaptureActionDto,
     CaptureFeedQueryDto,
+    FindGameCapturesQueryDto,
     FindUserCapturesQueryDto,
     UploadCaptureBodyDto,
 } from "./dto/capture.dto";
@@ -55,6 +58,7 @@ type RepositoryMock = {
     update: jest.Mock;
     delete: jest.Mock;
     count: jest.Mock;
+    query: jest.Mock;
     createQueryBuilder: jest.Mock;
 };
 
@@ -71,6 +75,7 @@ function repositoryMock(): RepositoryMock {
         update: jest.fn(),
         delete: jest.fn(),
         count: jest.fn(),
+        query: jest.fn(),
         createQueryBuilder: jest.fn(),
     };
 }
@@ -90,6 +95,7 @@ function queryBuilderMock() {
         "addOrderBy",
         "offset",
         "limit",
+        "setParameters",
         "getRawOne",
         "getRawMany",
         "getOne",
@@ -277,6 +283,7 @@ describe("CapturesService", () => {
             repository.findOneBy.mockResolvedValue(null);
             repository.findAndCount.mockResolvedValue([[], 0]);
             repository.count.mockResolvedValue(0);
+            repository.query.mockResolvedValue([]);
             repository.update.mockResolvedValue({ affected: 0 });
             repository.delete.mockResolvedValue({ affected: 0 });
             repository.create.mockImplementation((value: unknown) => value);
@@ -906,6 +913,309 @@ describe("CapturesService", () => {
             expect(builder.limit).toHaveBeenCalledWith(
                 CAPTURE_JOURNAL_MAX_ITEMS,
             );
+        });
+    });
+
+    describe("game captures gallery", () => {
+        const gameCursor = (
+            sort: string,
+            likesCount: number,
+            createdAt: string,
+            id: string,
+        ) =>
+            Buffer.from(
+                `${sort}|${likesCount}|${createdAt}|${id}`,
+                "utf8",
+            ).toString("base64url");
+
+        const pageBuilder = () => {
+            const builder = queryBuilderMock();
+            builder.getRawAndEntities.mockResolvedValue({
+                entities: [],
+                raw: [],
+            });
+            repositories.capture.createQueryBuilder.mockReturnValue(builder);
+            return builder;
+        };
+
+        it("lists only public, ready captures of the requested game", async () => {
+            const builder = pageBuilder();
+
+            const result = await service.findAllForGame(
+                77,
+                {} as FindGameCapturesQueryDto,
+            );
+
+            expect(result).toEqual({
+                data: [],
+                nextCursor: null,
+                hasNextPage: false,
+            });
+            expect(builder.where).toHaveBeenCalledWith(
+                "capture.gameId = :gameId",
+                { gameId: 77 },
+            );
+            expect(builder.andWhere).toHaveBeenCalledWith(
+                "capture.visibility = :publicVisibility",
+                { publicVisibility: CaptureVisibility.PUBLIC },
+            );
+            expect(builder.andWhere).toHaveBeenCalledWith(
+                "capture.processingStatus = :captureReady",
+                { captureReady: CaptureProcessingStatus.READY },
+            );
+            // Public captures are viewer-independent: no follow/profile reads are needed.
+            expect(repositories.follow.findOne).not.toHaveBeenCalled();
+        });
+
+        it("filters the game gallery by moment", async () => {
+            const builder = pageBuilder();
+
+            await service.findAllForGame(77, {
+                moment: CaptureMoment.BOSS,
+            } as FindGameCapturesQueryDto);
+
+            expect(builder.andWhere).toHaveBeenCalledWith(
+                "JSON_CONTAINS(capture.moments, :momentJson)",
+                { momentJson: JSON.stringify(CaptureMoment.BOSS) },
+            );
+        });
+
+        it("pages the default trending sort by engagement-weighted recency with an offset", async () => {
+            const createdAt = "2026-01-01 11:59:59.999999";
+            const builder = pageBuilder();
+            builder.getRawAndEntities.mockResolvedValue({
+                entities: [
+                    captureMock({ id: "capture-1" }),
+                    captureMock({ id: "capture-2" }),
+                ],
+                raw: [
+                    { createdAtCursor: createdAt },
+                    { createdAtCursor: createdAt },
+                ],
+            });
+
+            const result = await service.findAllForGame(77, {
+                limit: 1,
+                offset: 5,
+            } as FindGameCapturesQueryDto);
+
+            expect(builder.orderBy).toHaveBeenCalledWith(
+                expect.stringContaining("TIMESTAMPDIFF"),
+                "DESC",
+            );
+            expect(builder.offset).toHaveBeenCalledWith(5);
+            expect(builder.limit).toHaveBeenCalledWith(2);
+            expect(result.hasNextPage).toBe(true);
+            expect(result.data.map((capture) => capture.id)).toEqual([
+                "capture-1",
+            ]);
+            // Trending has no stable keyset; the client pages it with `offset`.
+            expect(result.nextCursor).toBeNull();
+        });
+
+        it("pages the newest sort with a keyset cursor", async () => {
+            const cursorCreatedAt = "2026-01-01 12:00:00.123456";
+            const lastCreatedAt = "2026-01-01 11:59:59.999999";
+            const builder = pageBuilder();
+            builder.getRawAndEntities.mockResolvedValue({
+                entities: [
+                    captureMock({ id: "capture-1" }),
+                    captureMock({ id: "capture-2" }),
+                ],
+                raw: [
+                    { createdAtCursor: cursorCreatedAt },
+                    { createdAtCursor: lastCreatedAt },
+                ],
+            });
+
+            const result = await service.findAllForGame(77, {
+                sort: GameCaptureSort.NEWEST,
+                cursor: gameCursor(
+                    "newest",
+                    0,
+                    cursorCreatedAt,
+                    "00000000-0000-4000-8000-000000000001",
+                ),
+                limit: 1,
+            } as FindGameCapturesQueryDto);
+
+            expect(builder.orderBy).toHaveBeenCalledWith(
+                "capture.createdAt",
+                "DESC",
+            );
+            expect(builder.andWhere).toHaveBeenCalledWith(
+                "capture.createdAt <= :cursorCreatedAt AND (capture.createdAt < :cursorCreatedAt OR capture.id < :cursorId)",
+                {
+                    cursorCreatedAt,
+                    cursorId: "00000000-0000-4000-8000-000000000001",
+                },
+            );
+            expect(builder.offset).toHaveBeenCalledWith(0);
+            expect(builder.limit).toHaveBeenCalledWith(2);
+            expect(
+                Buffer.from(result.nextCursor!, "base64url").toString("utf8"),
+            ).toBe(`newest|0|${cursorCreatedAt}|capture-1`);
+        });
+
+        it("pages the most liked sort with its likes keyset", async () => {
+            const cursorCreatedAt = "2026-01-01 12:00:00.123456";
+            const lastCreatedAt = "2026-01-01 11:59:59.999999";
+            const builder = pageBuilder();
+            builder.getRawAndEntities.mockResolvedValue({
+                entities: [
+                    captureMock({ id: "capture-1", likesCount: 9 }),
+                    captureMock({ id: "capture-2", likesCount: 9 }),
+                ],
+                raw: [
+                    { createdAtCursor: cursorCreatedAt },
+                    { createdAtCursor: lastCreatedAt },
+                ],
+            });
+
+            const result = await service.findAllForGame(77, {
+                sort: GameCaptureSort.MOST_LIKED,
+                cursor: gameCursor(
+                    "most_liked",
+                    9,
+                    cursorCreatedAt,
+                    "00000000-0000-4000-8000-000000000001",
+                ),
+                limit: 1,
+            } as FindGameCapturesQueryDto);
+
+            expect(builder.orderBy).toHaveBeenCalledWith(
+                "capture.likesCount",
+                "DESC",
+            );
+            expect(builder.andWhere).toHaveBeenCalledWith(
+                "capture.likesCount <= :cursorLikes AND (capture.likesCount < :cursorLikes OR (capture.createdAt <= :cursorCreatedAt AND (capture.createdAt < :cursorCreatedAt OR capture.id < :cursorId)))",
+                {
+                    cursorLikes: 9,
+                    cursorCreatedAt,
+                    cursorId: "00000000-0000-4000-8000-000000000001",
+                },
+            );
+            expect(
+                Buffer.from(result.nextCursor!, "base64url").toString("utf8"),
+            ).toBe(`most_liked|9|${cursorCreatedAt}|capture-1`);
+        });
+
+        it("rejects a cursor on the trending sort", async () => {
+            pageBuilder();
+
+            await expect(
+                service.findAllForGame(77, {
+                    sort: GameCaptureSort.TRENDING,
+                    cursor: gameCursor(
+                        "newest",
+                        0,
+                        "2026-01-01 12:00:00.123456",
+                        "00000000-0000-4000-8000-000000000001",
+                    ),
+                } as FindGameCapturesQueryDto),
+            ).rejects.toBeInstanceOf(BadRequestException);
+        });
+
+        it("rejects a game cursor issued for another sort", async () => {
+            pageBuilder();
+
+            await expect(
+                service.findAllForGame(77, {
+                    sort: GameCaptureSort.NEWEST,
+                    cursor: gameCursor(
+                        "most_liked",
+                        4,
+                        "2026-01-01 12:00:00.123456",
+                        "00000000-0000-4000-8000-000000000001",
+                    ),
+                } as FindGameCapturesQueryDto),
+            ).rejects.toBeInstanceOf(BadRequestException);
+        });
+
+        it.each([0, -3, 1.5, Number.NaN])(
+            "rejects the invalid gameId %p",
+            async (gameId) => {
+                await expect(
+                    service.findAllForGame(
+                        gameId,
+                        {} as FindGameCapturesQueryDto,
+                    ),
+                ).rejects.toBeInstanceOf(BadRequestException);
+                await expect(
+                    service.getGameSummary(gameId),
+                ).rejects.toBeInstanceOf(BadRequestException);
+            },
+        );
+
+        it("summarizes visible captures, blurred count, playtime and moments for a viewer", async () => {
+            const builder = queryBuilderMock();
+            builder.getRawOne.mockResolvedValue({
+                total: "42",
+                spoilerHiddenCount: "7",
+            });
+            repositories.capture.createQueryBuilder.mockReturnValue(builder);
+            repositories.capture.query.mockResolvedValue([
+                { moment: CaptureMoment.FUNNY, count: "3" },
+                { moment: CaptureMoment.BOSS, count: "12" },
+                { moment: CaptureMoment.LANDSCAPE, count: "0" },
+            ]);
+            repositories.playtime.find.mockResolvedValue([
+                { gameId: 77, totalPlaytimeSeconds: 6000 },
+            ]);
+
+            const result = await service.getGameSummary(77, "viewer-1");
+
+            expect(result).toEqual({
+                total: 42,
+                spoilerHiddenCount: 7,
+                viewerPlaytimeMinutes: 100,
+                moments: [
+                    { moment: CaptureMoment.BOSS, count: 12 },
+                    { moment: CaptureMoment.FUNNY, count: 3 },
+                ],
+            });
+            expect(builder.where).toHaveBeenCalledWith(
+                "capture.gameId = :gameId",
+                { gameId: 77 },
+            );
+            expect(builder.andWhere).toHaveBeenCalledWith(
+                "capture.visibility = :publicVisibility",
+                { publicVisibility: CaptureVisibility.PUBLIC },
+            );
+            expect(builder.setParameters).toHaveBeenCalledWith({
+                viewerUserId: "viewer-1",
+                viewerPlaytimeMinutes: 100,
+                spoilerFlagThreshold: CAPTURE_COMMUNITY_SPOILER_FLAG_THRESHOLD,
+            });
+            // Moments come from the same visible set as the listing.
+            expect(repositories.capture.query).toHaveBeenCalledWith(
+                expect.stringContaining("JSON_TABLE"),
+                [77, CaptureVisibility.PUBLIC, CaptureProcessingStatus.READY],
+            );
+        });
+
+        it("counts an anonymous viewer's blurred captures without loading playtime", async () => {
+            const builder = queryBuilderMock();
+            builder.getRawOne.mockResolvedValue({
+                total: "9",
+                spoilerHiddenCount: "2",
+            });
+            repositories.capture.createQueryBuilder.mockReturnValue(builder);
+
+            const result = await service.getGameSummary(77);
+
+            expect(result).toEqual({
+                total: 9,
+                spoilerHiddenCount: 2,
+                viewerPlaytimeMinutes: null,
+                moments: [],
+            });
+            expect(repositories.playtime.find).not.toHaveBeenCalled();
+            expect(builder.setParameters).toHaveBeenCalledWith({
+                viewerUserId: null,
+                viewerPlaytimeMinutes: null,
+                spoilerFlagThreshold: CAPTURE_COMMUNITY_SPOILER_FLAG_THRESHOLD,
+            });
         });
     });
 
