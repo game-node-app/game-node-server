@@ -23,7 +23,10 @@ import {
     NotificationRootType,
 } from "../notifications/notifications-lifecycle.service";
 import { LibraryAccessService } from "../libraries/library-access.service";
-import { entryVisibilitySql } from "../libraries/library-visibility.constants";
+import {
+    entryVisibilitySql,
+    libraryGameVisibilitySql,
+} from "../libraries/library-visibility.constants";
 import { appendNotificationIntent } from "../notifications/notifications-outbox.service";
 import { ensureStatisticsTarget } from "./statistics-target.repository";
 import {
@@ -458,7 +461,7 @@ export class StatisticsService {
             for (const row of rows) add(row);
         } else if (sourceType === StatisticsSourceType.ACTIVITY) {
             const rows = await manager.query(
-                `SELECT id, postId, reviewId, collectionId, collectionEntryId, statisticsTargetId
+                `SELECT id, postId, reviewId, collectionId, collectionEntryId, obtainedGameAchievementActivityId, statisticsTargetId
                 FROM activity WHERE id IN (?)`,
                 [queryIds],
             );
@@ -501,16 +504,29 @@ export class StatisticsService {
         const reviewIds = distinct(rows.map((row) => row.reviewId));
         const collectionIds = distinct(rows.map((row) => row.collectionId));
         const entryIds = distinct(rows.map((row) => row.collectionEntryId));
+        const achievementActivityIds = distinct(
+            rows.map((row) => row.obtainedGameAchievementActivityId),
+        );
         const posts = await this.readAccessibleContentIds(manager, "post", postIds, viewerId);
         const reviews = await this.readAccessibleContentIds(manager, "review", reviewIds, viewerId);
         const collections = await this.readAccessibleCollectionIds(manager, collectionIds, viewerId);
         const entries = await this.readAccessibleCollectionEntryIds(manager, entryIds, viewerId);
+        const achievementActivities =
+            await this.readAccessibleObtainedGameAchievementActivityIds(
+                manager,
+                achievementActivityIds,
+                viewerId,
+            );
         return rows.filter(
             (row) =>
                 (!row.postId || posts.has(String(row.postId))) &&
                 (!row.reviewId || reviews.has(String(row.reviewId))) &&
                 (!row.collectionId || collections.has(String(row.collectionId))) &&
-                (!row.collectionEntryId || entries.has(String(row.collectionEntryId))),
+                (!row.collectionEntryId || entries.has(String(row.collectionEntryId))) &&
+                (!row.obtainedGameAchievementActivityId ||
+                    achievementActivities.has(
+                        String(row.obtainedGameAchievementActivityId),
+                    )),
         );
     }
 
@@ -533,7 +549,7 @@ export class StatisticsService {
             return new Set(rows.map((row: any) => String(row.id)));
         }
         const rows = await manager.query(
-            `SELECT id, postId, reviewId, collectionId, collectionEntryId
+            `SELECT id, postId, reviewId, collectionId, collectionEntryId, obtainedGameAchievementActivityId
             FROM activity WHERE id IN (?)`,
             [ids],
         );
@@ -575,6 +591,22 @@ export class StatisticsService {
         const rows = await manager.query(
             `SELECT e.id FROM collection_entry e
             WHERE e.id IN (?) AND ${entryVisibilitySql("e", "viewerId").replaceAll(":viewerId", "?")}`,
+            [ids, viewerId ?? null, viewerId ?? null],
+        );
+        return new Set(rows.map((row: any) => String(row.id)));
+    }
+
+    private async readAccessibleObtainedGameAchievementActivityIds(
+        manager: EntityManager,
+        ids: string[],
+        viewerId?: string,
+    ): Promise<Set<string>> {
+        if (!ids.length) return new Set();
+        // libraryGameVisibilitySql binds the viewer twice: owner and follower checks.
+        const rows = await manager.query(
+            `SELECT oga.id FROM obtained_game_achievement_activity oga
+            INNER JOIN game_external_game eg ON eg.id = oga.externalGameId
+            WHERE oga.id IN (?) AND ${libraryGameVisibilitySql("oga.profileUserId", "eg.gameId", "viewerId").replaceAll(":viewerId", "?")}`,
             [ids, viewerId ?? null, viewerId ?? null],
         );
         return new Set(rows.map((row: any) => String(row.id)));

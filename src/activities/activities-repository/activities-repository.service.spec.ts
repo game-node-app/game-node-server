@@ -21,6 +21,7 @@ describe("ActivitiesRepositoryService.findLatestBy visibility join gating", () =
                 andWhere: jest.fn().mockReturnThis(),
                 getMany: jest.fn().mockResolvedValue([]),
                 getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
+                getOne: jest.fn().mockResolvedValue(null),
                 getRawOne: jest.fn(async () => ({
                     cnt: String(counts[rawIdx++] ?? 0),
                 })),
@@ -49,7 +50,7 @@ describe("ActivitiesRepositoryService.findLatestBy visibility join gating", () =
         return { service, builders, managerBuilders };
     };
 
-    it("skips the collection_entry visibility join and uses getManyAndCount when filtering by a non-collection-entry type", async () => {
+    it("skips visibility predicates when filtering by an ungated activity type", async () => {
         const { service, builders, managerBuilders } = createFixture();
 
         await service.findLatest({ type: ActivityType.REVIEW, limit: 8 });
@@ -61,13 +62,106 @@ describe("ActivitiesRepositoryService.findLatestBy visibility join gating", () =
         expect(builders[0].getManyAndCount).toHaveBeenCalledTimes(1);
     });
 
+    it("applies both collection_entry and obtained_game_achievement visibility for unfiltered feeds", async () => {
+        const { service, builders } = createFixture();
+
+        await service.findLatest({ limit: 8 }, "viewer-1");
+
+        expect(builders[0].leftJoin).toHaveBeenCalledWith(
+            "activity.collectionEntry",
+            "entry",
+        );
+        expect(builders[0].andWhere).toHaveBeenCalledWith(
+            expect.stringContaining("collectionEntryActivityType"),
+            {
+                collectionEntryActivityType: ActivityType.COLLECTION_ENTRY,
+                viewerId: "viewer-1",
+            },
+        );
+        expect(builders[0].andWhere).toHaveBeenCalledWith(
+            expect.stringContaining("obtained_game_achievement_activity"),
+            {
+                obtainedGameAchievementActivityType:
+                    ActivityType.OBTAINED_GAME_ACHIEVEMENT,
+                viewerId: "viewer-1",
+            },
+        );
+    });
+
+    it("applies only collection_entry visibility for COLLECTION_ENTRY feeds", async () => {
+        const { service, builders } = createFixture();
+
+        await service.findLatest({
+            type: ActivityType.COLLECTION_ENTRY,
+            limit: 8,
+        });
+
+        expect(builders[0].leftJoin).toHaveBeenCalledWith(
+            "activity.collectionEntry",
+            "entry",
+        );
+        expect(builders[0].andWhere).toHaveBeenCalledTimes(1);
+        expect(builders[0].andWhere).toHaveBeenCalledWith(
+            expect.stringContaining("collectionEntryActivityType"),
+            {
+                collectionEntryActivityType: ActivityType.COLLECTION_ENTRY,
+                viewerId: null,
+            },
+        );
+    });
+
+    it("applies obtained_game_achievement visibility without joining collection_entry for achievement feeds", async () => {
+        const { service, builders } = createFixture();
+
+        await service.findLatest(
+            {
+                userId: "owner-1",
+                type: ActivityType.OBTAINED_GAME_ACHIEVEMENT,
+                limit: 8,
+            },
+            undefined,
+        );
+
+        expect(builders[0].leftJoin).not.toHaveBeenCalled();
+        expect(builders[0].andWhere).toHaveBeenCalledTimes(1);
+        expect(builders[0].andWhere).toHaveBeenCalledWith(
+            expect.stringContaining("obtained_game_achievement_activity"),
+            {
+                obtainedGameAchievementActivityType:
+                    ActivityType.OBTAINED_GAME_ACHIEVEMENT,
+                viewerId: null,
+            },
+        );
+    });
+
+    it("applies obtained_game_achievement visibility on detail lookups", async () => {
+        const { service, builders } = createFixture();
+
+        await expect(
+            service.findOneByOrFail({ where: { id: "act-1" } }, "viewer-2"),
+        ).rejects.toThrow("No activity found.");
+
+        expect(builders[0].leftJoin).toHaveBeenCalledWith(
+            "activity.collectionEntry",
+            "entry",
+        );
+        expect(builders[0].andWhere).toHaveBeenCalledWith(
+            expect.stringContaining("obtained_game_achievement_activity"),
+            {
+                obtainedGameAchievementActivityType:
+                    ActivityType.OBTAINED_GAME_ACHIEVEMENT,
+                viewerId: "viewer-2",
+            },
+        );
+    });
+
     it("splits page and subtraction counts and skips library join when no non-public profiles are hidden", async () => {
         const unfiltered = createFixture([100, 3], []);
         const [, unfilteredTotal] = await unfiltered.service.findLatest({
             limit: 8,
         });
         expect(unfilteredTotal).toBe(97);
-        expect(unfiltered.builders).toHaveLength(3);
+        expect(unfiltered.builders).toHaveLength(4);
         expect(unfiltered.managerBuilders).toHaveLength(1);
         const [pageQb, totalQb, hiddenEntryQb] = unfiltered.builders;
         expect(pageQb.leftJoin).toHaveBeenCalledWith(

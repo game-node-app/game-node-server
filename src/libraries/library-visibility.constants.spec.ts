@@ -6,7 +6,9 @@ import {
     LIBRARY_VISIBILITY_RANK,
     LibraryAudience,
     LibraryVisibility,
+    libraryGameVisibilitySql,
     levelsSatisfiedByAudience,
+    obtainedGameAchievementActivityVisibilitySql,
     visibleEntryLevels,
 } from "./library-visibility.constants";
 
@@ -99,5 +101,40 @@ describe("library visibility constants", () => {
                 );
             }
         }
+    });
+
+    it("builds libraryGameVisibilitySql with two viewer bindings and hidden-entry exclusion", () => {
+        const sql = libraryGameVisibilitySql(
+            "oga.profileUserId",
+            "eg.gameId",
+            "viewerId",
+        );
+
+        expect(sql.match(/:viewerId\b/g)).toHaveLength(2);
+        expect(sql).toContain("oga.profileUserId = :viewerId");
+        expect(sql).toContain("lv_profile.libraryVisibility IN ('public')");
+        expect(sql).toContain(
+            "lv_profile.libraryVisibility IN ('public', 'followers')",
+        );
+        expect(sql).toContain("lv_entry.visibility NOT IN ('public')");
+        expect(sql).toContain(
+            "lv_entry.visibility NOT IN ('public', 'followers')",
+        );
+        expect(sql).toContain("lv_entry.gameId = eg.gameId");
+    });
+
+    it("builds obtainedGameAchievementActivityVisibilitySql joining external games", () => {
+        const sql = obtainedGameAchievementActivityVisibilitySql(
+            "activity",
+            "viewerId",
+        );
+
+        expect(sql.match(/:viewerId\b/g)).toHaveLength(2);
+        expect(sql).toContain(
+            "lv_oga.id = activity.obtainedGameAchievementActivityId",
+        );
+        expect(sql).toContain(
+            "INNER JOIN game_external_game lv_eg ON lv_eg.id = lv_oga.externalGameId",
+        );
     });
 });
