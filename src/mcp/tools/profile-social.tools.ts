@@ -216,7 +216,7 @@ export class ProfileSocialTools implements McpToolsProvider {
                     source_id: z.string().min(1).max(64),
                     ...pagination,
                 },
-                handler: (_ctx, input) => this.listComments(input),
+                handler: (ctx, input) => this.listComments(ctx.userId, input),
             },
             {
                 name: "create_comment",
@@ -642,20 +642,26 @@ export class ProfileSocialTools implements McpToolsProvider {
         };
     }
 
-    private async listComments(input: {
-        source_type: CommentSourceType;
-        source_id: string;
-        limit: number;
-        page: number;
-    }): Promise<CallToolResult> {
+    private async listComments(
+        viewerId: string,
+        input: {
+            source_type: CommentSourceType;
+            source_id: string;
+            limit: number;
+            page: number;
+        },
+    ): Promise<CallToolResult> {
         return run(async () => {
             const offset = offsetOf(input);
-            const [comments, total] = await this.commentService.findAll({
-                sourceType: input.source_type,
-                sourceId: input.source_id,
-                offset,
-                limit: input.limit,
-            });
+            const [comments, total] = await this.commentService.findAll(
+                {
+                    sourceType: input.source_type,
+                    sourceId: input.source_id,
+                    offset,
+                    limit: input.limit,
+                },
+                viewerId,
+            );
             return ok({
                 total,
                 has_next_page: offset + input.limit < total,
@@ -703,6 +709,7 @@ export class ProfileSocialTools implements McpToolsProvider {
             const comment = await this.commentService.findOneByIdOrFail(
                 input.source_type,
                 input.comment_id,
+                viewerId,
             );
             if (comment.profileUserId !== viewerId) {
                 return fail("You can only edit your own comments.");
@@ -723,6 +730,7 @@ export class ProfileSocialTools implements McpToolsProvider {
             const comment = await this.commentService.findOneByIdOrFail(
                 input.source_type,
                 input.comment_id,
+                viewerId,
             );
             if (comment.profileUserId !== viewerId) {
                 return fail("You can only delete your own comments.");
