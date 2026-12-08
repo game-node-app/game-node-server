@@ -61,6 +61,16 @@ describe("Manticore 29.9.0 config, template rendering, and Compose definitions (
         expect(rendered).toContain(
             "sql_attr_multi     = bigint platform_ids from query; SELECT gameId, gamePlatformId FROM game_platform_games_game",
         );
+        expect(rendered).toContain(
+            "sql_query_range  = SELECT COALESCE(MIN(id), 0), COALESCE(MAX(id), 0) FROM game",
+        );
+        expect(rendered).toContain("sql_range_step   = 10000");
+        expect(rendered).not.toContain("FROM game AS names");
+        expect(rendered.match(/FROM game_alternative_name gan/g)).toHaveLength(
+            1,
+        );
+        expect(rendered.match(/BETWEEN \$start AND \$end/g)).toHaveLength(6);
+        expect(rendered.match(/STRAIGHT_JOIN game_/g)).toHaveLength(4);
     });
 
     it.each([
