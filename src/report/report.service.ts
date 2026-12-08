@@ -97,6 +97,7 @@ export class ReportService {
                 const comment = await this.commentService.findOneByIdOrFail(
                     CommentSourceType.REVIEW,
                     sourceId,
+                    userId,
                 );
                 createdReport.targetReviewCommentId = comment.id;
                 createdReport.targetProfileUserId = comment.profileUserId;
@@ -106,6 +107,7 @@ export class ReportService {
                 const comment = await this.commentService.findOneByIdOrFail(
                     CommentSourceType.ACTIVITY,
                     sourceId,
+                    userId,
                 );
                 createdReport.targetActivityCommentId = comment.id;
                 createdReport.targetProfileUserId = comment.profileUserId;
@@ -126,6 +128,7 @@ export class ReportService {
                 const postComment = await this.commentService.findOneByIdOrFail(
                     CommentSourceType.POST,
                     sourceId,
+                    userId,
                 );
                 createdReport.targetProfileUserId = postComment.profileUserId;
                 createdReport.targetPostCommentId = postComment.id;

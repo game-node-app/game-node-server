@@ -52,8 +52,14 @@ export class CommentController {
     })
     @HttpCode(HttpStatus.OK)
     @UseInterceptors(PaginationInterceptor)
-    async findAll(@Body() dto: FindAllCommentsDto) {
-        const result = await this.commentService.findAll(dto);
+    async findAll(
+        @Session() session: SessionContainer | undefined,
+        @Body() dto: FindAllCommentsDto,
+    ) {
+        const result = await this.commentService.findAll(
+            dto,
+            session?.getUserId(),
+        );
         return result;
     }
 
@@ -71,15 +77,21 @@ export class CommentController {
     })
     @Public()
     async findOneById(
+        @Session() session: SessionContainer | undefined,
         @Param("sourceType") sourceType: CommentSourceType,
         @Param("id") commentId: string,
     ) {
-        return this.commentService.findOneByIdOrFail(sourceType, commentId);
+        return this.commentService.findOneByIdOrFail(
+            sourceType,
+            commentId,
+            session?.getUserId(),
+        );
     }
 
     @Get(":sourceType/:id/children")
     @Public()
     async findAllChildrenById(
+        @Session() session: SessionContainer | undefined,
         @Param("sourceType") sourceType: CommentSourceType,
         @Param("id") commentId: string,
         @Query() dto: BaseFindDto<UserComment>,
@@ -88,6 +100,7 @@ export class CommentController {
             sourceType,
             commentId,
             dto,
+            session?.getUserId(),
         );
     }
 
