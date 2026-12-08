@@ -733,6 +733,15 @@ describe("captures endpoints performance (MySQL 8.4)", () => {
                     ),
             ],
             [
+                "GET /captures/user/:id (excludeAlbumId filter)",
+                () =>
+                    capturesService.findAllForUser(
+                        OWNER,
+                        { excludeAlbumId: mainAlbumId },
+                        OWNER,
+                    ),
+            ],
+            [
                 "GET /captures/user/:id (moment filter)",
                 () =>
                     capturesService.findAllForUser(
@@ -873,6 +882,48 @@ describe("captures endpoints performance (MySQL 8.4)", () => {
         const mostLiked = await walk(CaptureSort.MOST_LIKED);
         expect(mostLiked).toHaveLength(OWNER_CAPTURE_COUNT);
         expect(new Set(mostLiked).size).toBe(OWNER_CAPTURE_COUNT);
+    }, 120_000);
+
+    it("leaves a visible album's captures out of the album picker", async () => {
+        const walk = async (viewer?: string) => {
+            const seen: string[] = [];
+            let cursor: string | undefined;
+            for (let page = 0; page < 60; page++) {
+                const res = await capturesService.findAllForUser(
+                    OWNER,
+                    { excludeAlbumId: mainAlbumId, cursor, limit: 100 },
+                    viewer,
+                );
+                seen.push(...res.data.map((capture) => capture.id));
+                cursor = res.nextCursor ?? undefined;
+                if (!cursor) break;
+            }
+            return seen;
+        };
+        const albumCaptureIds = new Set(
+            ownerCaptureIds.slice(0, ITEMS_PER_ALBUM),
+        );
+
+        const forOwner = await walk(OWNER);
+        expect(forOwner).toHaveLength(OWNER_CAPTURE_COUNT - ITEMS_PER_ALBUM);
+        expect(forOwner.some((id) => albumCaptureIds.has(id))).toBe(false);
+
+        // A private album must not leak its items through the exclusion.
+        await source.query(
+            "UPDATE capture_album SET visibility = ? WHERE id = ?",
+            [CaptureVisibility.PRIVATE, mainAlbumId],
+        );
+        try {
+            const forAnonymous = await walk();
+            expect(
+                forAnonymous.filter((id) => albumCaptureIds.has(id)),
+            ).not.toHaveLength(0);
+        } finally {
+            await source.query(
+                "UPDATE capture_album SET visibility = ? WHERE id = ?",
+                [CaptureVisibility.PUBLIC, mainAlbumId],
+            );
+        }
     }, 120_000);
 
     it("lists saved captures with read-time visibility and keyset paging", async () => {
