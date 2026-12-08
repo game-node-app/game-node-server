@@ -45,6 +45,7 @@ import {
     hiddenNonPublicLibrarySql,
     LibraryVisibility,
     NON_PUBLIC_VISIBILITY_LEVELS,
+    obtainedGameAchievementActivityVisibilitySql,
 } from "../../libraries/library-visibility.constants";
 import { Profile } from "../../profile/entities/profile.entity";
 
@@ -264,16 +265,36 @@ export class ActivitiesRepositoryService {
     private applyViewerVisibility(
         activityQuery: SelectQueryBuilder<Activity>,
         viewerUserId?: string,
+        where?: FindManyOptions<Activity>["where"],
     ) {
-        // Entry visibility is checked for every viewer; the owner short-circuit is inside the SQL.
-        activityQuery.leftJoin("activity.collectionEntry", "entry").andWhere(
-            `(activity.type <> :collectionEntryActivityType
-                OR ${entryVisibilitySql("entry", "viewerId")})`,
-            {
-                collectionEntryActivityType: ActivityType.COLLECTION_ENTRY,
-                viewerId: viewerUserId ?? null,
-            },
-        );
+        const viewerId = viewerUserId ?? null;
+        if (this.includesActivityType(where, ActivityType.COLLECTION_ENTRY)) {
+            // Entry visibility is checked for every viewer; the owner short-circuit is inside the SQL.
+            activityQuery.leftJoin("activity.collectionEntry", "entry").andWhere(
+                `(activity.type <> :collectionEntryActivityType
+                    OR ${entryVisibilitySql("entry", "viewerId")})`,
+                {
+                    collectionEntryActivityType: ActivityType.COLLECTION_ENTRY,
+                    viewerId,
+                },
+            );
+        }
+        if (
+            this.includesActivityType(
+                where,
+                ActivityType.OBTAINED_GAME_ACHIEVEMENT,
+            )
+        ) {
+            activityQuery.andWhere(
+                `(activity.type <> :obtainedGameAchievementActivityType
+                    OR ${obtainedGameAchievementActivityVisibilitySql("activity", "viewerId")})`,
+                {
+                    obtainedGameAchievementActivityType:
+                        ActivityType.OBTAINED_GAME_ACHIEVEMENT,
+                    viewerId,
+                },
+            );
+        }
     }
 
     private getTargetGameId(activity: Activity): number | null {
@@ -430,14 +451,12 @@ export class ActivitiesRepositoryService {
         });
     }
 
-    private excludesCollectionEntryActivities(
+    private includesActivityType(
         where: FindManyOptions<Activity>["where"],
+        targetType: ActivityType,
     ): boolean {
-        if (!where || Array.isArray(where)) return false;
-        return (
-            typeof where.type === "string" &&
-            where.type !== ActivityType.COLLECTION_ENTRY
-        );
+        if (!where || Array.isArray(where)) return true;
+        return typeof where.type !== "string" || where.type === targetType;
     }
 
     private async countHiddenByLibrary(
@@ -529,15 +548,44 @@ export class ActivitiesRepositoryService {
                 viewerId,
             });
 
-        const [totalRow, hiddenEntryRow, hiddenByLibrary] = await Promise.all([
-            totalQuery.getRawOne<{ cnt: string }>(),
-            hiddenByEntryQuery.getRawOne<{ cnt: string }>(),
-            this.countHiddenByLibrary(where, viewerId),
-        ]);
+        const [totalRow, hiddenEntryRow, hiddenAchievement, hiddenByLibrary] =
+            await Promise.all([
+                totalQuery.getRawOne<{ cnt: string }>(),
+                hiddenByEntryQuery.getRawOne<{ cnt: string }>(),
+                this.includesActivityType(
+                    where,
+                    ActivityType.OBTAINED_GAME_ACHIEVEMENT,
+                )
+                    ? this.countHiddenAchievements(where, viewerId)
+                    : 0,
+                this.countHiddenByLibrary(where, viewerId),
+            ]);
 
         const total = Number(totalRow?.cnt ?? 0);
-        const hidden = Number(hiddenEntryRow?.cnt ?? 0) + hiddenByLibrary;
+        const hidden =
+            Number(hiddenEntryRow?.cnt ?? 0) + hiddenAchievement + hiddenByLibrary;
         return Math.max(0, total - hidden);
+    }
+
+    private async countHiddenAchievements(
+        where: FindManyOptions<Activity>["where"],
+        viewerId: string | null,
+    ): Promise<number> {
+        const row = await this.activitiesRepository
+            .createQueryBuilder("activity")
+            .setFindOptions({ where })
+            .select("COUNT(*)", "cnt")
+            .andWhere("activity.type = :obtainedGameAchievementActivityType", {
+                obtainedGameAchievementActivityType:
+                    ActivityType.OBTAINED_GAME_ACHIEVEMENT,
+            })
+            // COALESCE keeps the owner check from producing NULL for anonymous viewers.
+            .andWhere(
+                `NOT COALESCE(${obtainedGameAchievementActivityVisibilitySql("activity", "viewerId")}, 0)`,
+                { viewerId },
+            )
+            .getRawOne<{ cnt: string }>();
+        return Number(row?.cnt ?? 0);
     }
 
     async findLatestBy(
@@ -559,11 +607,21 @@ export class ActivitiesRepositoryService {
             })
             .offset(skip)
             .limit(take);
-        const needsVisibility = !this.excludesCollectionEntryActivities(
-            options.where,
-        );
+        const needsVisibility =
+            this.includesActivityType(
+                options.where,
+                ActivityType.COLLECTION_ENTRY,
+            ) ||
+            this.includesActivityType(
+                options.where,
+                ActivityType.OBTAINED_GAME_ACHIEVEMENT,
+            );
         if (needsVisibility) {
-            this.applyViewerVisibility(activityQuery, viewerUserId);
+            this.applyViewerVisibility(
+                activityQuery,
+                viewerUserId,
+                options.where,
+            );
         }
         const [activities, count] = needsVisibility
             ? await Promise.all([
