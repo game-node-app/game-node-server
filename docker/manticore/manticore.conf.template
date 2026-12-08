@@ -24,11 +24,16 @@ source games_source {
     sql_query_pre    = SET NAMES utf8mb4
     # shortcut: alias name fields cap at 16 MiB per game; add a build gate if catalog aliases can exceed this.
     sql_query_pre    = SET SESSION group_concat_max_len = 16777216
+    # Chunk indexing by game.id so each derived aggregation stays in memory and streams in gameId index order.
+    sql_query_range  = SELECT COALESCE(MIN(id), 0), COALESCE(MAX(id), 0) FROM game
+    sql_range_step   = 10000
     sql_query        = \
     SELECT game.id, \
-           gameNames.exact_names, \
-           gameNames.name_search, \
-           gameNames.alias_data_complete, \
+           CONCAT('gnnamebegin ', REGEXP_REPLACE(game.name, 'gnnamebegin|gnnameend|gnaliasboundary', 'gn mark', 1, 0, 'i'), ' gnnameend ', COALESCE(aliasData.exact_aliases, '')) AS exact_names, \
+           CONCAT(REGEXP_REPLACE(game.name, 'gnnamebegin|gnnameend|gnaliasboundary', 'gn mark', 1, 0, 'i'), ' gnaliasboundary ', COALESCE(aliasData.phrase_aliases, '')) AS name_search, \
+           CASE WHEN aliasData.gameId IS NULL THEN 1 \
+                WHEN (LENGTH(aliasData.exact_aliases) - LENGTH(REPLACE(aliasData.exact_aliases, 'gnnameend', ''))) / LENGTH('gnnameend') = aliasData.alias_count \
+                AND (LENGTH(aliasData.phrase_aliases) - LENGTH(REPLACE(aliasData.phrase_aliases, 'gnaliasboundary', ''))) / LENGTH('gnaliasboundary') = aliasData.alias_count THEN 1 ELSE 0 END AS alias_data_complete, \
            game.name, \
            game.slug, \
            game.category, \
@@ -40,54 +45,50 @@ source games_source {
            COALESCE(UNIX_TIMESTAMP(game.createdAt), 0)        AS created_at, \
            COALESCE(UNIX_TIMESTAMP(game.updatedAt), 0)        AS updated_at, \
            gameCover.url                                      AS cover_url, \
-           alternativeNames                                   AS alternative_names, \
-           platformsNames                                     AS platforms_names, \
-           platformsAbbreviations                             AS platforms_abbreviations, \
-           genresNames                                        AS genres_names, \
-           keywordsNames                                      AS keywords_names, \
-           themesNames                                        AS themes_names, \
+           aliasData.alternativeNames                         AS alternative_names, \
+           gamePlatform.platformsNames                        AS platforms_names, \
+           gamePlatform.platformsAbbreviations                AS platforms_abbreviations, \
+           gameGenre.genresNames                              AS genres_names, \
+           gameKeywords.keywordsNames                         AS keywords_names, \
+           gameTheme.themesNames                              AS themes_names, \
            COALESCE(gameLikes.metricValue, 0)                  AS num_likes, \
            COALESCE(gameViews.metricValue, 0)                  AS num_views, \
            'manticore'                                        AS source \
     FROM game \
              LEFT JOIN game_cover AS gameCover ON game.id = gameCover.gameId \
-             LEFT JOIN (SELECT names.id AS gameId, \
-                               CONCAT('gnnamebegin ', REGEXP_REPLACE(names.name, 'gnnamebegin|gnnameend|gnaliasboundary', 'gn mark', 1, 0, 'i'), ' gnnameend ', COALESCE(aliasData.exact_aliases, '')) AS exact_names, \
-                               CONCAT(REGEXP_REPLACE(names.name, 'gnnamebegin|gnnameend|gnaliasboundary', 'gn mark', 1, 0, 'i'), ' gnaliasboundary ', COALESCE(aliasData.phrase_aliases, '')) AS name_search, \
-                               CASE WHEN aliasData.gameId IS NULL THEN 1 \
-                                    WHEN (LENGTH(aliasData.exact_aliases) - LENGTH(REPLACE(aliasData.exact_aliases, 'gnnameend', ''))) / LENGTH('gnnameend') = aliasData.alias_count \
-                                    AND (LENGTH(aliasData.phrase_aliases) - LENGTH(REPLACE(aliasData.phrase_aliases, 'gnaliasboundary', ''))) / LENGTH('gnaliasboundary') = aliasData.alias_count THEN 1 ELSE 0 END AS alias_data_complete \
-                        FROM game AS names \
-                                 LEFT JOIN (SELECT safeNames.gameId, \
-                                                   GROUP_CONCAT(CONCAT('gnnamebegin ', safeNames.safe_name, ' gnnameend') ORDER BY safeNames.alias_id ASC SEPARATOR ' ') AS exact_aliases, \
-                                                   GROUP_CONCAT(CONCAT(safeNames.safe_name, ' gnaliasboundary') ORDER BY safeNames.alias_id ASC SEPARATOR ' ') AS phrase_aliases, \
-                                                   COUNT(*) AS alias_count \
-                                            FROM (SELECT gan.id AS alias_id, gan.gameId, \
-                                                         REGEXP_REPLACE(gan.name, 'gnnamebegin|gnnameend|gnaliasboundary', 'gn mark', 1, 0, 'i') AS safe_name \
-                                                  FROM game_alternative_name gan WHERE gan.name IS NOT NULL) AS safeNames \
-                                            GROUP BY safeNames.gameId) AS aliasData ON aliasData.gameId = names.id) AS gameNames ON gameNames.gameId = game.id \
-             LEFT JOIN (SELECT gan.gameId, GROUP_CONCAT(DISTINCT gan.name ORDER BY gan.id ASC SEPARATOR ', ') AS alternativeNames FROM game_alternative_name gan GROUP BY gan.gameId) \
-                       AS gameAlternativeName ON gameAlternativeName.gameId = game.id \
+             LEFT JOIN (SELECT gan.gameId, \
+                               GROUP_CONCAT(CONCAT('gnnamebegin ', REGEXP_REPLACE(gan.name, 'gnnamebegin|gnnameend|gnaliasboundary', 'gn mark', 1, 0, 'i'), ' gnnameend') ORDER BY gan.id ASC SEPARATOR ' ') AS exact_aliases, \
+                               GROUP_CONCAT(CONCAT(REGEXP_REPLACE(gan.name, 'gnnamebegin|gnnameend|gnaliasboundary', 'gn mark', 1, 0, 'i'), ' gnaliasboundary') ORDER BY gan.id ASC SEPARATOR ' ') AS phrase_aliases, \
+                               COUNT(*) AS alias_count, \
+                               GROUP_CONCAT(DISTINCT gan.name ORDER BY gan.id ASC SEPARATOR ', ') AS alternativeNames \
+                        FROM game_alternative_name gan \
+                        WHERE gan.gameId BETWEEN $start AND $end AND gan.name IS NOT NULL \
+                        GROUP BY gan.gameId) AS aliasData ON aliasData.gameId = game.id \
              LEFT JOIN (SELECT gpgg.gameId, \
                                GROUP_CONCAT(DISTINCT game_platform.name ORDER BY game_platform.id ASC SEPARATOR ', ')         AS platformsNames, \
                                GROUP_CONCAT(DISTINCT game_platform.abbreviation ORDER BY game_platform.id ASC SEPARATOR ', ') AS platformsAbbreviations \
-                        FROM game_platform \
-                                 INNER JOIN game_platform_games_game gpgg ON gpgg.gamePlatformId = game_platform.id \
+                        FROM game_platform_games_game gpgg \
+                                 STRAIGHT_JOIN game_platform ON game_platform.id = gpgg.gamePlatformId \
+                        WHERE gpgg.gameId BETWEEN $start AND $end \
                         GROUP BY gpgg.gameId) AS gamePlatform ON game.id = gamePlatform.gameId \
              LEFT JOIN (SELECT gggg.gameId, GROUP_CONCAT(DISTINCT game_genre.name ORDER BY game_genre.id ASC SEPARATOR ', ') AS genresNames \
-                        FROM game_genre \
-                                 INNER JOIN game_genres_game_genre gggg ON game_genre.id = gggg.gameGenreId \
+                        FROM game_genres_game_genre gggg \
+                                 STRAIGHT_JOIN game_genre ON game_genre.id = gggg.gameGenreId \
+                        WHERE gggg.gameId BETWEEN $start AND $end \
                         GROUP BY gggg.gameId) AS gameGenre ON gameGenre.gameId = game.id \
              LEFT JOIN (SELECT gkgk.gameId, GROUP_CONCAT(DISTINCT game_keyword.name ORDER BY game_keyword.id ASC SEPARATOR ', ') AS keywordsNames \
-                        FROM game_keyword \
-                                 INNER JOIN game_keywords_game_keyword gkgk ON game_keyword.id = gkgk.gameKeywordId \
+                        FROM game_keywords_game_keyword gkgk \
+                                 STRAIGHT_JOIN game_keyword ON game_keyword.id = gkgk.gameKeywordId \
+                        WHERE gkgk.gameId BETWEEN $start AND $end \
                         GROUP BY gkgk.gameId) AS gameKeywords ON gameKeywords.gameId = game.id \
              LEFT JOIN (SELECT gtgt.gameId, GROUP_CONCAT(DISTINCT game_theme.name ORDER BY game_theme.id ASC SEPARATOR ', ') AS themesNames \
-                        FROM game_theme \
-                                 INNER JOIN game_themes_game_theme gtgt ON game_theme.id = gtgt.gameThemeId \
+                        FROM game_themes_game_theme gtgt \
+                                 STRAIGHT_JOIN game_theme ON game_theme.id = gtgt.gameThemeId \
+                        WHERE gtgt.gameId BETWEEN $start AND $end \
                         GROUP BY gtgt.gameId) AS gameTheme ON gameTheme.gameId = game.id \
              LEFT JOIN metric_total AS gameLikes ON gameLikes.targetId = game.statisticsTargetId AND gameLikes.metricCode = 'likes_current' \
-             LEFT JOIN metric_total AS gameViews ON gameViews.targetId = game.statisticsTargetId AND gameViews.metricCode = 'views';
+             LEFT JOIN metric_total AS gameViews ON gameViews.targetId = game.statisticsTargetId AND gameViews.metricCode = 'views' \
+    WHERE game.id BETWEEN $start AND $end;
 
     sql_attr_timestamp = created_at
     sql_attr_timestamp = updated_at
