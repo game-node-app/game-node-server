@@ -745,6 +745,82 @@ describe("CapturesService", () => {
             );
         });
 
+        it("enforces album visibility and ownership when filtering a profile gallery by albumId", async () => {
+            const anonBuilder = queryBuilderMock();
+            anonBuilder.getRawAndEntities.mockResolvedValue({
+                entities: [],
+                raw: [],
+            });
+            repositories.capture.createQueryBuilder.mockReturnValueOnce(
+                anonBuilder,
+            );
+
+            await service.findAllForUser("author-1", {
+                albumId: "album-private",
+            } as FindUserCapturesQueryDto);
+
+            expect(anonBuilder.innerJoin).toHaveBeenCalledWith(
+                CaptureAlbum,
+                "album",
+                "album.id = albumItem.albumId AND album.profileUserId = :targetUserId AND album.visibility IN (:...albumVisibilityLevels)",
+                {
+                    targetUserId: "author-1",
+                    albumVisibilityLevels: [CaptureVisibility.PUBLIC],
+                },
+            );
+
+            const followerBuilder = queryBuilderMock();
+            followerBuilder.getRawAndEntities.mockResolvedValue({
+                entities: [],
+                raw: [],
+            });
+            repositories.follow.findOne.mockResolvedValueOnce({ id: 1 });
+            repositories.capture.createQueryBuilder.mockReturnValueOnce(
+                followerBuilder,
+            );
+
+            await service.findAllForUser(
+                "author-1",
+                { albumId: "album-followers" } as FindUserCapturesQueryDto,
+                "follower-1",
+            );
+
+            expect(followerBuilder.innerJoin).toHaveBeenCalledWith(
+                CaptureAlbum,
+                "album",
+                "album.id = albumItem.albumId AND album.profileUserId = :targetUserId AND album.visibility IN (:...albumVisibilityLevels)",
+                {
+                    targetUserId: "author-1",
+                    albumVisibilityLevels: [
+                        CaptureVisibility.PUBLIC,
+                        CaptureVisibility.FOLLOWERS,
+                    ],
+                },
+            );
+
+            const ownerBuilder = queryBuilderMock();
+            ownerBuilder.getRawAndEntities.mockResolvedValue({
+                entities: [],
+                raw: [],
+            });
+            repositories.capture.createQueryBuilder.mockReturnValueOnce(
+                ownerBuilder,
+            );
+
+            await service.findAllForUser(
+                "author-1",
+                { albumId: "album-private" } as FindUserCapturesQueryDto,
+                "author-1",
+            );
+
+            expect(ownerBuilder.innerJoin).toHaveBeenCalledWith(
+                CaptureAlbum,
+                "album",
+                "album.id = albumItem.albumId AND album.profileUserId = :targetUserId",
+                { targetUserId: "author-1" },
+            );
+        });
+
         it("pages the profile gallery with a keyset cursor", async () => {
             const createdAt = "2026-01-01 12:00:00.123456";
             const lastCreatedAt = "2026-01-01 11:59:59.999999";
