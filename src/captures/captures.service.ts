@@ -3145,6 +3145,21 @@ export class CapturesService {
                     : { targetUserId },
             );
         }
+        if (query.excludeAlbumId) {
+            // Only the target's albums the viewer may see can exclude, so the filter never reveals a hidden album's items.
+            qb.andWhere(
+                visibilityLevels
+                    ? "NOT EXISTS (SELECT 1 FROM capture_album_item excludedItem INNER JOIN capture_album excludedAlbum ON excludedAlbum.id = excludedItem.albumId AND excludedAlbum.profileUserId = :targetUserId AND excludedAlbum.visibility IN (:...excludedAlbumVisibilityLevels) WHERE excludedItem.albumId = :excludeAlbumId AND excludedItem.captureId = capture.id)"
+                    : "NOT EXISTS (SELECT 1 FROM capture_album_item excludedItem INNER JOIN capture_album excludedAlbum ON excludedAlbum.id = excludedItem.albumId AND excludedAlbum.profileUserId = :targetUserId WHERE excludedItem.albumId = :excludeAlbumId AND excludedItem.captureId = capture.id)",
+                {
+                    targetUserId,
+                    excludeAlbumId: query.excludeAlbumId,
+                    ...(visibilityLevels
+                        ? { excludedAlbumVisibilityLevels: visibilityLevels }
+                        : {}),
+                },
+            );
+        }
         if (query.search?.trim()) {
             const rawTrimmed = query.search.trim();
             const captionNeedle = `%${escapeLike(rawTrimmed)}%`;

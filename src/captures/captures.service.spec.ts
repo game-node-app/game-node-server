@@ -828,6 +828,52 @@ describe("CapturesService", () => {
             );
         });
 
+        it("excludes captures of a visible album for the album picker", async () => {
+            const anonBuilder = queryBuilderMock();
+            anonBuilder.getRawAndEntities.mockResolvedValue({
+                entities: [],
+                raw: [],
+            });
+            repositories.capture.createQueryBuilder.mockReturnValueOnce(
+                anonBuilder,
+            );
+
+            await service.findAllForUser("author-1", {
+                excludeAlbumId: "album-private",
+            } as FindUserCapturesQueryDto);
+
+            expect(anonBuilder.andWhere).toHaveBeenCalledWith(
+                expect.stringContaining(
+                    "excludedAlbum.visibility IN (:...excludedAlbumVisibilityLevels)",
+                ),
+                {
+                    targetUserId: "author-1",
+                    excludeAlbumId: "album-private",
+                    excludedAlbumVisibilityLevels: [CaptureVisibility.PUBLIC],
+                },
+            );
+
+            const ownerBuilder = queryBuilderMock();
+            ownerBuilder.getRawAndEntities.mockResolvedValue({
+                entities: [],
+                raw: [],
+            });
+            repositories.capture.createQueryBuilder.mockReturnValueOnce(
+                ownerBuilder,
+            );
+
+            await service.findAllForUser(
+                "author-1",
+                { excludeAlbumId: "album-private" } as FindUserCapturesQueryDto,
+                "author-1",
+            );
+
+            expect(ownerBuilder.andWhere).toHaveBeenCalledWith(
+                "NOT EXISTS (SELECT 1 FROM capture_album_item excludedItem INNER JOIN capture_album excludedAlbum ON excludedAlbum.id = excludedItem.albumId AND excludedAlbum.profileUserId = :targetUserId WHERE excludedItem.albumId = :excludeAlbumId AND excludedItem.captureId = capture.id)",
+                { targetUserId: "author-1", excludeAlbumId: "album-private" },
+            );
+        });
+
         it("pages the profile gallery with a keyset cursor", async () => {
             const createdAt = "2026-01-01 12:00:00.123456";
             const lastCreatedAt = "2026-01-01 11:59:59.999999";
