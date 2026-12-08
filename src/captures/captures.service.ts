@@ -2905,6 +2905,18 @@ export class CapturesService {
                 "albumItem",
                 "albumItem.captureId = capture.id AND albumItem.albumId = :albumId",
                 { albumId: query.albumId },
+            ).innerJoin(
+                CaptureAlbum,
+                "album",
+                visibilityLevels
+                    ? "album.id = albumItem.albumId AND album.profileUserId = :targetUserId AND album.visibility IN (:...albumVisibilityLevels)"
+                    : "album.id = albumItem.albumId AND album.profileUserId = :targetUserId",
+                visibilityLevels
+                    ? {
+                          targetUserId,
+                          albumVisibilityLevels: visibilityLevels,
+                      }
+                    : { targetUserId },
             );
         }
         if (query.search?.trim()) {
