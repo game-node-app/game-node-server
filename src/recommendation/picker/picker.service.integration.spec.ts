@@ -606,6 +606,49 @@ describe("Recommendation picker (MySQL)", () => {
         expect(statements).toBeLessThanOrEqual(6);
     });
 
+    it("returns the same daily picks from morning to night", async () => {
+        const morning = await service.daily(
+            USER,
+            new Date("2026-06-01T00:05:00.000Z"),
+        );
+        const evening = await service.daily(
+            USER,
+            new Date("2026-06-01T23:55:00.000Z"),
+        );
+        expect(evening).toEqual(morning);
+    });
+
+    it("prefers a better-rated, more popular game inside the longest-queued window", async () => {
+        await source.query(
+            "UPDATE game SET totalRating = ?, totalRatingCount = ? WHERE id = ?",
+            [99, 5_000, game(5)],
+        );
+        try {
+            const picks: number[] = [];
+            for (let day = 1; day <= 20; day++) {
+                const daily = await service.daily(
+                    USER,
+                    new Date(
+                        `2026-08-${String(day).padStart(2, "0")}T12:00:00.000Z`,
+                    ),
+                );
+                const queued = daily.items.find(
+                    (item) => item.kind === PickerDailyKind.LONGEST_QUEUED,
+                );
+                if (queued) picks.push(queued.gameId);
+            }
+            // Uniform picking would land on game(5) two or three times in 20 days.
+            expect(
+                picks.filter((gameId) => gameId === game(5)).length,
+            ).toBeGreaterThan(7);
+        } finally {
+            await source.query(
+                "UPDATE game SET totalRating = NULL, totalRatingCount = NULL WHERE id = ?",
+                [game(5)],
+            );
+        }
+    });
+
     it("hides snoozed games from every result until the snooze expires", async () => {
         await service.snooze(USER, game(0));
 
@@ -697,6 +740,95 @@ describe("Recommendation picker (MySQL)", () => {
                 game(8),
             ],
         );
+    });
+
+    it("keeps fallback longest-queued picks inside the ten-oldest window", async () => {
+        const extraGames = Array.from({ length: 8 }, (_, index) =>
+            game(13 + index),
+        );
+        const extraIds = extraGames.map(() => randomUUID());
+        await insertRows(
+            "collection_entry",
+            [
+                "id",
+                "libraryUserId",
+                "gameId",
+                "visibility",
+                "status",
+                "createdAt",
+                "plannedAt",
+            ],
+            extraIds.map((id, index) => [
+                id,
+                USER,
+                extraGames[index],
+                LibraryVisibility.Private,
+                CollectionEntryStatus.PLANNED,
+                daysAgo(1),
+                daysAgo(index + 1),
+            ]),
+        );
+        try {
+            // No short-session candidate and no affinity left, so the daily fill
+            // has to use the fallback for every pick.
+            await service.snooze(USER, game(0));
+            await service.snooze(USER, game(2));
+
+            const plannedAtByGame = new Map<number, string>([
+                [game(1), daysAgo(2_000)],
+                [game(3), daysAgo(20)],
+                [game(4), daysAgo(30)],
+                [game(5), daysAgo(40)],
+                [game(6), daysAgo(50)],
+                [game(7), daysAgo(60)],
+                [game(8), daysAgo(70)],
+                ...extraGames.map(
+                    (gameId, index) =>
+                        [gameId, daysAgo(index + 1)] as [number, string],
+                ),
+            ]);
+            const candidates = () =>
+                [...plannedAtByGame.entries()]
+                    .map(([gameId, plannedAt]) => ({ gameId, plannedAt }))
+                    .sort(
+                        (a, b) =>
+                            a.plannedAt.localeCompare(b.plannedAt) ||
+                            a.gameId - b.gameId,
+                    );
+
+            for (let day = 1; day <= 30; day++) {
+                const daily = await service.daily(
+                    USER,
+                    new Date(
+                        `2026-09-${String(day).padStart(2, "0")}T12:00:00.000Z`,
+                    ),
+                );
+                expect(daily.items).toHaveLength(3);
+                // Replay the picks: each one must be inside the ten oldest of
+                // the games still unpicked at that point.
+                const remaining = candidates();
+                for (const item of daily.items) {
+                    expect(item.kind).toBe(
+                        PickerDailyKind.LONGEST_QUEUED,
+                    );
+                    const position = remaining.findIndex(
+                        (candidate) => candidate.gameId === item.gameId,
+                    );
+                    expect(position).toBeGreaterThanOrEqual(0);
+                    expect(position).toBeLessThan(10);
+                    remaining.splice(position, 1);
+                }
+            }
+        } finally {
+            await source.query(
+                "DELETE FROM picker_snooze WHERE userId = ? AND gameId IN (?, ?)",
+                [USER, game(0), game(2)],
+            );
+            await source.query(
+                "DELETE FROM collection_entry WHERE id IN (?)",
+                [extraIds],
+            );
+        }
     });
 
     it("rejects a suggestion request for a game outside the library", async () => {

@@ -28,10 +28,13 @@ import {
     createSeededRandom,
     fitsPlaytime,
     hashSeed,
+    longestQueuedIndexes,
+    PICKER_DAILY_QUEUED_WINDOW,
     PICKER_DAILY_SHORT_SESSION_MAX_SECONDS,
     PICKER_MOOD_IDS,
     PICKER_PLAYTIME_MEDIUM_MAX_SECONDS,
     PICKER_PLAYTIME_SHORT_MAX_SECONDS,
+    pickerDrawQuality,
     pickerWeight,
     pickLongestQueuedIndex,
     weightedRandomIndex,
@@ -49,7 +52,10 @@ type PickerCandidate = {
     gameId: number;
     plannedAt: Date;
     totalRating: number | null;
+    ratingCount: number;
+    ownersCount: number;
     ttbMainSeconds: number | null;
+    ttbSubmitCount: number;
 };
 
 type Affinity = {
@@ -61,7 +67,10 @@ type CandidateRow = {
     gameId: number | string;
     plannedAt: Date | string;
     totalRating: number | string | null;
+    ratingCount: number | string | null;
+    ownersCount: number | string | null;
     ttbMainSeconds: number | string | null;
+    ttbSubmitCount: number | string | null;
 };
 
 function toDate(value: Date | string): Date {
@@ -71,6 +80,35 @@ function toDate(value: Date | string): Date {
 function toNumberOrNull(value: number | string | null): number | null {
     return value === null || value === undefined ? null : Number(value);
 }
+
+function toNumber(value: number | string | null): number {
+    return value === null || value === undefined ? 0 : Number(value);
+}
+
+function toCandidate(row: CandidateRow): PickerCandidate {
+    return {
+        gameId: Number(row.gameId),
+        plannedAt: toDate(row.plannedAt),
+        totalRating: toNumberOrNull(row.totalRating),
+        ratingCount: toNumber(row.ratingCount),
+        ownersCount: toNumber(row.ownersCount),
+        ttbMainSeconds: toNumberOrNull(row.ttbMainSeconds),
+        ttbSubmitCount: toNumber(row.ttbSubmitCount),
+    };
+}
+
+/**
+ * Popularity/confidence columns every candidate read adds to the row. They feed
+ * `pickerQuality`; without them the draw and `longest_queued` let an obscure
+ * game outrank a known one just for sitting in the queue. The owners count
+ * stops at the score's cap (15), so a game owned by thousands of libraries
+ * costs the same as one owned by fifteen.
+ */
+const QUALITY_COLUMNS = [
+    "COALESCE(game.totalRatingCount, game.aggregatedRatingCount) AS ratingCount",
+    "(SELECT COUNT(*) FROM (SELECT 1 FROM collection_entry owners WHERE owners.gameId = ce.gameId LIMIT 15) cappedOwners) AS ownersCount",
+    "COALESCE(ttb.submitCount, 0) AS ttbSubmitCount",
+];
 
 /**
  * "What to play?": filters, weighted draw, duel candidates, the per-day suggestions and the
@@ -101,7 +139,11 @@ export class RecommendationPickerService {
             .select("ce.gameId", "gameId")
             .addSelect("COALESCE(ce.plannedAt, ce.createdAt)", "plannedAt")
             .addSelect("game.totalRating", "totalRating")
-            .addSelect("ttb.hastilySeconds", "ttbMainSeconds")
+            .addSelect("ttb.hastilySeconds", "ttbMainSeconds");
+        for (const column of QUALITY_COLUMNS) {
+            query.addSelect(column);
+        }
+        query
             .where("ce.libraryUserId = :userId", { userId })
             .andWhere("ce.status IN (:...statuses)", { statuses })
             .andWhere(
@@ -179,12 +221,7 @@ export class RecommendationPickerService {
         ).getRawMany<CandidateRow>();
         return (
             rows
-                .map((row) => ({
-                    gameId: Number(row.gameId),
-                    plannedAt: toDate(row.plannedAt),
-                    totalRating: toNumberOrNull(row.totalRating),
-                    ttbMainSeconds: toNumberOrNull(row.ttbMainSeconds),
-                }))
+                .map(toCandidate)
                 // Stable order: the daily picks must not depend on the row order MySQL returns.
                 .sort((a, b) => a.gameId - b.gameId)
         );
@@ -269,7 +306,10 @@ export class RecommendationPickerService {
         gameId: number,
     ): Promise<PickerCandidate | null> {
         const [row]: CandidateRow[] = await this.dataSource.query(
-            `SELECT entry.gameId AS gameId, COALESCE(entry.plannedAt, entry.createdAt) AS plannedAt, game.totalRating AS totalRating, ttb.hastilySeconds AS ttbMainSeconds
+            `SELECT entry.gameId AS gameId, COALESCE(entry.plannedAt, entry.createdAt) AS plannedAt, game.totalRating AS totalRating,
+                    COALESCE(game.totalRatingCount, game.aggregatedRatingCount) AS ratingCount,
+                    (SELECT COUNT(*) FROM (SELECT 1 FROM collection_entry owners WHERE owners.gameId = entry.gameId LIMIT 15) cappedOwners) AS ownersCount,
+                    ttb.hastilySeconds AS ttbMainSeconds, COALESCE(ttb.submitCount, 0) AS ttbSubmitCount
              FROM collection_entry entry
              JOIN game ON game.id = entry.gameId
              LEFT JOIN game_time_to_beat ttb ON ttb.gameId = entry.gameId
@@ -278,12 +318,7 @@ export class RecommendationPickerService {
             [userId, gameId],
         );
         if (!row) return null;
-        return {
-            gameId: Number(row.gameId),
-            plannedAt: toDate(row.plannedAt),
-            totalRating: toNumberOrNull(row.totalRating),
-            ttbMainSeconds: toNumberOrNull(row.ttbMainSeconds),
-        };
+        return toCandidate(row);
     }
 
     private async findFriendsFinished(
@@ -376,13 +411,17 @@ export class RecommendationPickerService {
         now: Date,
     ): number[] {
         return candidates.map((candidate) =>
-            pickerWeight(
-                candidate.plannedAt,
-                candidate.totalRating,
-                affinity.has(candidate.gameId),
-                now,
-            ),
+            pickerWeight(candidate, affinity.has(candidate.gameId), now),
         );
+    }
+
+    /**
+     * Quality without the queue-time boost, used by the daily "longest queued"
+     * card: the entry still comes from the ten oldest, but the best game inside
+     * that window is the most likely one instead of a uniform pick.
+     */
+    private qualitiesFor(candidates: PickerCandidate[]): number[] {
+        return candidates.map((candidate) => pickerDrawQuality(candidate));
     }
 
     async getOptions(userId: string): Promise<PickerOptionsResponseDto> {
@@ -539,10 +578,13 @@ export class RecommendationPickerService {
             return { plannedCount, items: [] };
         }
 
-        const random = createSeededRandom(
-            hashSeed(`${userId}:${now.toISOString().slice(0, 10)}`),
-        );
-        const weights = this.weightsFor(candidates, affinity, now);
+        // The seed and the weights both use the UTC day, so the same picks are
+        // returned all day even as queue age keeps moving.
+        const day = now.toISOString().slice(0, 10);
+        const dayStart = new Date(`${day}T00:00:00.000Z`);
+        const random = createSeededRandom(hashSeed(`${userId}:${day}`));
+        const weights = this.weightsFor(candidates, affinity, dayStart);
+        const qualities = this.qualitiesFor(candidates);
         const remaining = candidates.map((_, index) => index);
         const picked = new Map<number, PickerDailyKind>();
 
@@ -574,6 +616,7 @@ export class RecommendationPickerService {
 
         const queuedIndex = pickLongestQueuedIndex(
             remaining.map((index) => candidates[index]),
+            remaining.map((index) => qualities[index]),
             random,
         );
         if (queuedIndex !== undefined) {
@@ -590,12 +633,25 @@ export class RecommendationPickerService {
             () => PickerDailyKind.MATCHES_YOU,
         );
 
-        // Filling a kind that had no candidate: "matches you" only when it really does.
+        // Filling a kind that had no candidate: affinity only when it really
+        // matches, and "longest queued" only from the ten-oldest window, so a
+        // fallback pick never carries a label its game does not satisfy.
         while (picked.size < DAILY_SIZE && remaining.length > 0) {
-            take(remaining, (index) =>
-                affinity.has(candidates[index].gameId)
-                    ? PickerDailyKind.MATCHES_YOU
-                    : PickerDailyKind.LONGEST_QUEUED,
+            const affinityIndexes = remaining.filter((index) =>
+                affinity.has(candidates[index].gameId),
+            );
+            if (affinityIndexes.length > 0) {
+                take(affinityIndexes, () => PickerDailyKind.MATCHES_YOU);
+                continue;
+            }
+            const windowPositions = longestQueuedIndexes(
+                remaining.map((index) => candidates[index]),
+                PICKER_DAILY_QUEUED_WINDOW,
+                remaining.map((index) => qualities[index]),
+            );
+            take(
+                windowPositions.map((position) => remaining[position]),
+                () => PickerDailyKind.LONGEST_QUEUED,
             );
         }
 
