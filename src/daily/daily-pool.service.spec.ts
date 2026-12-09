@@ -1,10 +1,34 @@
+import { Cache } from "@nestjs/cache-manager";
 import { DataSource } from "typeorm";
 import { DailyMode } from "./daily.constants";
 import { DailyPoolService, PRACTICE_POOL_TTL_MS } from "./daily-pool.service";
 
+const createMemoryCache = () => {
+    const store = new Map<string, { value: unknown; expiresAt: number }>();
+    const cache = {
+        get: jest.fn(async (key: string) => {
+            const entry = store.get(key);
+            if (!entry) return undefined;
+            if (entry.expiresAt <= Date.now()) {
+                store.delete(key);
+                return undefined;
+            }
+            return entry.value;
+        }),
+        set: jest.fn(async (key: string, value: unknown, ttl: number) => {
+            store.set(key, { value, expiresAt: Date.now() + ttl });
+        }),
+    };
+    return cache as unknown as Cache & {
+        get: jest.Mock;
+        set: jest.Mock;
+    };
+};
+
 describe("DailyPoolService practice pool", () => {
     let reserved: number[];
     let query: jest.Mock;
+    let cache: ReturnType<typeof createMemoryCache>;
     let pool: DailyPoolService;
     const rankingCalls = () =>
         query.mock.calls.filter(([sql]) => sql.includes("recognitionScore"))
@@ -20,39 +44,67 @@ describe("DailyPoolService practice pool", () => {
                 return reserved.map((gameId) => ({ gameId }));
             throw new Error(`Unexpected query: ${sql}`);
         });
-        pool = new DailyPoolService({ query } as unknown as DataSource);
+        cache = createMemoryCache();
+        pool = new DailyPoolService({ query } as unknown as DataSource, cache);
     });
     afterEach(() => jest.restoreAllMocks());
 
-    it("ranks once per mode and TTL while reading reservations on every start", async () => {
+    it("shares one ranked pool per mode and TTL across replicas via Redis while reading reservations on every start", async () => {
         const now = jest.spyOn(Date, "now").mockReturnValue(1_000);
+        const replica = new DailyPoolService(
+            { query } as unknown as DataSource,
+            cache,
+        );
         reserved = [1];
         expect(await pool.pickPractice(DailyMode.COVER)).toEqual({
             gameId: 2,
             meta: {},
         });
+        expect(cache.set).toHaveBeenCalledWith(
+            "daily:practice-pool:v1:cover",
+            [1, 2],
+            PRACTICE_POOL_TTL_MS,
+        );
+
         reserved = [2];
-        expect(await pool.pickPractice(DailyMode.COVER)).toEqual({
+        expect(await replica.pickPractice(DailyMode.COVER)).toEqual({
             gameId: 1,
             meta: {},
         });
         reserved = [1, 2];
-        expect(await pool.pickPractice(DailyMode.COVER)).toBeNull();
+        expect(await replica.pickPractice(DailyMode.COVER)).toBeNull();
         expect(rankingCalls()).toBe(1);
 
         await pool.pickPractice(DailyMode.SPECS);
         expect(rankingCalls()).toBe(2);
 
         now.mockReturnValue(1_000 + PRACTICE_POOL_TTL_MS);
-        await pool.pickPractice(DailyMode.COVER);
+        await replica.pickPractice(DailyMode.COVER);
         expect(rankingCalls()).toBe(3);
     });
 
-    it("retries a failed ranking on the next start", async () => {
+    it("deduplicates concurrent cache misses within a replica", async () => {
+        const [first, second] = await Promise.all([
+            pool.pickPractice(DailyMode.COVER),
+            pool.pickPractice(DailyMode.COVER),
+        ]);
+        expect(first).not.toBeNull();
+        expect(second).not.toBeNull();
+        expect(rankingCalls()).toBe(1);
+    });
+
+    it("retries a failed ranking on the next start without poisoning cache", async () => {
         query.mockRejectedValueOnce(new Error("timeout"));
         await expect(pool.pickPractice(DailyMode.COVER)).rejects.toThrow(
             "timeout",
         );
+        expect(cache.set).not.toHaveBeenCalled();
+        expect(await pool.pickPractice(DailyMode.COVER)).not.toBeNull();
+    });
+
+    it("fails open when Redis read or write errors", async () => {
+        cache.get.mockRejectedValueOnce(new Error("redis down"));
+        cache.set.mockRejectedValueOnce(new Error("redis down"));
         expect(await pool.pickPractice(DailyMode.COVER)).not.toBeNull();
     });
 });
