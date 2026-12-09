@@ -5,6 +5,7 @@ import {
     longestQueuedIndexes,
     PICKER_DAILY_QUEUED_WINDOW,
     PICKER_MOOD_IDS,
+    pickerQuality,
     pickerWeight,
     pickLongestQueuedIndex,
     weightedRandomIndex,
@@ -31,34 +32,113 @@ describe("picker selection helpers", () => {
         });
     });
 
+    describe("pickerQuality", () => {
+        it("starts at the floor for a game with no signal", () => {
+            expect(pickerQuality({})).toBe(0.25);
+        });
+
+        it("grows with rating count, owners, TTB submissions and the rating tier", () => {
+            expect(
+                pickerQuality({
+                    totalRating: 90,
+                    ratingCount: 5_000,
+                    ownersCount: 15,
+                    ttbSubmitCount: 30,
+                }),
+            ).toBeCloseTo(3.65);
+        });
+
+        it("caps every popularity signal at its saturation point", () => {
+            expect(
+                pickerQuality({
+                    ratingCount: 5_000,
+                    ownersCount: 15,
+                    ttbSubmitCount: 30,
+                }),
+            ).toBe(
+                pickerQuality({
+                    ratingCount: 50_000,
+                    ownersCount: 1_500,
+                    ttbSubmitCount: 3_000,
+                }),
+            );
+        });
+
+        it("applies the IGDB rating tier for 75, 80 and 85", () => {
+            expect(pickerQuality({ totalRating: 85 })).toBeCloseTo(1.05);
+            expect(pickerQuality({ totalRating: 80 })).toBeCloseTo(0.8);
+            expect(pickerQuality({ totalRating: 75 })).toBeCloseTo(0.55);
+            expect(pickerQuality({ totalRating: 74.9 })).toBeCloseTo(0.25);
+        });
+    });
+
     describe("pickerWeight", () => {
         const now = new Date("2026-06-01T00:00:00.000Z");
         const daysAgo = (days: number) =>
             new Date(now.getTime() - days * 86_400_000);
+        const obscure = { plannedAt: daysAgo(0) };
+        const popular = {
+            plannedAt: daysAgo(0),
+            totalRating: 90,
+            ratingCount: 5_000,
+            ownersCount: 15,
+            ttbSubmitCount: 30,
+        };
 
-        it("starts at the minimum for a game queued today", () => {
-            expect(pickerWeight(daysAgo(0), null, false, now)).toBe(1);
+        it("starts at the squared quality floor for a game queued today with no signal", () => {
+            expect(pickerWeight(obscure, false, now)).toBeCloseTo(0.0625);
+        });
+
+        it("rewards quality instead of queue age", () => {
+            const recentPopular = pickerWeight(popular, false, now);
+            const oldObscure = pickerWeight(
+                { plannedAt: daysAgo(3_650) },
+                false,
+                now,
+            );
+            const oldPopular = pickerWeight(
+                { ...popular, plannedAt: daysAgo(3_650) },
+                false,
+                now,
+            );
+
+            expect(recentPopular).toBeGreaterThan(oldObscure);
+            expect(oldPopular).toBeGreaterThan(recentPopular);
+        });
+
+        it("separates a known game from a no-signal one by a wide margin", () => {
+            expect(
+                pickerWeight(popular, false, now) /
+                    pickerWeight(obscure, false, now),
+            ).toBeGreaterThan(100);
         });
 
         it("grows with time in queue and saturates after 2 years", () => {
-            expect(pickerWeight(daysAgo(90), null, false, now)).toBe(1.5);
-            expect(pickerWeight(daysAgo(720), null, false, now)).toBe(5);
-            expect(pickerWeight(daysAgo(3_650), null, false, now)).toBe(5);
+            expect(
+                pickerWeight({ plannedAt: daysAgo(90) }, false, now),
+            ).toBeCloseTo(0.0625 * 1.2);
+            expect(
+                pickerWeight({ plannedAt: daysAgo(720) }, false, now),
+            ).toBeCloseTo(0.0625 * 2.6);
+            expect(
+                pickerWeight({ plannedAt: daysAgo(3_650) }, false, now),
+            ).toBeCloseTo(0.0625 * 2.6);
         });
 
-        it("adds affinity and the catalog rating", () => {
-            expect(pickerWeight(daysAgo(0), 85, true, now)).toBeCloseTo(3.85);
+        it("doubles the weight for a game with affinity", () => {
+            expect(pickerWeight(popular, true, now)).toBeCloseTo(
+                2 * pickerWeight(popular, false, now),
+            );
         });
 
         it("never goes below the minimum for a future plannedAt", () => {
             expect(
                 pickerWeight(
-                    new Date(now.getTime() + 86_400_000),
-                    null,
+                    { plannedAt: new Date(now.getTime() + 86_400_000) },
                     false,
                     now,
                 ),
-            ).toBe(1);
+            ).toBeCloseTo(0.0625);
         });
     });
 
@@ -125,12 +205,17 @@ describe("picker selection helpers", () => {
                 .slice(0, PICKER_DAILY_QUEUED_WINDOW)
                 .map((entry) => entry.gameId),
         );
+        const uniform = entries.map(() => 1);
         const daySeed = (day: number) =>
             createSeededRandom(
                 hashSeed(`user:2026-06-${String(day).padStart(2, "0")}`),
             );
         const pickForDay = (day: number) => {
-            const index = pickLongestQueuedIndex(entries, daySeed(day));
+            const index = pickLongestQueuedIndex(
+                entries,
+                uniform,
+                daySeed(day),
+            );
             return index === undefined ? undefined : entries[index].gameId;
         };
 
@@ -153,14 +238,38 @@ describe("picker selection helpers", () => {
             expect(picks.size).toBeGreaterThan(1);
         });
 
-        it("breaks plannedAt ties by gameId and tolerates an empty list", () => {
+        it("favors the best game inside the window instead of picking uniformly", () => {
+            const weights = entries.map(() => 0.25);
+            weights[3] = 3.85;
+
+            let best = 0;
+            let weakest = 0;
+            for (let seed = 0; seed < 400; seed++) {
+                const index = pickLongestQueuedIndex(
+                    entries,
+                    weights,
+                    createSeededRandom(seed),
+                );
+                if (index === 3) best++;
+                if (index === 0) weakest++;
+            }
+
+            expect(best).toBeGreaterThan(weakest * 3);
+        });
+
+        it("breaks plannedAt ties by score, then by gameId, and tolerates an empty list", () => {
             const tied = [3, 1, 2].map((gameId) => ({
                 gameId,
                 plannedAt: oldest,
             }));
             expect(longestQueuedIndexes(tied)).toEqual([1, 2, 0]);
-            expect(pickLongestQueuedIndex(tied, () => 0, 2)).toBe(1);
-            expect(pickLongestQueuedIndex([], () => 0)).toBeUndefined();
+            expect(longestQueuedIndexes(tied, undefined, [3.85, 0.25, 0.5])).toEqual([
+                0, 2, 1,
+            ]);
+            expect(
+                pickLongestQueuedIndex(tied, [1, 1, 1], () => 0),
+            ).toBe(1);
+            expect(pickLongestQueuedIndex([], [], () => 0)).toBeUndefined();
         });
     });
 

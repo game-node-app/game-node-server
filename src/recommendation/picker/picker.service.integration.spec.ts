@@ -606,6 +606,49 @@ describe("Recommendation picker (MySQL)", () => {
         expect(statements).toBeLessThanOrEqual(6);
     });
 
+    it("returns the same daily picks from morning to night", async () => {
+        const morning = await service.daily(
+            USER,
+            new Date("2026-06-01T00:05:00.000Z"),
+        );
+        const evening = await service.daily(
+            USER,
+            new Date("2026-06-01T23:55:00.000Z"),
+        );
+        expect(evening).toEqual(morning);
+    });
+
+    it("prefers a better-rated, more popular game inside the longest-queued window", async () => {
+        await source.query(
+            "UPDATE game SET totalRating = ?, totalRatingCount = ? WHERE id = ?",
+            [99, 5_000, game(5)],
+        );
+        try {
+            const picks: number[] = [];
+            for (let day = 1; day <= 20; day++) {
+                const daily = await service.daily(
+                    USER,
+                    new Date(
+                        `2026-08-${String(day).padStart(2, "0")}T12:00:00.000Z`,
+                    ),
+                );
+                const queued = daily.items.find(
+                    (item) => item.kind === PickerDailyKind.LONGEST_QUEUED,
+                );
+                if (queued) picks.push(queued.gameId);
+            }
+            // Uniform picking would land on game(5) two or three times in 20 days.
+            expect(
+                picks.filter((gameId) => gameId === game(5)).length,
+            ).toBeGreaterThan(7);
+        } finally {
+            await source.query(
+                "UPDATE game SET totalRating = NULL, totalRatingCount = NULL WHERE id = ?",
+                [game(5)],
+            );
+        }
+    });
+
     it("hides snoozed games from every result until the snooze expires", async () => {
         await service.snooze(USER, game(0));
 
