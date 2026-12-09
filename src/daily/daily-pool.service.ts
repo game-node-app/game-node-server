@@ -1,4 +1,5 @@
-import { Injectable } from "@nestjs/common";
+import { Inject, Injectable, Optional } from "@nestjs/common";
+import { CACHE_MANAGER, Cache } from "@nestjs/cache-manager";
 import { DataSource } from "typeorm";
 import { DailyMode, dailyToday, mondayOf } from "./daily.constants";
 import { DailyPuzzleMeta } from "./entity/daily-puzzle.entity";
@@ -57,20 +58,24 @@ export interface DailyPoolWindow {
 export const DAILY_POOL_WINDOW: DailyPoolWindow = { offset: 0, size: 500 };
 /** Weekly challenges draw from positions 501-2,500, leaving the most recognizable games to the daily. */
 export const WEEKLY_POOL_WINDOW: DailyPoolWindow = { offset: 500, size: 2000 };
-/** How long one practice ranking is shared before it is rebuilt. */
+/** How long one practice ranking is shared in Redis before it is rebuilt. */
 export const PRACTICE_POOL_TTL_MS = 10 * 60 * 1000;
+const PRACTICE_POOL_CACHE_PREFIX = "daily:practice-pool:v1";
 /** Ranked games fetched past the pool so dropping reserved answers still leaves a full pool. */
 const PRACTICE_POOL_MARGIN = 100;
 
 @Injectable()
 export class DailyPoolService {
-    /** Practice starts are public, so they share one ranking per mode instead of scanning `game` each time. */
-    private readonly practicePools = new Map<
+    /** Deduplicates concurrent cache misses within one replica; the ranked pool itself lives in Redis. */
+    private readonly inflightPracticePools = new Map<
         DailyMode,
-        { ids: Promise<number[]>; expiresAt: number }
+        Promise<number[]>
     >();
 
-    constructor(private readonly dataSource: DataSource) {}
+    constructor(
+        private readonly dataSource: DataSource,
+        @Optional() @Inject(CACHE_MANAGER) private readonly cache?: Cache,
+    ) {}
 
     /** Picks a random eligible game for `mode` on `date`, or `null` when none is left. */
     async pick(
@@ -117,28 +122,37 @@ export class DailyPoolService {
         );
     }
 
-    private practicePool(mode: DailyMode): Promise<number[]> {
-        const cached = this.practicePools.get(mode);
-        if (cached && cached.expiresAt > Date.now()) return cached.ids;
-        const ids = this.rankedIds(
-            mode,
-            {
-                offset: 0,
-                size: DAILY_POOL_WINDOW.size + PRACTICE_POOL_MARGIN,
-            },
-            "",
-            [],
-        );
-        this.practicePools.set(mode, {
-            ids,
-            expiresAt: Date.now() + PRACTICE_POOL_TTL_MS,
-        });
-        // A failed load is retried by the next start instead of being served from the cache.
-        ids.catch(() => {
-            if (this.practicePools.get(mode)?.ids === ids)
-                this.practicePools.delete(mode);
-        });
-        return ids;
+    private async practicePool(mode: DailyMode): Promise<number[]> {
+        const cacheKey = `${PRACTICE_POOL_CACHE_PREFIX}:${mode}`;
+        const cached = await this.cache
+            ?.get<number[]>(cacheKey)
+            .catch(() => undefined);
+        if (Array.isArray(cached)) return cached;
+
+        const inflight = this.inflightPracticePools.get(mode);
+        if (inflight) return inflight;
+
+        const load = (async () => {
+            try {
+                const ranked = await this.rankedIds(
+                    mode,
+                    {
+                        offset: 0,
+                        size: DAILY_POOL_WINDOW.size + PRACTICE_POOL_MARGIN,
+                    },
+                    "",
+                    [],
+                );
+                await this.cache
+                    ?.set(cacheKey, ranked, PRACTICE_POOL_TTL_MS)
+                    .catch(() => undefined);
+                return ranked;
+            } finally {
+                this.inflightPracticePools.delete(mode);
+            }
+        })();
+        this.inflightPracticePools.set(mode, load);
+        return load;
     }
 
     /** True once the ascending-ID IGDB sweep has populated `totalRatingCount` on 2020+ games. */
