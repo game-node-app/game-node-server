@@ -60,23 +60,106 @@ export function fitsPlaytime(
 const MS_PER_DAY = 86_400_000;
 
 /**
- * 1 + up to 4 for time in queue (saturates at 2 years) + 2 for affinity + the catalog rating.
+ * Signals the picker scores a game with. They mirror the recognition score the
+ * Daily pool already ranks games by (`daily-pool.service.ts`): IGDB rating
+ * counts, how many libraries own the game and time-to-beat submissions. Their
+ * caps keep a single signal from dominating.
+ */
+export type PickerQualitySignals = {
+    totalRating?: number | null;
+    ratingCount?: number | null;
+    ownersCount?: number | null;
+    ttbSubmitCount?: number | null;
+};
+
+/** A game with no signal at all still keeps a small chance of being picked. */
+const PICKER_QUALITY_FLOOR = 0.25;
+const PICKER_RATING_COUNT_SATURATION = 5_000;
+const PICKER_OWNERS_SATURATION = 15;
+const PICKER_TTB_SUBMITS_SATURATION = 30;
+/** Queue time is worth up to 160% extra after two years; it cannot carry a no-signal game. */
+const PICKER_QUEUE_STEP_DAYS = 180;
+const PICKER_QUEUE_MAX_STEPS = 4;
+const PICKER_QUEUE_BONUS = 0.4;
+/** A game the user already proved to like (similar to a 4+ review) draws twice as often. */
+const PICKER_AFFINITY_MULTIPLIER = 2;
+/**
+ * The quality score is squared before drawing. It keeps every game eligible
+ * (no hard floor) while sharply preferring known, well-rated games over
+ * no-signal ones: a 0.25-floor game vs a 3.65 one goes from 15x to 213x apart.
+ */
+const PICKER_QUALITY_EXPONENT = 2;
+
+function cappedRatio(
+    value: number | null | undefined,
+    saturation: number,
+): number {
+    return Math.min(Math.max(Number(value ?? 0), 0), saturation) / saturation;
+}
+
+function ratingCountScore(signals: PickerQualitySignals): number {
+    const count = Math.max(Number(signals.ratingCount ?? 0), 0);
+    // Logarithmic, so 5,000 ratings is the ceiling and a 100-rating game is still recognized.
+    return (
+        Math.min(
+            Math.log1p(count) / Math.log1p(PICKER_RATING_COUNT_SATURATION),
+            1,
+        ) * 1.2
+    );
+}
+
+function ratingTierBonus(rating: number | null | undefined): number {
+    if (rating === null || rating === undefined) return 0;
+    if (rating >= 85) return 0.8;
+    if (rating >= 80) return 0.55;
+    if (rating >= 75) return 0.3;
+    return 0;
+}
+
+/**
+ * Popularity and relevance of a planned game: IGDB rating count, owners, TTB
+ * submissions and the IGDB rating tier. Sits around 0.25 (no signal) to ~3.65
+ * (a well-rated, popular game), so the popularity/relevance signal outweighs
+ * the queue-time bonus instead of the other way around.
+ */
+export function pickerQuality(signals: PickerQualitySignals): number {
+    return (
+        PICKER_QUALITY_FLOOR +
+        ratingCountScore(signals) +
+        cappedRatio(signals.ownersCount, PICKER_OWNERS_SATURATION) * 0.9 +
+        cappedRatio(signals.ttbSubmitCount, PICKER_TTB_SUBMITS_SATURATION) *
+            0.5 +
+        ratingTierBonus(signals.totalRating)
+    );
+}
+
+/** Quality used by the draws: the recognition score squared (see the exponent). */
+export function pickerDrawQuality(signals: PickerQualitySignals): number {
+    return pickerQuality(signals) ** PICKER_QUALITY_EXPONENT;
+}
+
+/**
+ * Draw weight: quality boosted by time in queue (up to 2.6x, saturating at two
+ * years) and doubled for affinity. A low-rated, unknown game can no longer beat
+ * a well-rated, popular one just for being old.
  */
 export function pickerWeight(
-    plannedAt: Date,
-    totalRating: number | null | undefined,
+    signals: PickerQualitySignals & { plannedAt: Date },
     hasAffinity: boolean,
     now: Date = new Date(),
 ): number {
     const daysInQueue = Math.max(
         0,
-        (now.getTime() - plannedAt.getTime()) / MS_PER_DAY,
+        (now.getTime() - signals.plannedAt.getTime()) / MS_PER_DAY,
     );
-    return (
+    const queueMultiplier =
         1 +
-        Math.min(daysInQueue / 180, 4) +
-        (hasAffinity ? 2 : 0) +
-        (totalRating ?? 0) / 100
+        Math.min(daysInQueue / PICKER_QUEUE_STEP_DAYS, PICKER_QUEUE_MAX_STEPS) *
+            PICKER_QUEUE_BONUS;
+    return (
+        pickerDrawQuality(signals) *
+        queueMultiplier *
+        (hasAffinity ? PICKER_AFFINITY_MULTIPLIER : 1)
     );
 }
 
@@ -116,10 +199,14 @@ export function weightedRandomIndex(
     return weights.length - 1;
 }
 
-/** Indexes of the `window` entries queued longest; `gameId` breaks `plannedAt` ties. */
+/**
+ * Indexes of the `window` entries queued longest. Ties on `plannedAt` break by
+ * `scores` (best first) when given, then by `gameId`.
+ */
 export function longestQueuedIndexes(
     entries: Array<{ plannedAt: Date; gameId: number }>,
     window: number = PICKER_DAILY_QUEUED_WINDOW,
+    scores?: number[],
 ): number[] {
     return entries
         .map((_, index) => index)
@@ -127,20 +214,31 @@ export function longestQueuedIndexes(
             (a, b) =>
                 entries[a].plannedAt.getTime() -
                     entries[b].plannedAt.getTime() ||
+                (scores ? scores[b] - scores[a] : 0) ||
                 entries[a].gameId - entries[b].gameId,
         )
         .slice(0, Math.max(0, window));
 }
 
-/** One of the `window` longest-queued entries, drawn from the seeded daily random. */
+/**
+ * One of the `window` longest-queued entries, drawn with `weights` (quality,
+ * not queue time) from the seeded daily random, so the card keeps the "longest
+ * in the queue" framing but favors relevant games inside that window instead of
+ * picking an obscure one uniformly.
+ */
 export function pickLongestQueuedIndex(
     entries: Array<{ plannedAt: Date; gameId: number }>,
+    weights: number[],
     random: () => number,
     window: number = PICKER_DAILY_QUEUED_WINDOW,
 ): number | undefined {
-    const oldest = longestQueuedIndexes(entries, window);
+    const oldest = longestQueuedIndexes(entries, window, weights);
     if (oldest.length === 0) return undefined;
-    return oldest[Math.floor(random() * oldest.length)];
+    const position = weightedRandomIndex(
+        oldest.map((index) => Math.max(weights[index] ?? 0, Number.EPSILON)),
+        random,
+    );
+    return oldest[position];
 }
 
 /** `count` distinct indexes, drawn without replacement and proportionally to `weights`. */
