@@ -28,6 +28,8 @@ import {
     createSeededRandom,
     fitsPlaytime,
     hashSeed,
+    longestQueuedIndexes,
+    PICKER_DAILY_QUEUED_WINDOW,
     PICKER_DAILY_SHORT_SESSION_MAX_SECONDS,
     PICKER_MOOD_IDS,
     PICKER_PLAYTIME_MEDIUM_MAX_SECONDS,
@@ -631,12 +633,25 @@ export class RecommendationPickerService {
             () => PickerDailyKind.MATCHES_YOU,
         );
 
-        // Filling a kind that had no candidate: "matches you" only when it really does.
+        // Filling a kind that had no candidate: affinity only when it really
+        // matches, and "longest queued" only from the ten-oldest window, so a
+        // fallback pick never carries a label its game does not satisfy.
         while (picked.size < DAILY_SIZE && remaining.length > 0) {
-            take(remaining, (index) =>
-                affinity.has(candidates[index].gameId)
-                    ? PickerDailyKind.MATCHES_YOU
-                    : PickerDailyKind.LONGEST_QUEUED,
+            const affinityIndexes = remaining.filter((index) =>
+                affinity.has(candidates[index].gameId),
+            );
+            if (affinityIndexes.length > 0) {
+                take(affinityIndexes, () => PickerDailyKind.MATCHES_YOU);
+                continue;
+            }
+            const windowPositions = longestQueuedIndexes(
+                remaining.map((index) => candidates[index]),
+                PICKER_DAILY_QUEUED_WINDOW,
+                remaining.map((index) => qualities[index]),
+            );
+            take(
+                windowPositions.map((position) => remaining[position]),
+                () => PickerDailyKind.LONGEST_QUEUED,
             );
         }
 
