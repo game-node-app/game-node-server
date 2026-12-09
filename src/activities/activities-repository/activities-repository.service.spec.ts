@@ -155,15 +155,16 @@ describe("ActivitiesRepositoryService.findLatestBy visibility join gating", () =
         );
     });
 
-    it("splits page and subtraction counts and skips library join when no non-public profiles are hidden", async () => {
-        const unfiltered = createFixture([100, 3], []);
+    it("splits page and subtraction counts and skips library joins when no non-public profiles are hidden", async () => {
+        const unfiltered = createFixture([100, 3, 2], []);
         const [, unfilteredTotal] = await unfiltered.service.findLatest({
             limit: 8,
         });
-        expect(unfilteredTotal).toBe(97);
+        expect(unfilteredTotal).toBe(95);
         expect(unfiltered.builders).toHaveLength(4);
         expect(unfiltered.managerBuilders).toHaveLength(1);
-        const [pageQb, totalQb, hiddenEntryQb] = unfiltered.builders;
+        const [pageQb, totalQb, hiddenEntryQb, hiddenAchievementEntryQb] =
+            unfiltered.builders;
         expect(pageQb.leftJoin).toHaveBeenCalledWith(
             "activity.collectionEntry",
             "entry",
@@ -177,6 +178,24 @@ describe("ActivitiesRepositoryService.findLatestBy visibility join gating", () =
             "entry",
         );
         expect(hiddenEntryQb.select).toHaveBeenCalledWith("COUNT(*)", "cnt");
+        expect(hiddenAchievementEntryQb.innerJoin).toHaveBeenCalledWith(
+            "activity.obtainedGameAchievementActivity",
+            "oga",
+        );
+        expect(hiddenAchievementEntryQb.innerJoin).toHaveBeenCalledWith(
+            "oga.externalGame",
+            "eg",
+        );
+        expect(hiddenAchievementEntryQb.andWhere).toHaveBeenCalledWith(
+            "entry.visibility IN (:...nonPublicLevels)",
+            expect.objectContaining({
+                nonPublicLevels: ["followers", "private"],
+            }),
+        );
+        expect(hiddenAchievementEntryQb.andWhere).not.toHaveBeenCalledWith(
+            expect.stringContaining("NOT COALESCE"),
+            expect.anything(),
+        );
     });
 
     it("subtracts hidden library activities by owner ids when non-public profiles are hidden", async () => {
@@ -200,6 +219,62 @@ describe("ActivitiesRepositoryService.findLatestBy visibility join gating", () =
         expect(hiddenLibraryQb.andWhere).toHaveBeenCalledWith(
             "entry.libraryUserId IN (:...hiddenOwnerIds)",
             { hiddenOwnerIds: ["owner-1"] },
+        );
+    });
+
+    it("partitions hidden achievement counts by hidden library owners and disjoint non-public entries", async () => {
+        const achOnly = createFixture([30, 5, 1], [{ userId: "owner-1" }]);
+        const [, achTotal] = await achOnly.service.findLatest({
+            type: ActivityType.OBTAINED_GAME_ACHIEVEMENT,
+            limit: 8,
+        });
+        expect(achTotal).toBe(24);
+        // page + total + hiddenAchByLibrary + hiddenAchByEntry (collection_entry counts skipped)
+        expect(achOnly.builders).toHaveLength(4);
+        expect(achOnly.managerBuilders).toHaveLength(1);
+        const [, , hiddenAchLibraryQb, hiddenAchEntryQb] = achOnly.builders;
+        expect(hiddenAchLibraryQb.innerJoin).toHaveBeenCalledWith(
+            "activity.obtainedGameAchievementActivity",
+            "oga",
+        );
+        expect(hiddenAchLibraryQb.andWhere).toHaveBeenCalledWith(
+            "oga.profileUserId IN (:...hiddenOwnerIds)",
+            { hiddenOwnerIds: ["owner-1"] },
+        );
+        expect(hiddenAchEntryQb.andWhere).toHaveBeenCalledWith(
+            "entry.libraryUserId NOT IN (:...hiddenOwnerIds)",
+            { hiddenOwnerIds: ["owner-1"] },
+        );
+    });
+
+    it("falls back to profile joins without double-counting when over 500 non-public profiles are hidden", async () => {
+        const manyHiddenOwners = Array.from({ length: 501 }, (_, idx) => ({
+            userId: `owner-${idx}`,
+        }));
+        const achOnly = createFixture([100, 10, 4], manyHiddenOwners);
+        const [, achTotal] = await achOnly.service.findLatest(
+            {
+                type: ActivityType.OBTAINED_GAME_ACHIEVEMENT,
+                limit: 8,
+            },
+            "viewer-1",
+        );
+        expect(achTotal).toBe(86);
+        const [, , hiddenAchLibraryQb, hiddenAchEntryQb] = achOnly.builders;
+        expect(hiddenAchLibraryQb.andWhere).toHaveBeenCalledWith(
+            "lv_profile.libraryVisibility IN (:...nonPublicLevels)",
+            expect.objectContaining({
+                nonPublicLevels: ["followers", "private"],
+            }),
+        );
+        expect(hiddenAchEntryQb.andWhere).toHaveBeenCalledWith(
+            expect.stringContaining(
+                "ach_profile.libraryVisibility = :publicVisibility OR NOT",
+            ),
+            expect.objectContaining({
+                publicVisibility: "public",
+                viewerId: "viewer-1",
+            }),
         );
     });
 });
