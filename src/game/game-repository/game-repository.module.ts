@@ -25,6 +25,8 @@ import { ExternalGameModule } from "../external-game/external-game.module";
 import { GameRepositoryCreateService } from "./create/game-repository-create.service";
 import { GameCollection } from "./entities/game-collection.entity";
 import { GameCoverModule } from "../game-cover/game-cover.module";
+import { GameCatalogPagesService } from "./catalog-pages/catalog-pages.service";
+import { GameCatalogPagesController } from "./catalog-pages/catalog-pages.controller";
 
 /**
  * This is a pretty big module, with lots of dependencies.
@@ -56,8 +58,12 @@ import { GameCoverModule } from "../game-cover/game-cover.module";
         ExternalGameModule,
         GameCoverModule,
     ],
-    providers: [GameRepositoryService, GameRepositoryCreateService],
+    providers: [
+        GameRepositoryService,
+        GameRepositoryCreateService,
+        GameCatalogPagesService,
+    ],
     exports: [GameRepositoryService, GameRepositoryCreateService],
-    controllers: [GameRepositoryController],
+    controllers: [GameRepositoryController, GameCatalogPagesController],
 })
 export class GameRepositoryModule {}
