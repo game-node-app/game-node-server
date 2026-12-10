@@ -69,7 +69,7 @@ const RELEASE_COLLECTION_CATEGORIES = [
 ];
 
 // Lean projection for related game carousels and DLC pickers (omits summary/storyline).
-const RELATED_GAME_FIELDS = [
+export const RELATED_GAME_FIELDS = [
     "id",
     "name",
     "slug",
@@ -126,7 +126,7 @@ const COLLECTION_GAME_FIELDS = [
     "firstReleaseDate",
     "summary",
 ].map((field) => `game.${field}`);
-const COLLECTION_COVER_FIELDS = [
+export const COLLECTION_COVER_FIELDS = [
     "id",
     "imageId",
     "url",
