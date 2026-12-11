@@ -2,14 +2,13 @@ import { createHash } from "node:crypto";
 import { Injectable } from "@nestjs/common";
 import { DataSource } from "typeorm";
 import { CollectionEntryStatus } from "../collections/collections-entries/collections-entries.constants";
-import { GuildBoardCandidateGame } from "./entities/guild-board-entry.entity";
+import type { GuildBoardCandidateGame } from "./entities/guild-board-entry.entity";
 import {
     ANCIENT_FOSSIL_DAYS,
     currentMonthKey,
     DAY_MS,
     getGuildRankPerks,
     GuildBoardCycle,
-    GuildCriteria,
     GuildRank,
     guildRankAtLeast,
     nextMonthResetAt,
@@ -17,14 +16,13 @@ import {
     seededOrder,
     STALE_BACKLOG_DAYS,
 } from "./guild.constants";
-import {
-    GUILD_SYSTEM_TEMPLATES,
-    GuildQuestTemplate,
-} from "./guild-templates.constants";
+import { GUILD_SYSTEM_TEMPLATES } from "./guild-templates.constants";
 import {
     getEffectiveTtbSeconds,
     GuildTimeToBeatService,
 } from "./guild-time-to-beat.service";
+import type { GuildCriteria } from "./guild.constants";
+import type { GuildQuestTemplate } from "./guild-templates.constants";
 
 /** Up to 3 candidate chips per quest. */
 const CANDIDATE_LIMIT = 3;

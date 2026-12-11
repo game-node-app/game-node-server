@@ -1,33 +1,20 @@
-import {
-    GameImportContext,
-    InvalidGameEntryError,
-} from "./game-import-context";
+import { InvalidGameEntryError } from "./game-import-context";
 import { settleOperations } from "../../../sync/igdb/catalog/async-leaf-limiter";
 import { Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import {
-    DeepPartial,
-    EntityNotFoundError,
-    FindOptionsRelations,
-    FindOptionsSelect,
-    In,
-} from "typeorm";
+import { EntityNotFoundError, In } from "typeorm";
 import { Game } from "../entities/game.entity";
 import { GameExternalGame } from "../../external-game/entity/game-external-game.entity";
 import { GameCompany } from "../entities/game-company.entity";
 import { GameCompanyLogo } from "../entities/game-company-logo.entity";
 import { GameEngine } from "../entities/game-engine.entity";
-import { IGDBPartialGame } from "../game-repository.types";
-import {
-    hasChecksumChanged,
-    ObjectWithChecksum,
-} from "./game-repository-create.utils";
+import type { IGDBPartialGame } from "../game-repository.types";
+import { hasChecksumChanged } from "./game-repository-create.utils";
 import { GamePlatform } from "../entities/game-platform.entity";
-import { ArrayKeys } from "../../../utils/arrayKeys";
+import type { ArrayKeys } from "../../../utils/arrayKeys";
 import { GamePropertyPathToEntityMap } from "./game-repository-create.constants";
 import {
     coverOptionImage,
-    GameCoverOptionValues,
     upsertGameCoverOptions,
 } from "../../game-cover/game-cover-option.upsert";
 import {
@@ -38,6 +25,14 @@ import { createStatisticsTarget } from "../../../statistics/statistics-target.re
 import { StatisticsSourceType } from "../../../statistics/statistics.constants";
 import { MetricTotal } from "../../../statistics/entity/metric-total.entity";
 import { StatisticsTarget } from "../../../statistics/entity/statistics-target.entity";
+import type { GameImportContext } from "./game-import-context";
+import type {
+    DeepPartial,
+    FindOptionsRelations,
+    FindOptionsSelect,
+} from "typeorm";
+import type { ObjectWithChecksum } from "./game-repository-create.utils";
+import type { GameCoverOptionValues } from "../../game-cover/game-cover-option.upsert";
 
 /**
  * Service responsible for data inserting and updating for all game-related models.

@@ -24,8 +24,6 @@ import {
 } from "class-validator";
 import {
     GuildBountyStatus,
-    GuildChestTierKey,
-    GuildCriteria,
     GuildLocale,
     GuildObjectiveType,
     GuildRank,
@@ -35,6 +33,7 @@ import {
     GuildChestResultDto,
     GuildRewardDescriptorDto,
 } from "./guild-rewards.dto";
+import type { GuildChestTierKey, GuildCriteria } from "../guild.constants";
 
 const LOCALES = Object.values(GuildLocale);
 const CHEST_KINDS = [

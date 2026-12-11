@@ -1,13 +1,13 @@
 import { HttpException, HttpStatus, Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import axios from "axios";
-import {
+import type {
     ConnectionProviderAuthStrategy,
     RedirectAuthCallbackResult,
     RedirectAuthInitParams,
     RedirectAuthInitResult,
 } from "../../connection/connection-provider.registry";
-import { ConnectionAuthState } from "../../connection/connection-auth-state.service";
+import type { ConnectionAuthState } from "../../connection/connection-auth-state.service";
 import { SteamSyncService } from "./steam-sync.service";
 
 @Injectable()

@@ -10,6 +10,7 @@ import {
     Unique,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { ActivityType } from "../../activities-queue/activities-queue.constants";
 import { Profile } from "../../../profile/entities/profile.entity";
 import { CollectionEntry } from "../../../collections/collections-entries/entities/collection-entry.entity";
@@ -31,7 +32,9 @@ import { ObtainedAchievement } from "../../../achievements/entities/obtained-ach
 @Index(["createdAt", "id"])
 @Index("IDX_activity_type_created_id", ["type", "createdAt", "id"])
 @Index("IDX_activity_profile_created", ["profileUserId", "createdAt"])
-@Index("UQ_activity_statistics_target", ["statisticsTargetId"], { unique: true })
+@Index("UQ_activity_statistics_target", ["statisticsTargetId"], {
+    unique: true,
+})
 export class Activity {
     @PrimaryGeneratedColumn("uuid")
     id: string;
@@ -47,14 +50,14 @@ export class Activity {
         nullable: false,
         onDelete: "CASCADE",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
     @Column({ nullable: false })
     profileUserId: string;
     @ManyToOne(() => CollectionEntry, {
         nullable: true,
         onDelete: "CASCADE",
     })
-    collectionEntry: CollectionEntry | null;
+    collectionEntry: Relation<CollectionEntry> | null;
     @Column({
         nullable: true,
     })
@@ -63,7 +66,7 @@ export class Activity {
         nullable: true,
         onDelete: "CASCADE",
     })
-    collection: Collection | null;
+    collection: Relation<Collection> | null;
     @Column({
         nullable: true,
     })
@@ -72,7 +75,7 @@ export class Activity {
         nullable: true,
         onDelete: "CASCADE",
     })
-    review: Review | null;
+    review: Relation<Review> | null;
     @Column({
         nullable: true,
     })
@@ -81,7 +84,7 @@ export class Activity {
         nullable: true,
         onDelete: "CASCADE",
     })
-    userFollow: UserFollow | null;
+    userFollow: Relation<UserFollow> | null;
     @Column({
         nullable: true,
     })
@@ -90,7 +93,7 @@ export class Activity {
         nullable: true,
         onDelete: "CASCADE",
     })
-    post: Post | null;
+    post: Relation<Post> | null;
     @Column({
         nullable: true,
     })
@@ -99,7 +102,7 @@ export class Activity {
         nullable: true,
         onDelete: "CASCADE",
     })
-    obtainedGameAchievementActivity: ObtainedGameAchievementActivity | null;
+    obtainedGameAchievementActivity: Relation<ObtainedGameAchievementActivity> | null;
     @Column({
         nullable: true,
     })
@@ -108,7 +111,7 @@ export class Activity {
         nullable: true,
         onDelete: "CASCADE",
     })
-    obtainedAchievement: ObtainedAchievement | null;
+    obtainedAchievement: Relation<ObtainedAchievement> | null;
     @Column({
         nullable: true,
     })
@@ -120,7 +123,7 @@ export class Activity {
 
     @OneToOne(() => StatisticsTarget, { nullable: true, onDelete: "RESTRICT" })
     @JoinColumn({ name: "statisticsTargetId" })
-    statisticsTarget: StatisticsTarget | null;
+    statisticsTarget: Relation<StatisticsTarget> | null;
     @Column({ type: "bigint", unsigned: true, nullable: true })
     statisticsTargetId: number | null;
 }

@@ -1,6 +1,6 @@
 import { HttpException, HttpStatus, Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import {
+import type {
     ConnectionProviderAuthStrategy,
     RedirectAuthCallbackResult,
     RedirectAuthInitParams,

@@ -10,15 +10,14 @@ import {
     CATALOG_CONFIG,
     CatalogDataError,
     IgdbCatalogClient,
-    RawCatalogGame,
 } from "./igdb-catalog.client";
-import { IgdbCatalogConfig } from "./igdb-catalog.config";
+import type { IgdbCatalogConfig } from "./igdb-catalog.config";
 import { IgdbCatalogImportService } from "./igdb-catalog-import.service";
-import {
-    IgdbCatalogStateService,
-    OwnershipAssertion,
-} from "./igdb-catalog-state.service";
-import { IGDB_SYNC_ENDPOINTS, SyncEndpoint } from "./igdb-sync-endpoints";
+import { IgdbCatalogStateService } from "./igdb-catalog-state.service";
+import { IGDB_SYNC_ENDPOINTS } from "./igdb-sync-endpoints";
+import type { RawCatalogGame } from "./igdb-catalog.client";
+import type { OwnershipAssertion } from "./igdb-catalog-state.service";
+import type { SyncEndpoint } from "./igdb-sync-endpoints";
 
 @Injectable()
 export class IgdbRefreshService {
@@ -186,7 +185,10 @@ export class IgdbRefreshService {
                     number,
                     Pick<
                         Game,
-                        "id" | "checksum" | "igdbUpdatedAt" | "statisticsTargetId"
+                        | "id"
+                        | "checksum"
+                        | "igdbUpdatedAt"
+                        | "statisticsTargetId"
                     >
                 >();
                 if (!force && rows.length > 0) {

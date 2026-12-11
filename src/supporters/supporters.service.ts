@@ -8,7 +8,7 @@ import { Profile } from "../profile/entities/profile.entity";
 import { SUPPORTERS_WALL_CACHE_KEY } from "../profile/supporter-preferences/supporter-preferences.cache";
 import { SupporterPreferencesService } from "../profile/supporter-preferences/supporter-preferences.service";
 import { listToPaginationData } from "../utils/pagination/listToPaginationData";
-import { TPaginationData } from "../utils/pagination/pagination-response.dto";
+import type { TPaginationData } from "../utils/pagination/pagination-response.dto";
 import { SupporterWallItemDto } from "./dto/supporters-wall.dto";
 
 const SUPPORTERS_WALL_CACHE_TTL_MS = 10 * 60 * 1000;

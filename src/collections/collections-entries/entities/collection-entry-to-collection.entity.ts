@@ -6,6 +6,7 @@ import {
     ManyToOne,
     PrimaryColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { CollectionEntry } from "./collection-entry.entity";
 import { Collection } from "../../entities/collection.entity";
 
@@ -39,13 +40,13 @@ export class CollectionEntryToCollection {
         onDelete: "CASCADE",
         onUpdate: "CASCADE",
     })
-    collectionEntry: CollectionEntry;
+    collectionEntry: Relation<CollectionEntry>;
 
     @ManyToOne(() => Collection, (c) => c.entriesMap, {
         onDelete: "CASCADE",
         onUpdate: "CASCADE",
     })
-    collection: Collection;
+    collection: Relation<Collection>;
 
     @CreateDateColumn({
         type: "datetime",

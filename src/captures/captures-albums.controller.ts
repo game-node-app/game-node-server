@@ -13,7 +13,7 @@ import {
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { AuthGuard } from "../auth/auth.guard";
 import { Public } from "../auth/public.decorator";
-import { Session, SessionContainer } from "../auth/session.decorator";
+import { Session } from "../auth/session.decorator";
 import { CapturesAlbumsService } from "./captures-albums.service";
 import {
     AddCaptureAlbumItemsDto,
@@ -22,6 +22,7 @@ import {
     CreateCaptureAlbumDto,
     UpdateCaptureAlbumDto,
 } from "./dto/capture.dto";
+import type { SessionContainer } from "../auth/session.decorator";
 
 @Controller("captures/albums")
 @ApiTags("captures")

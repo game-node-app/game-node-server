@@ -1,16 +1,12 @@
 import { BadRequestException } from "@nestjs/common";
-import {
-    DailyGameData,
-    DailyNamed,
-    assertProgressCanGrow,
-    evaluateDaily,
-} from "./daily-evaluator";
+import { assertProgressCanGrow, evaluateDaily } from "./daily-evaluator";
 import {
     DailyGuessResult,
     DailyMatch,
     DailyMode,
     DailyStatus,
 } from "./daily.constants";
+import type { DailyGameData, DailyNamed } from "./daily-evaluator";
 
 const n = (id: number, name = `n${id}`): DailyNamed => ({ id, name });
 

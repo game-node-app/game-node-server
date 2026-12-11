@@ -17,7 +17,7 @@ import {
     LibraryAudience,
     LIBRARY_VISIBILITY_LEVELS,
 } from "../../libraries/library-visibility.constants";
-import { LibraryAudienceKey } from "./library-audience-key";
+import type { LibraryAudienceKey } from "./library-audience-key";
 import { setCacheManager } from "../../utils/cacheable";
 
 const OWNER_AUDIENCE: LibraryAudienceKey = {

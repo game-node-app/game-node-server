@@ -90,10 +90,14 @@ describe("statistics target initialization", () => {
         ).rejects.toThrow("abort source creation");
 
         expect(
-            await dataSource.query("SELECT id FROM post WHERE id = ?", [postId]),
+            await dataSource.query("SELECT id FROM post WHERE id = ?", [
+                postId,
+            ]),
         ).toEqual([]);
         expect(
-            await dataSource.query("SELECT COUNT(*) AS count FROM statistics_target"),
+            await dataSource.query(
+                "SELECT COUNT(*) AS count FROM statistics_target",
+            ),
         ).toEqual(before);
     });
 
@@ -133,7 +137,10 @@ describe("statistics target initialization", () => {
             ).rejects.toThrow("source kind");
             expect(targetId).toBeGreaterThan(0);
         } finally {
-            await dataSource.query("UPDATE statistics_target SET sourceType = 'post' WHERE id = ?", [targetId]);
+            await dataSource.query(
+                "UPDATE statistics_target SET sourceType = 'post' WHERE id = ?",
+                [targetId],
+            );
         }
     });
 
@@ -179,7 +186,11 @@ describe("statistics target initialization", () => {
             viewId: randomUUID(),
         });
         const zeroTargetId = await dataSource.transaction((manager) =>
-            ensureStatisticsTarget(manager, StatisticsSourceType.POST, zeroPostId),
+            ensureStatisticsTarget(
+                manager,
+                StatisticsSourceType.POST,
+                zeroPostId,
+            ),
         );
 
         const targetRows = await dataSource.query(
@@ -187,7 +198,10 @@ describe("statistics target initialization", () => {
             [likedPostId, unlikedPostId],
         );
         const byPost = new Map<string, number>(
-            targetRows.map((row: any) => [row.id, Number(row.statisticsTargetId)]),
+            targetRows.map((row: any) => [
+                row.id,
+                Number(row.statisticsTargetId),
+            ]),
         );
         const likedTargetId = byPost.get(likedPostId)!;
         const unlikedTargetId = byPost.get(unlikedPostId)!;
@@ -209,7 +223,9 @@ describe("statistics target initialization", () => {
             expect(querySpy).toHaveBeenCalledTimes(2);
             for (const [sql] of querySpy.mock.calls) {
                 expect(String(sql).toUpperCase()).not.toContain("FOR UPDATE");
-                expect(String(sql).toUpperCase()).not.toMatch(/\b(INSERT|UPDATE|DELETE)\b/);
+                expect(String(sql).toUpperCase()).not.toMatch(
+                    /\b(INSERT|UPDATE|DELETE)\b/,
+                );
             }
             expect(authenticated.get(String(likedTargetId))).toEqual({
                 likesCount: 2,
@@ -229,12 +245,14 @@ describe("statistics target initialization", () => {
             });
 
             querySpy.mockClear();
-            const anonymous = await findLikeSummaries(
-                dataSource.manager,
-                [likedTargetId, unlikedTargetId],
-            );
+            const anonymous = await findLikeSummaries(dataSource.manager, [
+                likedTargetId,
+                unlikedTargetId,
+            ]);
             expect(querySpy).toHaveBeenCalledTimes(1);
-            expect(String(querySpy.mock.calls[0][0])).not.toContain("engagement_state");
+            expect(String(querySpy.mock.calls[0][0])).not.toContain(
+                "engagement_state",
+            );
             expect(anonymous.get(String(likedTargetId))).toEqual({
                 likesCount: 2,
                 isLiked: false,
@@ -245,7 +263,11 @@ describe("statistics target initialization", () => {
             });
 
             querySpy.mockClear();
-            const empty = await findLikeSummaries(dataSource.manager, [], viewer);
+            const empty = await findLikeSummaries(
+                dataSource.manager,
+                [],
+                viewer,
+            );
             expect(querySpy).not.toHaveBeenCalled();
             expect(empty.size).toBe(0);
         } finally {

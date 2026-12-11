@@ -1,13 +1,16 @@
-import { Inject, Injectable, Logger, OnModuleDestroy } from "@nestjs/common";
+import { Inject, Injectable, Logger } from "@nestjs/common";
 import { DataSource } from "typeorm";
 import { AsyncLeafLimiter } from "./async-leaf-limiter";
 import { CATALOG_CONFIG, IgdbCatalogClient } from "./igdb-catalog.client";
-import { CATALOG_TIMING, IgdbCatalogConfig } from "./igdb-catalog.config";
+import { CATALOG_TIMING } from "./igdb-catalog.config";
 import { CatalogOwnershipLost } from "./igdb-catalog-state.service";
-import { IgdbDeltaStateService, DeltaOwner } from "./igdb-delta-state.service";
+import { IgdbDeltaStateService } from "./igdb-delta-state.service";
 import { IgdbRefreshService } from "./igdb-refresh.service";
 import { IGDB_SYNC_ENDPOINTS } from "./igdb-sync-endpoints";
 import { runCatalogStage } from "./igdb-catalog.retry";
+import type { OnModuleDestroy } from "@nestjs/common";
+import type { IgdbCatalogConfig } from "./igdb-catalog.config";
+import type { DeltaOwner } from "./igdb-delta-state.service";
 
 @Injectable()
 export class IgdbDeltaService implements OnModuleDestroy {

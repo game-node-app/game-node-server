@@ -16,7 +16,7 @@ import {
     appendNotificationIntent,
     validateNotificationIntent,
 } from "./notifications-outbox.service";
-import {
+import type {
     GuildCommunityBountyReadyPayload,
     GuildContractReadyPayload,
     GuildContractExpiringPayload,

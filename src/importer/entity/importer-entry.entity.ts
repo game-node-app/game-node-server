@@ -5,6 +5,7 @@ import {
     PrimaryGeneratedColumn,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { GameExternalGame } from "../../game/external-game/entity/game-external-game.entity";
 import { Library } from "../../libraries/entities/library.entity";
 
@@ -17,7 +18,7 @@ export abstract class ImporterEntry {
     @ManyToOne(() => GameExternalGame, {
         nullable: true,
     })
-    gameExternalGame: GameExternalGame;
+    gameExternalGame: Relation<GameExternalGame>;
     @Column({
         nullable: true,
     })
@@ -26,7 +27,7 @@ export abstract class ImporterEntry {
         nullable: false,
         onDelete: "CASCADE",
     })
-    library: Library;
+    library: Relation<Library>;
     @Column({
         nullable: false,
     })

@@ -1,19 +1,17 @@
 import { ConfigService } from "@nestjs/config";
-import { Injectable, Logger, OnModuleInit } from "@nestjs/common";
+import { Injectable, Logger } from "@nestjs/common";
 import { InjectQueue } from "@nestjs/bullmq";
 import { Cron } from "@nestjs/schedule";
 import { Queue } from "bullmq";
 import { EConnectionType } from "../../connection/connections.constants";
-import {
-    PLAYER_DATA_JOB,
-    PLAYER_DATA_QUEUE,
-    PlayerDataJob,
-} from "./player-data.constants";
+import { PLAYER_DATA_JOB, PLAYER_DATA_QUEUE } from "./player-data.constants";
 import {
     PlayerSyncOwnershipLost,
     PlayerSyncStateService,
 } from "./player-sync-state.service";
 import { RUNS_BACKGROUND_WORK } from "../../utils/app-role";
+import type { OnModuleInit } from "@nestjs/common";
+import type { PlayerDataJob } from "./player-data.constants";
 
 @Injectable()
 export class PlayerDataQueueService implements OnModuleInit {

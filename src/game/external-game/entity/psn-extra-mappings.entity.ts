@@ -6,6 +6,7 @@ import {
     PrimaryGeneratedColumn,
     Unique,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { BaseEntity } from "../../../utils/db/base.entity";
 import { GameExternalGame } from "./game-external-game.entity";
 
@@ -21,7 +22,7 @@ export class PsnExtraMappings extends BaseEntity {
     @JoinColumn({
         name: "externalGameId",
     })
-    externalGame: GameExternalGame;
+    externalGame: Relation<GameExternalGame>;
     @Column({
         nullable: false,
     })

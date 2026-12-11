@@ -6,7 +6,7 @@ import {
 } from "../player-sync-attempt";
 import { ProviderSyncError } from "../provider-sync.error";
 import { EpicSyncAuthService } from "./auth/epic-sync-auth.service";
-import { EpicLibraryItem, EpicPlaytimeEntry } from "./epic-sync.types";
+import type { EpicLibraryItem, EpicPlaytimeEntry } from "./epic-sync.types";
 
 const LIBRARY_API =
     "https://library-service.live.use1a.on.epicgames.com/library/api/public";

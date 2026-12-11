@@ -1,4 +1,4 @@
-import { DataSource, QueryRunner } from "typeorm";
+import { DataSource } from "typeorm";
 import { createNotificationTestDataSource } from "../../test/notifications/notification-test-harness";
 import { addDays, DailyMode, dailyToday, mondayOf } from "./daily.constants";
 import {
@@ -9,6 +9,7 @@ import {
     TOTAL_RATING_BACKFILL_MIN_RECENT_GAMES,
     WEEKLY_POOL_WINDOW,
 } from "./daily-pool.service";
+import type { QueryRunner } from "typeorm";
 
 const id = 987654321;
 const date = "2099-01-01";

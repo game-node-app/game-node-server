@@ -1,4 +1,5 @@
-import { ObjectLiteral, SelectQueryBuilder } from "typeorm";
+import { SelectQueryBuilder } from "typeorm";
+import type { ObjectLiteral } from "typeorm";
 
 /**
  * An optimized version of Typeorm's {@link SelectQueryBuilder#getManyAndCount}, without the weird hack it does

@@ -13,8 +13,9 @@ import { RecapWindowService } from "./recap-window.service";
 import { RecapGoalsService } from "./recap-goals.service";
 import { AuthGuard } from "../auth/auth.guard";
 import { Public } from "../auth/public.decorator";
-import { Session, SessionContainer } from "../auth/session.decorator";
+import { Session } from "../auth/session.decorator";
 import { UpdateRecapGoalDto } from "./dto/update-recap-goal.dto";
+import type { SessionContainer } from "../auth/session.decorator";
 
 @Controller("recap")
 @ApiTags("recap")

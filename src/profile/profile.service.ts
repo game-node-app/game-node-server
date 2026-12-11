@@ -21,6 +21,7 @@ import { ProfileBanner } from "./entities/profile-banner.entity";
 import { ProfileVideo } from "./entities/profile-video.entity";
 import { FindAllProfileResponseItemDto } from "./dto/find-all-profile.dto";
 import { AuthService } from "../auth/auth.service";
+import type { AuthService as AuthServiceType } from "../auth/auth.service";
 import { UploadService } from "../upload/upload.service";
 import { NotificationsLifecycleService } from "../notifications/notifications-lifecycle.service";
 import { cleanupStatisticsProfile } from "../statistics/statistics-target.repository";
@@ -38,7 +39,7 @@ export class ProfileService {
         private profileVideoRepository: Repository<ProfileVideo>,
         // auth.service imports user-init.service, which imports this file.
         @Inject(forwardRef(() => AuthService))
-        private readonly authService: AuthService,
+        private readonly authService: AuthServiceType,
         private readonly uploadService: UploadService,
         private readonly contentTranslationQueue: ContentTranslationQueueService,
         @Optional()

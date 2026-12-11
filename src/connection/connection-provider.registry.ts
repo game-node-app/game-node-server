@@ -8,8 +8,8 @@ import {
     PLAYTIME_IMPORT_VIABLE_CONNECTIONS,
 } from "./connections.constants";
 import { FindAvailableConnectionsResponseDto } from "./dto/find-available-connections-response.dto";
-import { ConnectionAuthState } from "./connection-auth-state.service";
-import { PlaintextConnectionCredentials } from "./connection-credential.service";
+import type { ConnectionAuthState } from "./connection-auth-state.service";
+import type { PlaintextConnectionCredentials } from "./connection-credential.service";
 import type { Job } from "bullmq";
 import type { PlaytimeWatchJob } from "../playtime/watch/playtime-watch.constants";
 import type { ImporterResponseItemDto } from "../importer/dto/importer-response-item.dto";

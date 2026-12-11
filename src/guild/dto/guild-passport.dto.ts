@@ -1,11 +1,11 @@
 import { ApiProperty } from "@nestjs/swagger";
 import {
-    GuildChestTierKey,
     GuildConsumableKey,
     GuildRank,
     GuildRewardKind,
 } from "../guild.constants";
 import { GuildChestResultDto } from "./guild-rewards.dto";
+import type { GuildChestTierKey } from "../guild.constants";
 
 export enum GuildPassportMilestoneStatus {
     LOCKED = "locked",

@@ -7,6 +7,7 @@ import {
     Unique,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { ActivityComment } from "../../comment/entity/activity-comment.entity";
 import { PostComment } from "../../comment/entity/post-comment.entity";
 import { ReviewComment } from "../../comment/entity/review-comment.entity";
@@ -18,10 +19,8 @@ import { Capture } from "../../captures/entities/capture.entity";
 import { Post } from "../../posts/entity/post.entity";
 import { Profile } from "../../profile/entities/profile.entity";
 import { Review } from "../../reviews/entities/review.entity";
-import {
-    ContentTranslationSourceType,
-    SupportedLocale,
-} from "../translation.registry";
+import { ContentTranslationSourceType } from "../translation.registry";
+import type { SupportedLocale } from "../translation.registry";
 
 /**
  * One stored translation of one user-written content row.
@@ -47,57 +46,57 @@ export class ContentTranslation {
     sourceType: ContentTranslationSourceType;
 
     @ManyToOne(() => Review, { nullable: true, onDelete: "CASCADE" })
-    review: Review | null;
+    review: Relation<Review> | null;
     @Column({ type: "varchar", length: 36, nullable: true })
     reviewId: string | null;
 
     @ManyToOne(() => Post, { nullable: true, onDelete: "CASCADE" })
-    post: Post | null;
+    post: Relation<Post> | null;
     @Column({ type: "varchar", length: 36, nullable: true })
     postId: string | null;
 
     @ManyToOne(() => ReviewComment, { nullable: true, onDelete: "CASCADE" })
-    reviewComment: ReviewComment | null;
+    reviewComment: Relation<ReviewComment> | null;
     @Column({ type: "varchar", length: 36, nullable: true })
     reviewCommentId: string | null;
 
     @ManyToOne(() => ActivityComment, { nullable: true, onDelete: "CASCADE" })
-    activityComment: ActivityComment | null;
+    activityComment: Relation<ActivityComment> | null;
     @Column({ type: "varchar", length: 36, nullable: true })
     activityCommentId: string | null;
 
     @ManyToOne(() => PostComment, { nullable: true, onDelete: "CASCADE" })
-    postComment: PostComment | null;
+    postComment: Relation<PostComment> | null;
     @Column({ type: "varchar", length: 36, nullable: true })
     postCommentId: string | null;
 
     @ManyToOne(() => Profile, { nullable: true, onDelete: "CASCADE" })
-    profile: Profile | null;
+    profile: Relation<Profile> | null;
     @Column({ type: "varchar", length: 36, nullable: true })
     profileUserId: string | null;
 
     @ManyToOne(() => Collection, { nullable: true, onDelete: "CASCADE" })
-    collection: Collection | null;
+    collection: Relation<Collection> | null;
     @Column({ type: "varchar", length: 36, nullable: true })
     collectionId: string | null;
 
     @ManyToOne(() => Capture, { nullable: true, onDelete: "CASCADE" })
-    capture: Capture | null;
+    capture: Relation<Capture> | null;
     @Column({ type: "varchar", length: 36, nullable: true })
     captureId: string | null;
 
     @ManyToOne(() => CaptureComment, { nullable: true, onDelete: "CASCADE" })
-    captureComment: CaptureComment | null;
+    captureComment: Relation<CaptureComment> | null;
     @Column({ type: "varchar", length: 36, nullable: true })
     captureCommentId: string | null;
 
     @ManyToOne(() => CaptureAlbum, { nullable: true, onDelete: "CASCADE" })
-    captureAlbum: CaptureAlbum | null;
+    captureAlbum: Relation<CaptureAlbum> | null;
     @Column({ type: "varchar", length: 36, nullable: true })
     captureAlbumId: string | null;
 
     @ManyToOne(() => CaptureAlbumItem, { nullable: true, onDelete: "CASCADE" })
-    captureAlbumItem: CaptureAlbumItem | null;
+    captureAlbumItem: Relation<CaptureAlbumItem> | null;
     @Column({ type: "varchar", length: 36, nullable: true })
     captureAlbumItemId: string | null;
 

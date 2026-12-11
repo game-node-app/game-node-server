@@ -6,6 +6,7 @@ import {
     PrimaryGeneratedColumn,
     Unique,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { GuildLocale } from "../guild.constants";
 import { GuildEvent } from "./guild-event.entity";
 
@@ -24,7 +25,7 @@ export class GuildEventTranslation {
         name: "eventId",
         foreignKeyConstraintName: "FK_guild_event_translation_event",
     })
-    event: GuildEvent;
+    event: Relation<GuildEvent>;
 
     @Column({ type: "varchar", length: 36 })
     eventId: string;

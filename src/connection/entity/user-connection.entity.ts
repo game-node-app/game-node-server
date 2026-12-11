@@ -6,7 +6,11 @@ import {
     PrimaryGeneratedColumn,
     Unique,
 } from "typeorm";
-import { EConnectionAuthStatus, EConnectionType } from "../connections.constants";
+import type { Relation } from "typeorm";
+import {
+    EConnectionAuthStatus,
+    EConnectionType,
+} from "../connections.constants";
 import { Profile } from "../../profile/entities/profile.entity";
 import { Collection } from "../../collections/entities/collection.entity";
 import { UserConnectionCredential } from "./user-connection-credential.entity";
@@ -25,7 +29,7 @@ export class UserConnection {
         nullable: false,
         onDelete: "CASCADE",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
     @Column({
         nullable: false,
     })
@@ -48,7 +52,7 @@ export class UserConnection {
         nullable: true,
         onDelete: "SET NULL",
     })
-    autoImportCollection: Collection | null;
+    autoImportCollection: Relation<Collection> | null;
     @Column({
         nullable: true,
         type: "varchar",
@@ -72,5 +76,5 @@ export class UserConnection {
             nullable: true,
         },
     )
-    credential?: UserConnectionCredential;
+    credential?: Relation<UserConnectionCredential>;
 }

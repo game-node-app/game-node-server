@@ -1,5 +1,5 @@
 import { Game } from "../entities/game.entity";
-import { EntityTarget, ObjectLiteral } from "typeorm";
+import type { EntityTarget, ObjectLiteral } from "typeorm";
 import { GameGenre } from "../entities/game-genre.entity";
 import { GamePlatform } from "../entities/game-platform.entity";
 import { GameTheme } from "../entities/game-theme.entity";

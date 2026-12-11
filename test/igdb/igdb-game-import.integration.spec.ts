@@ -16,7 +16,7 @@ import { ensureStatisticsTarget } from "../../src/statistics/statistics-target.r
 import { GameRepositoryCreateService } from "../../src/game/game-repository/create/game-repository-create.service";
 import { AsyncLeafLimiter } from "../../src/sync/igdb/catalog/async-leaf-limiter";
 import { normalizeIgdbGame } from "../../src/sync/igdb/utils/game-conversor-utils";
-import { GameImportContext } from "../../src/game/game-repository/create/game-import-context";
+import type { GameImportContext } from "../../src/game/game-repository/create/game-import-context";
 import { GameCoverOption } from "../../src/game/game-cover/entities/game-cover-option.entity";
 import { UserGameCover } from "../../src/game/game-cover/entities/user-game-cover.entity";
 import {

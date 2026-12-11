@@ -1,6 +1,6 @@
 import "reflect-metadata";
 import { randomUUID } from "node:crypto";
-import { INestApplication, ValidationPipe } from "@nestjs/common";
+import { ValidationPipe } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import request from "supertest";
 import { DataSource, EntityManager } from "typeorm";
@@ -27,6 +27,7 @@ import { CollectionEntryToCollection } from "../entities/collection-entry-to-col
 import { CollectionEntry } from "../entities/collection-entry.entity";
 import { CollectionsEntriesBulkController } from "./collections-entries-bulk.controller";
 import { CollectionsEntriesBulkService } from "./collections-entries-bulk.service";
+import type { INestApplication } from "@nestjs/common";
 
 const FIXTURE_GAME_ID = 950001;
 

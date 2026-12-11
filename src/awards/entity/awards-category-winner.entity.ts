@@ -5,6 +5,7 @@ import {
     PrimaryGeneratedColumn,
     Unique,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { AwardsCategoryResult } from "./awards-category-result.entity";
 import { Game } from "../../game/game-repository/entities/game.entity";
 
@@ -17,13 +18,13 @@ export class AwardsCategoryResultWinner {
     @PrimaryGeneratedColumn()
     id: number;
     @ManyToOne(() => AwardsCategoryResult)
-    result: AwardsCategoryResult;
+    result: Relation<AwardsCategoryResult>;
     @Column({
         nullable: false,
     })
     resultId: number;
     @ManyToOne(() => Game)
-    game: Game;
+    game: Relation<Game>;
     @Column({
         nullable: false,
     })

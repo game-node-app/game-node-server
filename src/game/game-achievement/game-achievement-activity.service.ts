@@ -59,13 +59,12 @@ export class GameAchievementActivityService {
 
     @Cron("*/5 * * * *")
     async retryPendingDeliveries() {
-        const pending = await this.obtainedGameAchievementActivityRepository.find(
-            {
+        const pending =
+            await this.obtainedGameAchievementActivityRepository.find({
                 where: { pendingDelivery: true },
                 order: { id: "ASC" },
                 take: 100,
-            },
-        );
+            });
         for (const activity of pending) {
             try {
                 await this.publish(activity);

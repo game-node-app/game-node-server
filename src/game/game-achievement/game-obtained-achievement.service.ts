@@ -4,7 +4,7 @@ import { GameAchievementSyncQueueService } from "./sync/game-achievement-sync-qu
 import { playerSyncWrite } from "../../sync/player-sync-attempt";
 import { InjectRepository } from "@nestjs/typeorm";
 import { ObtainedGameAchievement } from "./entity/obtained-game-achievement.entity";
-import { EntityManager, FindOptionsRelations, Repository } from "typeorm";
+import { EntityManager, Repository } from "typeorm";
 import { ExternalGameService } from "../external-game/external-game.service";
 import { SteamSyncService } from "../../sync/steam/steam-sync.service";
 import { PsnSyncService } from "../../sync/psn/psn-sync.service";
@@ -25,14 +25,15 @@ import { GameExternalGame } from "../external-game/entity/game-external-game.ent
 import { Injectable, Logger, Optional } from "@nestjs/common";
 import { ConnectionProviderRegistry } from "../../connection/connection-provider.registry";
 import { UnsupportedGameAchievementSourceError } from "./game-achievement.errors";
-import { UserThinTrophy } from "psn-api";
+import type { UserThinTrophy } from "psn-api";
 import {
     ACHIEVEMENT_CONNECTION_SOURCE,
     GAME_ACHIEVEMENT_ENABLED_SOURCES,
 } from "./game-achievement.constants";
-import { TPaginationData } from "../../utils/pagination/pagination-response.dto";
+import type { TPaginationData } from "../../utils/pagination/pagination-response.dto";
 import { buildBaseFindOptions } from "../../utils/buildBaseFindOptions";
 import { GuildQueueService } from "../../guild/guild-queue/guild-queue.service";
+import type { FindOptionsRelations } from "typeorm";
 
 @Injectable()
 export class GameObtainedAchievementService {
@@ -452,7 +453,8 @@ export class GameObtainedAchievementService {
                 if (
                     allowedOrderColumns.has(col) &&
                     typeof dir === "string" &&
-                    (dir.toUpperCase() === "ASC" || dir.toUpperCase() === "DESC")
+                    (dir.toUpperCase() === "ASC" ||
+                        dir.toUpperCase() === "DESC")
                 ) {
                     orderEntries[col] = dir.toUpperCase() as "ASC" | "DESC";
                 }

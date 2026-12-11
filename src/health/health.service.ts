@@ -1,8 +1,9 @@
-import { Injectable, OnModuleDestroy } from "@nestjs/common";
+import { Injectable } from "@nestjs/common";
 import { HealthCheckService, TypeOrmHealthIndicator } from "@nestjs/terminus";
 import Redis from "ioredis";
 import { RedisHealthIndicator } from "@liaoliaots/nestjs-redis-health";
 import { getRedisConfig } from "../utils/getRedisConfig";
+import type { OnModuleDestroy } from "@nestjs/common";
 
 @Injectable()
 export class HealthService implements OnModuleDestroy {

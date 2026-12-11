@@ -1,4 +1,7 @@
-import { ProfileResponse, XboxLiveAuthorization } from "../xbox-sync.types";
+import type {
+    ProfileResponse,
+    XboxLiveAuthorization,
+} from "../xbox-sync.types";
 import { isXboxXUID } from "./isXboxXUID";
 import { callXboxAPI } from "./callXboxApi";
 

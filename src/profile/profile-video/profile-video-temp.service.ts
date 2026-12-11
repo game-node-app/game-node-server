@@ -1,13 +1,14 @@
-import { Injectable, Logger, OnModuleInit } from "@nestjs/common";
+import { Injectable, Logger } from "@nestjs/common";
 import { Cron } from "@nestjs/schedule";
 import { readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import {
     PROFILE_VIDEO_TEMP_MAX_AGE_MS,
-    PROFILE_VIDEO_TEMP_ROOT,
+    profileVideoTempRoot,
 } from "./profile-video.constants";
 import { ensureProfileVideoTempRoot } from "./profile-video.service";
 import { RUNS_BACKGROUND_WORK } from "../../utils/app-role";
+import type { OnModuleInit } from "@nestjs/common";
 
 @Injectable()
 export class ProfileVideoTempService implements OnModuleInit {
@@ -21,12 +22,12 @@ export class ProfileVideoTempService implements OnModuleInit {
     @Cron("0 * * * *")
     async sweep() {
         const cutoff = Date.now() - PROFILE_VIDEO_TEMP_MAX_AGE_MS;
-        const entries = await readdir(PROFILE_VIDEO_TEMP_ROOT, {
+        const entries = await readdir(profileVideoTempRoot(), {
             withFileTypes: true,
         }).catch(() => []);
 
         for (const entry of entries) {
-            const path = join(PROFILE_VIDEO_TEMP_ROOT, entry.name);
+            const path = join(profileVideoTempRoot(), entry.name);
             const details = await stat(path).catch(() => null);
             if (!details || details.mtimeMs >= cutoff) continue;
 

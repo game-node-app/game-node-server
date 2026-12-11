@@ -25,17 +25,14 @@ import { ProfileMetricsReportResponseDto } from "./dto/profile-metrics-report.dt
 import { Period } from "../../utils/period";
 import { ProfileMetricsReportService } from "./profile-metrics-report.service";
 import { IsEnum } from "class-validator";
-import {
-    ProfileMetricsSummaryPeriod,
-    ProfileMetricsSummaryResponseDto,
-} from "./dto/profile-metrics-summary.dto";
+import { ProfileMetricsSummaryResponseDto } from "./dto/profile-metrics-summary.dto";
 import { ProfileMetricsSummaryService } from "./profile-metrics-summary.service";
-import { Session, SessionContainer } from "../../auth/session.decorator";
+import { Session } from "../../auth/session.decorator";
 import { LibraryAccessService } from "../../libraries/library-access.service";
-import {
-    LibraryAudienceKey,
-    resolveLibraryAudienceKey,
-} from "./library-audience-key";
+import { resolveLibraryAudienceKey } from "./library-audience-key";
+import type { ProfileMetricsSummaryPeriod } from "./dto/profile-metrics-summary.dto";
+import type { SessionContainer } from "../../auth/session.decorator";
+import type { LibraryAudienceKey } from "./library-audience-key";
 
 @Controller("profile/metrics")
 @ApiTags("profile-metrics")

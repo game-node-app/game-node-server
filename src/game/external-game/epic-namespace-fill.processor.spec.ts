@@ -6,7 +6,11 @@ import {
     EGameExternalGameCategory,
 } from "../game-repository/game-repository.constants";
 
-const get = jest.mocked(axios.get);
+// Refresh the reference per test: Bun registers mocks after the hoisted imports run.
+let get: jest.Mock;
+beforeEach(() => {
+    get = jest.mocked(axios.get);
+});
 const NS = EGameExternalGameCategory.EpicGamesNamespace;
 const url = (slug: string) => `https://store.epicgames.com/en-US/p/${slug}`;
 

@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner } from "typeorm";
+import type { MigrationInterface, QueryRunner } from "typeorm";
 
 /**
  * Creates the tables of Better Auth's jwt() and mcp() (OAuth provider) plugins; cimd() adds none.

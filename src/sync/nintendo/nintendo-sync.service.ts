@@ -11,7 +11,10 @@ import {
     NINTENDO_PLAY_HISTORY_URL,
     NINTENDO_USER_AGENT,
 } from "./nintendo-account";
-import { NintendoPlatform, NintendoPlayEntry } from "./nintendo-sync.types";
+import type {
+    NintendoPlatform,
+    NintendoPlayEntry,
+} from "./nintendo-sync.types";
 
 const TITLE_ID_PATTERN = /^[0-9a-f]{16}$/i;
 const SUPPORTED_PLATFORMS: string[] = ["HAC", "BEE"];

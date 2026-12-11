@@ -2,10 +2,10 @@ import { IgdbOutboundBudgetService } from "./igdb-outbound-budget.service";
 import { Inject, Injectable } from "@nestjs/common";
 import { HttpService } from "@nestjs/axios";
 import { IgdbAuthService } from "../auth/igdb-auth.service";
-import { IgdbCatalogConfig } from "./igdb-catalog.config";
+import type { IgdbCatalogConfig } from "./igdb-catalog.config";
 import { IGDB_CATALOG_FIELDS } from "./igdb-catalog.fields";
 
-import { SyncEndpoint } from "./igdb-sync-endpoints";
+import type { SyncEndpoint } from "./igdb-sync-endpoints";
 
 export const CATALOG_CONFIG = Symbol("IGDB_CATALOG_CONFIG");
 export interface RawCatalogGame extends Record<string, unknown> {

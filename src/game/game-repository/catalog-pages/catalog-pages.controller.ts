@@ -5,7 +5,6 @@ import {
     Injectable,
     Param,
     ParseIntPipe,
-    PipeTransform,
     Query,
 } from "@nestjs/common";
 import { ApiOkResponse, ApiTags } from "@nestjs/swagger";
@@ -18,6 +17,7 @@ import {
 } from "./dto/catalog-pages.dto";
 import { CompanyDetailsResponseDto } from "./dto/company-details-response.dto";
 import { FranchiseDetailsResponseDto } from "./dto/franchise-details-response.dto";
+import type { PipeTransform } from "@nestjs/common";
 
 /** IGDB IDs are positive integers; ParseIntPipe has already rejected non-numeric input. */
 @Injectable()

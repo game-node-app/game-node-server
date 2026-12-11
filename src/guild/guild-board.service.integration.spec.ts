@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { DataSource, EntityManager } from "typeorm";
 import { createAwardsTestDatabase } from "../../test/awards/awards-test-database";
 import { CollectionEntryStatus } from "../collections/collections-entries/collections-entries.constants";
-import { IGDBTimeToBeatPlaytime } from "../sync/igdb/igdb.types";
+import type { IGDBTimeToBeatPlaytime } from "../sync/igdb/igdb.types";
 import { IgdbPlaytimeSyncService } from "../sync/igdb/playtime/igdb-playtime-sync.service";
 import { RerollGuildBoardEntryResponseDto } from "./dto/guild-board.dto";
 import { GameTimeToBeat } from "./entities/game-time-to-beat.entity";

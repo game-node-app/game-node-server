@@ -1,20 +1,25 @@
-import {
-    Column,
-    Entity,
-    Index,
-    JoinColumn,
-    ManyToOne,
-    Unique,
-} from "typeorm";
+import { Column, Entity, Index, JoinColumn, ManyToOne, Unique } from "typeorm";
+import type { Relation } from "typeorm";
 import { StatisticsTarget } from "./statistics-target.entity";
 
 @Entity("metric_hour")
-@Unique("UQ_metric_hour_target_metric_bucket", ["targetId", "metricCode", "bucketStart"])
-@Index("IDX_metric_hour_metric_bucket_target", ["metricCode", "bucketStart", "targetId"])
+@Unique("UQ_metric_hour_target_metric_bucket", [
+    "targetId",
+    "metricCode",
+    "bucketStart",
+])
+@Index("IDX_metric_hour_metric_bucket_target", [
+    "metricCode",
+    "bucketStart",
+    "targetId",
+])
 export class MetricHour {
-    @ManyToOne(() => StatisticsTarget, { nullable: false, onDelete: "RESTRICT" })
+    @ManyToOne(() => StatisticsTarget, {
+        nullable: false,
+        onDelete: "RESTRICT",
+    })
     @JoinColumn({ name: "targetId" })
-    target: StatisticsTarget;
+    target: Relation<StatisticsTarget>;
 
     @Column({ type: "bigint", unsigned: true, primary: true })
     targetId: number;

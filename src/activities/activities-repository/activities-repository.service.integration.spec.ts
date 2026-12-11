@@ -40,7 +40,10 @@ describe("ActivitiesRepositoryService (behavioral integration)", () => {
         getLockoutStates = jest.fn().mockResolvedValue(new Map());
         findAllByIds = jest.fn(async (dto: GameRepositoryFindAllDto) => {
             if (!dto?.gameIds?.length) {
-                throw new HttpException("Invalid query.", HttpStatus.BAD_REQUEST);
+                throw new HttpException(
+                    "Invalid query.",
+                    HttpStatus.BAD_REQUEST,
+                );
             }
             const games = await dataSource.getRepository(Game).find({
                 where: { id: In(dto.gameIds) },
@@ -122,7 +125,10 @@ describe("ActivitiesRepositoryService (behavioral integration)", () => {
         );
     }
 
-    async function createStatsTarget(likesCount: number, likedByUserIds: string[] = []): Promise<number> {
+    async function createStatsTarget(
+        likesCount: number,
+        likedByUserIds: string[] = [],
+    ): Promise<number> {
         const res = await dataSource.query(
             "INSERT INTO statistics_target (sourceType, isActive) VALUES (?, 1)",
             [StatisticsSourceType.ACTIVITY],
@@ -158,7 +164,9 @@ describe("ActivitiesRepositoryService (behavioral integration)", () => {
         const storedActivity = await dataSource
             .getRepository(Activity)
             .findOneByOrFail({ id: activity!.id });
-        expect(storedActivity.statisticsTargetId).toBe(activity!.statisticsTargetId);
+        expect(storedActivity.statisticsTargetId).toBe(
+            activity!.statisticsTargetId,
+        );
 
         const target = await dataSource
             .getRepository(StatisticsTarget)
@@ -189,47 +197,64 @@ describe("ActivitiesRepositoryService (behavioral integration)", () => {
         const first = await service.create(payload);
         expect(first!.id).toBeDefined();
 
-        const targetCountBefore = await dataSource.getRepository(StatisticsTarget).countBy({
-            sourceType: StatisticsSourceType.ACTIVITY,
-        });
+        const targetCountBefore = await dataSource
+            .getRepository(StatisticsTarget)
+            .countBy({
+                sourceType: StatisticsSourceType.ACTIVITY,
+            });
 
-        await expect(service.create(payload)).rejects.toThrow(UnrecoverableError);
+        await expect(service.create(payload)).rejects.toThrow(
+            UnrecoverableError,
+        );
 
-        const targetCountAfter = await dataSource.getRepository(StatisticsTarget).countBy({
-            sourceType: StatisticsSourceType.ACTIVITY,
-        });
+        const targetCountAfter = await dataSource
+            .getRepository(StatisticsTarget)
+            .countBy({
+                sourceType: StatisticsSourceType.ACTIVITY,
+            });
         expect(targetCountAfter).toBe(targetCountBefore);
     });
 
     it.each([
-        { lockout: "an active suspension", banExpires: new Date(Date.now() + 60_000), rejected: true },
+        {
+            lockout: "an active suspension",
+            banExpires: new Date(Date.now() + 60_000),
+            rejected: true,
+        },
         { lockout: "a permanent ban", banExpires: null, rejected: true },
-        { lockout: "an expired suspension", banExpires: new Date(Date.now() - 60_000), rejected: false },
-    ])("with $lockout, rejects creation: $rejected", async ({ banExpires, rejected }) => {
-        const userId = randomUUID();
-        const postId = randomUUID();
-        await ensurePost(postId, userId);
-        const auth = lockoutAuthService([
-            { id: userId, banned: true, banExpires },
-        ]);
-        getLockoutStates.mockImplementationOnce((ids: string[]) =>
-            auth.getLockoutStates(ids),
-        );
-
-        const creation = service.create({
-            type: ActivityType.POST,
-            sourceId: postId,
-            profileUserId: userId,
-        });
-
-        if (rejected) {
-            await expect(creation).rejects.toThrow(
-                new UnrecoverableError("User is suspended or banned."),
+        {
+            lockout: "an expired suspension",
+            banExpires: new Date(Date.now() - 60_000),
+            rejected: false,
+        },
+    ])(
+        "with $lockout, rejects creation: $rejected",
+        async ({ banExpires, rejected }) => {
+            const userId = randomUUID();
+            const postId = randomUUID();
+            await ensurePost(postId, userId);
+            const auth = lockoutAuthService([
+                { id: userId, banned: true, banExpires },
+            ]);
+            getLockoutStates.mockImplementationOnce((ids: string[]) =>
+                auth.getLockoutStates(ids),
             );
-        } else {
-            expect((await creation)!.id).toBeDefined();
-        }
-    });
+
+            const creation = service.create({
+                type: ActivityType.POST,
+                sourceId: postId,
+                profileUserId: userId,
+            });
+
+            if (rejected) {
+                await expect(creation).rejects.toThrow(
+                    new UnrecoverableError("User is suspended or banned."),
+                );
+            } else {
+                expect((await creation)!.id).toBeDefined();
+            }
+        },
+    );
 
     it("hydrates a mixed page with profile.avatar, source relations, batched games, statistics, and strips pendingDelivery", async () => {
         const authorId = randomUUID();
@@ -406,14 +431,22 @@ describe("ActivitiesRepositoryService (behavioral integration)", () => {
         expect(followItem.game).toBeNull();
 
         const gameAchItem = byType.get(ActivityType.OBTAINED_GAME_ACHIEVEMENT)!;
-        expect(gameAchItem.obtainedGameAchievementActivity?.totalObtained).toBe(3);
-        expect(gameAchItem.obtainedGameAchievementActivity?.externalGame?.gameId).toBe(gameB);
-        expect("pendingDelivery" in gameAchItem.obtainedGameAchievementActivity!).toBe(false);
+        expect(gameAchItem.obtainedGameAchievementActivity?.totalObtained).toBe(
+            3,
+        );
+        expect(
+            gameAchItem.obtainedGameAchievementActivity?.externalGame?.gameId,
+        ).toBe(gameB);
+        expect(
+            "pendingDelivery" in gameAchItem.obtainedGameAchievementActivity!,
+        ).toBe(false);
         expect(gameAchItem.game?.id).toBe(gameB);
 
         const platformAchItem = byType.get(ActivityType.ACHIEVEMENT_UNLOCKED)!;
         expect(platformAchItem.obtainedAchievement?.tier).toBe(2);
-        expect(platformAchItem.obtainedAchievement?.definition?.name).toBe("Collector");
+        expect(platformAchItem.obtainedAchievement?.definition?.name).toBe(
+            "Collector",
+        );
         expect(platformAchItem.game).toBeNull();
 
         // Anonymous call returns isLiked: false while keeping likesCount
@@ -429,27 +462,45 @@ describe("ActivitiesRepositoryService (behavioral integration)", () => {
             { where: { id: postItem.id } },
             viewerId,
         );
-        expect(detailAuthed.statistics).toEqual({ likesCount: 3, isLiked: true });
+        expect(detailAuthed.statistics).toEqual({
+            likesCount: 3,
+            isLiked: true,
+        });
         expect(detailAuthed.game?.id).toBe(gameB);
 
         const detailAnon = await service.findOneByOrFail({
             where: { id: gameAchItem.id },
         });
-        expect("pendingDelivery" in detailAnon.obtainedGameAchievementActivity!).toBe(false);
-        expect(detailAnon.statistics).toEqual({ likesCount: 0, isLiked: false });
+        expect(
+            "pendingDelivery" in detailAnon.obtainedGameAchievementActivity!,
+        ).toBe(false);
+        expect(detailAnon.statistics).toEqual({
+            likesCount: 0,
+            isLiked: false,
+        });
 
         const [onlyGameAch] = await service.findLatest(
             { userId: authorId, type: ActivityType.OBTAINED_GAME_ACHIEVEMENT },
             viewerId,
         );
         expect(onlyGameAch).toHaveLength(1);
-        expect(onlyGameAch[0].obtainedGameAchievementActivity?.externalGame?.gameId).toBe(gameB);
+        expect(
+            onlyGameAch[0].obtainedGameAchievementActivity?.externalGame
+                ?.gameId,
+        ).toBe(gameB);
         expect(onlyGameAch[0].game?.id).toBe(gameB);
-        expect("pendingDelivery" in onlyGameAch[0].obtainedGameAchievementActivity!).toBe(false);
+        expect(
+            "pendingDelivery" in
+                onlyGameAch[0].obtainedGameAchievementActivity!,
+        ).toBe(false);
 
         // Read-only guarantee: no statistics rows written
-        expect(await dataSource.getRepository(StatisticsTarget).count()).toBe(targetCountBefore);
-        expect(await dataSource.getRepository(EngagementState).count()).toBe(stateCountBefore);
+        expect(await dataSource.getRepository(StatisticsTarget).count()).toBe(
+            targetCountBefore,
+        );
+        expect(await dataSource.getRepository(EngagementState).count()).toBe(
+            stateCountBefore,
+        );
     });
 
     it("embeds private collections only for their owner on lists and details", async () => {
@@ -469,12 +520,14 @@ describe("ActivitiesRepositoryService (behavioral integration)", () => {
                 "INSERT INTO collection (id, name, isPublic, libraryUserId) VALUES (?, 'Collection metadata', ?, ?)",
                 [collectionId, isPublic, ownerId],
             );
-            activities.push(await dataSource.getRepository(Activity).save({
-                type: ActivityType.COLLECTION_ENTRY,
-                profileUserId: ownerId,
-                collectionEntryId: entryId,
-                collectionId,
-            }));
+            activities.push(
+                await dataSource.getRepository(Activity).save({
+                    type: ActivityType.COLLECTION_ENTRY,
+                    profileUserId: ownerId,
+                    collectionEntryId: entryId,
+                    collectionId,
+                }),
+            );
         }
 
         for (const viewerId of [ownerId, otherId, undefined]) {
@@ -488,7 +541,10 @@ describe("ActivitiesRepositoryService (behavioral integration)", () => {
                     { where: { id: activity.id } },
                     viewerId,
                 );
-                for (const item of [items.find((item) => item.id === activity.id)!, detail]) {
+                for (const item of [
+                    items.find((item) => item.id === activity.id)!,
+                    detail,
+                ]) {
                     expect(item.collectionId).toBe(activity.collectionId);
                     expect(item.collectionEntry?.id).toBe(entryId);
                     if (index === 1 || viewerId === ownerId) {
@@ -593,9 +649,7 @@ describe("ActivitiesRepositoryService (behavioral integration)", () => {
                 viewerUserId,
             );
             expect(latestTotal).toBe(1);
-            expect(latest.map((item) => item.id)).toEqual([
-                publicActivity.id,
-            ]);
+            expect(latest.map((item) => item.id)).toEqual([publicActivity.id]);
             const [excluding, excludingTotal] =
                 await service.findLatestExcludingTypes(
                     { userId: ownerId, limit: 20 },
@@ -675,7 +729,10 @@ describe("ActivitiesRepositoryService (behavioral integration)", () => {
         const activityRepo = dataSource.getRepository(Activity);
         const t0 = Date.now() - 20_000;
         for (let i = 0; i < 10; i++) {
-            const targetId = await createStatsTarget(i, i % 2 === 0 ? [viewerId] : []);
+            const targetId = await createStatsTarget(
+                i,
+                i % 2 === 0 ? [viewerId] : [],
+            );
             if (i % 2 === 0) {
                 const postId = randomUUID();
                 await ensurePost(postId, authorId, gameId);
@@ -785,7 +842,10 @@ describe("ActivitiesRepositoryService (behavioral integration)", () => {
         );
 
         findAllByIds.mockRejectedValueOnce(
-            new HttpException("No games match provided ids", HttpStatus.NOT_FOUND),
+            new HttpException(
+                "No games match provided ids",
+                HttpStatus.NOT_FOUND,
+            ),
         );
         const [missingGameItems] = await service.findLatestBy({
             where: { profileUserId: postAuthorId },

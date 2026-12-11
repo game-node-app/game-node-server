@@ -2,7 +2,7 @@ import { execFile } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import { promisify } from "util";
-import { INestApplication } from "@nestjs/common";
+import type { INestApplication } from "@nestjs/common";
 import request from "supertest";
 import { DataSource } from "typeorm";
 import {
@@ -122,9 +122,9 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
             (_, i) =>
                 `Catalog Alias ${String(i + 1).padStart(3, "0")} ${"extended segment ".repeat(10)}`,
         );
-        expect(Buffer.byteLength(longAliases.join(", "), "utf8")).toBeGreaterThan(
-            65535,
-        );
+        expect(
+            Buffer.byteLength(longAliases.join(", "), "utf8"),
+        ).toBeGreaterThan(65535);
         const genres = Array.from({ length: fanoutCount }, (_, i) => ({
             id: i + 1,
             name: `Genre Label Number ${String(i + 1).padStart(2, "0")} Extended Description`,
@@ -169,7 +169,8 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
                     category: 0,
                     status: 0,
                     firstReleaseDate: "2023-06-15 00:00:00",
-                    coverUrl: "//images.igdb.com/igdb/image/upload/t_thumb/co9999.jpg",
+                    coverUrl:
+                        "//images.igdb.com/igdb/image/upload/t_thumb/co9999.jpg",
                     alternativeNames: Array.from(
                         { length: 40 },
                         (_, i) =>
@@ -194,7 +195,11 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
                     id: 2004,
                     name: "Boundary Spoof gnnameend gnaliasboundary",
                     slug: "boundary-spoof",
-                    alternativeNames: ["Crossing Alpha", "Beta Crossing", ...longAliases],
+                    alternativeNames: [
+                        "Crossing Alpha",
+                        "Beta Crossing",
+                        ...longAliases,
+                    ],
                 },
             ],
         });
@@ -259,20 +264,18 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
         expect(ratingOrder.hits.hits.map((hit: any) => hit._id)).toEqual([
             2002, 2001, 2003,
         ]);
-        expect(ratingOrder.hits.hits[0]._source.aggregated_rating_count).toBe(14);
+        expect(ratingOrder.hits.hits[0]._source.aggregated_rating_count).toBe(
+            14,
+        );
         expect(ratingOrder.hits.hits[0]._source.total_rating_count).toBe(42);
         expect(ratingOrder.hits.hits[0]._source.num_views).toBeLessThan(
             ratingOrder.hits.hits[2]._source.num_views,
         );
 
         expect(fanoutDoc.genres_names.length).toBeGreaterThan(2000);
-        expect(fanoutDoc.genres_names).toContain(
-            genres[fanoutCount - 1].name,
-        );
+        expect(fanoutDoc.genres_names).toContain(genres[fanoutCount - 1].name);
         expect(fanoutDoc.themes_names.length).toBeGreaterThan(2000);
-        expect(fanoutDoc.themes_names).toContain(
-            themes[fanoutCount - 1].name,
-        );
+        expect(fanoutDoc.themes_names).toContain(themes[fanoutCount - 1].name);
         expect(fanoutDoc.platforms_names.length).toBeGreaterThan(2000);
         expect(fanoutDoc.platforms_names).toContain(
             platforms[fanoutCount - 1].name,
@@ -330,8 +333,7 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
             track_scores: true,
             options: {
                 max_matches: 100,
-                ranker:
-                    "expr(IF(field_mask & 1, 1000000000, 0) + sum(lcs*user_weight)*1000 + bm25)",
+                ranker: "expr(IF(field_mask & 1, 1000000000, 0) + sum(lcs*user_weight)*1000 + bm25)",
             },
             expressions: {
                 exact_match: "IF(WEIGHT() >= 1000000000, 1, 0)",
@@ -340,13 +342,17 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
             },
         });
         expect(exactRankedMatch.hits.hits[0]._source.exact_match).toBe(1);
-        expect(exactRankedMatch.hits.hits[0]._source.text_relevance).toBeGreaterThan(0);
+        expect(
+            exactRankedMatch.hits.hits[0]._source.text_relevance,
+        ).toBeGreaterThan(0);
 
         const textOnlyRankedMatch = await queryManticoreRaw({
             table: "games",
             query: {
                 bool: {
-                    must: [{ match_phrase: { name_search: "Title Variant 20" } }],
+                    must: [
+                        { match_phrase: { name_search: "Title Variant 20" } },
+                    ],
                     should: [
                         {
                             match_phrase: {
@@ -361,8 +367,7 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
             track_scores: true,
             options: {
                 max_matches: 100,
-                ranker:
-                    "expr(IF(field_mask & 1, 1000000000, 0) + sum(lcs*user_weight)*1000 + bm25)",
+                ranker: "expr(IF(field_mask & 1, 1000000000, 0) + sum(lcs*user_weight)*1000 + bm25)",
             },
             expressions: {
                 exact_match: "IF(WEIGHT() >= 1000000000, 1, 0)",
@@ -371,7 +376,9 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
             },
         });
         expect(textOnlyRankedMatch.hits.hits[0]._source.exact_match).toBe(0);
-        expect(textOnlyRankedMatch.hits.hits[0]._source.text_relevance).toBeGreaterThan(0);
+        expect(
+            textOnlyRankedMatch.hits.hits[0]._source.text_relevance,
+        ).toBeGreaterThan(0);
 
         const finalLongAlias = longAliases[longAliases.length - 1];
         const longAliasExact = await queryManticoreRaw({
@@ -443,7 +450,9 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
             limit: 10,
         });
         expect(documents.hits.total).toBe(4);
-        expect(new Set(documents.hits.hits.map((hit: any) => hit._id)).size).toBe(4);
+        expect(
+            new Set(documents.hits.hits.map((hit: any) => hit._id)).size,
+        ).toBe(4);
         expect(
             documents.hits.hits.every(
                 (hit: any) => hit._source.alias_data_complete === 1,
@@ -761,8 +770,7 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
         const failedRebuild = await spawnReindexInManticore(
             ["games", "users"],
             {
-                MANTICORE_CONFIG_FILE:
-                    "/var/run/manticore/broken-source.conf",
+                MANTICORE_CONFIG_FILE: "/var/run/manticore/broken-source.conf",
             },
         );
         expect(failedRebuild.code).toBe(1);
@@ -815,9 +823,7 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
 
         // 4. Manual retry against healthy MySQL source succeeds and rotates both indexes
         const retryOutput = reindexSearchTables(["games", "users"]);
-        expect(retryOutput).toContain(
-            "Completed index build for: games users",
-        );
+        expect(retryOutput).toContain("Completed index build for: games users");
 
         // Old game title no longer matches; updated game title and views are served
         const oldTitleRes = await request(app.getHttpServer())
@@ -1140,8 +1146,14 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
         }
         expect(pokemonResults[0].body.data.items).toEqual(
             expect.arrayContaining([
-                expect.objectContaining({ id: 5002, name: "Pok\u00e9mon Emerald" }),
-                expect.objectContaining({ id: 5004, name: "Poke\u0301mon Crystal" }),
+                expect.objectContaining({
+                    id: 5002,
+                    name: "Pok\u00e9mon Emerald",
+                }),
+                expect.objectContaining({
+                    id: 5004,
+                    name: "Poke\u0301mon Crystal",
+                }),
             ]),
         );
 
@@ -1154,7 +1166,9 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
                 .post("/search/games")
                 .send({ query })
                 .expect(200);
-            expect(result.body.data.items.map((g: any) => g.id)).toEqual([5005]);
+            expect(result.body.data.items.map((g: any) => g.id)).toEqual([
+                5005,
+            ]);
         }
 
         for (const query of [
@@ -1166,7 +1180,9 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
                 .post("/search/games")
                 .send({ query })
                 .expect(200);
-            expect(result.body.data.items.map((g: any) => g.id)).toEqual([5006]);
+            expect(result.body.data.items.map((g: any) => g.id)).toEqual([
+                5006,
+            ]);
         }
 
         const nonLatinRes = await request(app.getHttpServer())
@@ -1190,9 +1206,9 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
             .post("/search/games")
             .send({ query: "Evil 4" })
             .expect(200);
-        expect(phraseInsideTitle.body.data.items.map((g: any) => g.id)).toEqual([
-            5001,
-        ]);
+        expect(phraseInsideTitle.body.data.items.map((g: any) => g.id)).toEqual(
+            [5001],
+        );
 
         for (const query of ["4 Evil", "sident Evil"]) {
             const result = await request(app.getHttpServer())
@@ -1252,7 +1268,10 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
                 .send({ query: "Res Ev" })
                 .expect(200),
         ]);
-        expect(partialAuto.body).toEqual({ data: ["Resident Evil 4"], total: 1 });
+        expect(partialAuto.body).toEqual({
+            data: ["Resident Evil 4"],
+            total: 1,
+        });
         expect(partialAutoUnordered.body).toEqual({ data: [], total: 0 });
 
         const minecraftRes = await request(app.getHttpServer())
@@ -1285,8 +1304,7 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
                     should: [
                         {
                             match_phrase: {
-                                exact_names:
-                                    "gnnamebegin Minecraft gnnameend",
+                                exact_names: "gnnamebegin Minecraft gnnameend",
                             },
                         },
                     ],
@@ -1297,8 +1315,7 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
             track_scores: true,
             options: {
                 max_matches: 100,
-                ranker:
-                    "expr(IF(field_mask & 1, 1000000000, 0) + sum(lcs*user_weight)*1000 + bm25)",
+                ranker: "expr(IF(field_mask & 1, 1000000000, 0) + sum(lcs*user_weight)*1000 + bm25)",
             },
             expressions: {
                 exact_match: "IF(WEIGHT() >= 1000000000, 1, 0)",
@@ -1443,7 +1460,8 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
                 );
             }
             await dataSource.query(
-                "INSERT INTO statistics_target (id, sourceType, isActive) VALUES " + targetValues.join(", "),
+                "INSERT INTO statistics_target (id, sourceType, isActive) VALUES " +
+                    targetValues.join(", "),
             );
             await dataSource.query(
                 "UPDATE game SET statisticsTargetId = id WHERE id BETWEEN ? AND ?",
@@ -1465,7 +1483,8 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
                 );
             }
             await dataSource.query(
-                "INSERT INTO metric_total (targetId, metricCode, metricValue) VALUES " + metricValues.join(", "),
+                "INSERT INTO metric_total (targetId, metricCode, metricValue) VALUES " +
+                    metricValues.join(", "),
             );
         }
 
@@ -1554,13 +1573,15 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
             `INSERT INTO \`game_genres_game_genre\` (\`gameId\`, \`gameGenreId\`) VALUES ${genreRelValues.join(", ")}`,
         );
         await dataSource.query(
-            "INSERT INTO statistics_target (id, sourceType, isActive) VALUES " + targetValues.join(", "),
+            "INSERT INTO statistics_target (id, sourceType, isActive) VALUES " +
+                targetValues.join(", "),
         );
         await dataSource.query(
             "UPDATE game SET statisticsTargetId = id WHERE id BETWEEN 1 AND 500",
         );
         await dataSource.query(
-            "INSERT INTO metric_total (targetId, metricCode, metricValue) VALUES " + metricValues.join(", "),
+            "INSERT INTO metric_total (targetId, metricCode, metricValue) VALUES " +
+                metricValues.join(", "),
         );
 
         const profileValues: string[] = [];
@@ -1629,8 +1650,7 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
         );
 
         const sortedLatencies = [...latenciesMs].sort((a, b) => a - b);
-        const p50Ms =
-            sortedLatencies[Math.floor(sortedLatencies.length * 0.5)];
+        const p50Ms = sortedLatencies[Math.floor(sortedLatencies.length * 0.5)];
         const p95Ms =
             sortedLatencies[Math.floor(sortedLatencies.length * 0.95)];
         const maxMs = sortedLatencies[sortedLatencies.length - 1];

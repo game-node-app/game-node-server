@@ -1,7 +1,7 @@
 import { BaseFindDto } from "../../../utils/base-find.dto";
 import { PickType } from "@nestjs/swagger";
 import { IsISO8601, IsNotEmpty, IsObject, IsOptional } from "class-validator";
-import { FindOptionsRelations } from "typeorm";
+import type { FindOptionsRelations } from "typeorm";
 import { Game } from "../entities/game.entity";
 import {
     PaginationInfo,

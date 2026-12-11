@@ -1,5 +1,5 @@
 import { GamePlatformAbbreviations } from "../../../game/game-repository/game-repository.constants";
-import { XboxGameTitleDeviceType } from "../xbox-sync.types";
+import type { XboxGameTitleDeviceType } from "../xbox-sync.types";
 import { match, P } from "ts-pattern";
 
 /**

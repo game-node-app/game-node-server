@@ -26,7 +26,7 @@ import {
 } from "@nestjs/swagger";
 import { AuthGuard } from "../auth/auth.guard";
 import { Public } from "../auth/public.decorator";
-import { Session, SessionContainer } from "../auth/session.decorator";
+import { Session } from "../auth/session.decorator";
 import { CAPTURE_MAX_FILE_SIZE_BYTES } from "./captures.constants";
 import { CapturesService } from "./captures.service";
 import {
@@ -64,6 +64,7 @@ import {
     CaptureSpoilerFlagResponseDto,
     FindCaptureCommentsQueryDto,
 } from "./dto/capture-interaction.dto";
+import type { SessionContainer } from "../auth/session.decorator";
 
 /**
  * Capture (player screenshot) endpoints. Static routes are declared before `:id` so the

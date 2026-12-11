@@ -1,12 +1,6 @@
 import { playerSyncWrite } from "../../sync/player-sync-attempt";
 import { Injectable, Logger, Optional } from "@nestjs/common";
-import {
-    Between,
-    FindOptionsRelations,
-    FindOptionsWhere,
-    EntityManager,
-    Repository,
-} from "typeorm";
+import { Between, EntityManager, Repository } from "typeorm";
 import { GameCompletionStatus } from "./entity/game-completion-status.entity";
 import { InjectRepository } from "@nestjs/typeorm";
 import {
@@ -18,6 +12,7 @@ import { FindGameCompletionStatusDto } from "./dto/game-completion-status.dto";
 import { GameAchievementDto } from "./dto/game-achievement.dto";
 import { GameObtainedAchievementDto } from "./dto/game-obtained-achievement.dto";
 import { GuildQueueService } from "../../guild/guild-queue/guild-queue.service";
+import type { FindOptionsRelations, FindOptionsWhere } from "typeorm";
 
 const createChecksum = (status: GameCompletionStatus) => {
     const comparableEntity: Partial<GameCompletionStatus> = {

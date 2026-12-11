@@ -7,6 +7,7 @@ import {
     ManyToOne,
     PrimaryColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Library } from "../../libraries/entities/library.entity";
 
 @Entity("importer_batch_effect")
@@ -20,7 +21,7 @@ export class ImporterBatchEffect {
 
     @ManyToOne(() => Library, { nullable: false, onDelete: "CASCADE" })
     @JoinColumn({ name: "libraryUserId" })
-    library: Library;
+    library: Relation<Library>;
 
     @Column("json")
     entryIds: string[];

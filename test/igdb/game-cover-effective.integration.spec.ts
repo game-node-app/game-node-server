@@ -1,10 +1,4 @@
-import {
-    Global,
-    INestApplication,
-    Module,
-    ValidationPipe,
-    VersioningType,
-} from "@nestjs/common";
+import { Global, Module, ValidationPipe, VersioningType } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { getRepositoryToken, TypeOrmModule } from "@nestjs/typeorm";
 import { Cache, CACHE_MANAGER } from "@nestjs/cache-manager";
@@ -35,6 +29,7 @@ import { Profile } from "../../src/profile/entities/profile.entity";
 import { ExternalGameService } from "../../src/game/external-game/external-game.service";
 import { GameCoverModule } from "../../src/game/game-cover/game-cover.module";
 import { setCacheManager } from "../../src/utils/cacheable";
+import type { INestApplication } from "@nestjs/common";
 
 /** Game repository routes rely on the global AuthModule in the app; the graph test stubs it. */
 @Global()

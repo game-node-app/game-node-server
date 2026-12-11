@@ -24,7 +24,6 @@ import {
     CAPTURE_MAX_SHOWCASE_SLOTS,
     CaptureBulkAction,
     CaptureCropAspect,
-    CaptureDetectionMethod,
     CaptureMoment,
     CaptureReportCategory,
     CaptureSort,
@@ -40,6 +39,7 @@ import {
     MaxListSize,
 } from "../../utils/request-bounds";
 import { ToBoolean } from "../../utils/toBoolean";
+import type { CaptureDetectionMethod } from "../captures.constants";
 
 const MAX_CAPTURE_SEARCH_LENGTH = 256;
 const MAX_CAPTURE_COMMENT_LENGTH = 2000;

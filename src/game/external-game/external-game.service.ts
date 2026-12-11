@@ -9,15 +9,7 @@ import {
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { GameExternalGame } from "./entity/game-external-game.entity";
-import {
-    DeepPartial,
-    FindOptionsRelations,
-    In,
-    IsNull,
-    Not,
-    QueryFailedError,
-    Repository,
-} from "typeorm";
+import { In, IsNull, Not, QueryFailedError, Repository } from "typeorm";
 import { EGameExternalGameCategory } from "../game-repository/game-repository.constants";
 import { toMap } from "../../utils/toMap";
 import { Game } from "../game-repository/entities/game.entity";
@@ -27,8 +19,9 @@ import { UnmappedExternalGameOwner } from "./entity/unmapped-external-game-owner
 import { UnmappedExternalGameDto } from "./dto/find-unmapped-external-games.dto";
 import { SubmitExternalGameDto } from "./dto/submit-external-game.dto";
 import { FindExternalGamesRequestDto } from "./dto/find-external-games.dto";
-import { TPaginationData } from "../../utils/pagination/pagination-response.dto";
+import type { TPaginationData } from "../../utils/pagination/pagination-response.dto";
 import { buildBaseFindOptions } from "../../utils/buildBaseFindOptions";
+import type { DeepPartial, FindOptionsRelations } from "typeorm";
 
 const RESERVED_ID_START = 1_000_000_000_000;
 

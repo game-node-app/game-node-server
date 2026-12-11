@@ -7,6 +7,7 @@ import {
     PrimaryGeneratedColumn,
     Unique,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Profile } from "../../profile/entities/profile.entity";
 import { GuildCommunityBounty } from "./guild-community-bounty.entity";
 
@@ -30,7 +31,7 @@ export class GuildCommunityBountyContribution {
         name: "bountyId",
         foreignKeyConstraintName: "FK_guild_bounty_contribution_bounty",
     })
-    bounty: GuildCommunityBounty;
+    bounty: Relation<GuildCommunityBounty>;
 
     @Column({ type: "varchar", length: 36 })
     bountyId: string;
@@ -41,7 +42,7 @@ export class GuildCommunityBountyContribution {
         referencedColumnName: "userId",
         foreignKeyConstraintName: "FK_guild_bounty_contribution_profile",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
 
     @Column({ type: "varchar", length: 36 })
     profileUserId: string;

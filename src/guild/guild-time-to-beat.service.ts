@@ -1,7 +1,7 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { In, Repository } from "typeorm";
-import { IGDBTimeToBeatPlaytime } from "../sync/igdb/igdb.types";
+import type { IGDBTimeToBeatPlaytime } from "../sync/igdb/igdb.types";
 import { IgdbPlaytimeSyncService } from "../sync/igdb/playtime/igdb-playtime-sync.service";
 import { GameTimeToBeat } from "./entities/game-time-to-beat.entity";
 import { DAY_MS } from "./guild.constants";

@@ -1,10 +1,5 @@
+import "../../../test/mocks/typeorm-transactional";
 import { ConnectionProviderRegistry } from "../../connection/connection-provider.registry";
-jest.mock("typeorm-transactional", () => ({
-    Transactional:
-        () =>
-        (_target: object, _name: string, descriptor: PropertyDescriptor) =>
-            descriptor,
-}));
 import {
     playerStateFixture,
     playerOwner,

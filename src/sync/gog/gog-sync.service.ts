@@ -10,7 +10,7 @@ import {
 } from "../player-sync-attempt";
 import { providerFailure, ProviderSyncError } from "../provider-sync.error";
 import { GogSyncAuthService } from "./auth/gog-sync-auth.service";
-import { GogAchievement } from "./gog-sync.types";
+import type { GogAchievement } from "./gog-sync.types";
 
 const productId = z.string().regex(/^[1-9][0-9]*$/);
 const pageSchema = z.object({

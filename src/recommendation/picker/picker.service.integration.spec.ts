@@ -808,9 +808,7 @@ describe("Recommendation picker (MySQL)", () => {
                 // the games still unpicked at that point.
                 const remaining = candidates();
                 for (const item of daily.items) {
-                    expect(item.kind).toBe(
-                        PickerDailyKind.LONGEST_QUEUED,
-                    );
+                    expect(item.kind).toBe(PickerDailyKind.LONGEST_QUEUED);
                     const position = remaining.findIndex(
                         (candidate) => candidate.gameId === item.gameId,
                     );
@@ -824,10 +822,9 @@ describe("Recommendation picker (MySQL)", () => {
                 "DELETE FROM picker_snooze WHERE userId = ? AND gameId IN (?, ?)",
                 [USER, game(0), game(2)],
             );
-            await source.query(
-                "DELETE FROM collection_entry WHERE id IN (?)",
-                [extraIds],
-            );
+            await source.query("DELETE FROM collection_entry WHERE id IN (?)", [
+                extraIds,
+            ]);
         }
     });
 

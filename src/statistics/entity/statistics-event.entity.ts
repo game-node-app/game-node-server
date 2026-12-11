@@ -8,16 +8,24 @@ import {
     PrimaryGeneratedColumn,
     Unique,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { StatisticsTarget } from "./statistics-target.entity";
 
-export type StatisticsEventKind = "view.recorded" | "like.added" | "like.removed";
+export type StatisticsEventKind =
+    | "view.recorded"
+    | "like.added"
+    | "like.removed";
 export type StatisticsProjectionState = "pending" | "done" | "failed";
 
 @Entity("statistics_event")
 @Unique("UQ_statistics_event_key", ["eventKey"])
 @Index("IDX_statistics_event_due", ["projectionState", "nextAttemptAt", "id"])
 @Index("IDX_statistics_event_target_time", ["targetId", "occurredAt", "id"])
-@Index("IDX_statistics_event_actor_kind_time", ["actorUserId", "eventKind", "occurredAt"])
+@Index("IDX_statistics_event_actor_kind_time", [
+    "actorUserId",
+    "eventKind",
+    "occurredAt",
+])
 @Index("IDX_statistics_event_state_time", ["projectionState", "occurredAt"])
 export class StatisticsEvent {
     @PrimaryGeneratedColumn({ type: "bigint", unsigned: true })
@@ -32,9 +40,12 @@ export class StatisticsEvent {
     @Column({ type: "varchar", length: 32 })
     eventKind: StatisticsEventKind;
 
-    @ManyToOne(() => StatisticsTarget, { nullable: false, onDelete: "RESTRICT" })
+    @ManyToOne(() => StatisticsTarget, {
+        nullable: false,
+        onDelete: "RESTRICT",
+    })
     @JoinColumn({ name: "targetId" })
-    target: StatisticsTarget;
+    target: Relation<StatisticsTarget>;
 
     @Column({ type: "bigint", unsigned: true })
     targetId: number;
@@ -57,7 +68,11 @@ export class StatisticsEvent {
     @Column({ type: "tinyint", unsigned: true, default: 0 })
     attempts: number;
 
-    @Column({ type: "datetime", precision: 6, default: () => "CURRENT_TIMESTAMP(6)" })
+    @Column({
+        type: "datetime",
+        precision: 6,
+        default: () => "CURRENT_TIMESTAMP(6)",
+    })
     nextAttemptAt: Date;
 
     @Column({ type: "varchar", length: 240, nullable: true })

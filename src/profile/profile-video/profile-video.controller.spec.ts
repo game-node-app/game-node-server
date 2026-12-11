@@ -1,11 +1,11 @@
 import { PROFILE_VIDEO_TEST_TEMP_ROOT } from "../../../test/mocks/profile-video-temp-root";
 
 jest.mock("./profile-video-media", () => {
-    const actual = jest.requireActual("./profile-video-media");
-    return { ...actual, probe: jest.fn() };
+    const { ProfileVideoError } = require("./profile-video-error");
+    return { ProfileVideoError, probe: jest.fn() };
 });
 
-import { INestApplication } from "@nestjs/common";
+import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { getQueueToken } from "@nestjs/bullmq";
 import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";

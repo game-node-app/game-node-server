@@ -1,11 +1,13 @@
-import { CallHandler, ExecutionContext, NestInterceptor } from "@nestjs/common";
+import type {
+    CallHandler,
+    ExecutionContext,
+    NestInterceptor,
+} from "@nestjs/common";
 import { map } from "rxjs";
 import { BaseFindDto } from "../utils/base-find.dto";
-import {
-    PaginationResponseDto,
-    TPaginationData,
-} from "../utils/pagination/pagination-response.dto";
+import { PaginationResponseDto } from "../utils/pagination/pagination-response.dto";
 import { buildPaginationResponse } from "../utils/pagination/buildPaginationResponse";
+import type { TPaginationData } from "../utils/pagination/pagination-response.dto";
 
 /**
  * Interceptor that automatically builds pagination data based on results.<br>

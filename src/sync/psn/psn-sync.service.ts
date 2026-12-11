@@ -8,10 +8,6 @@ import {
     getUserTitles,
     getUserTrophiesEarnedForTitle,
     makeUniversalSearch,
-    SocialAccountResult,
-    UniversalSearchResponse,
-    UserPlayedGamesResponse,
-    UserTitlesResponse,
 } from "psn-api";
 import { HttpStatusCode } from "axios";
 import { ConnectionUserResolveDto } from "../../connection/dto/connection-user-resolve.dto";
@@ -19,6 +15,12 @@ import { hours, minutes } from "@nestjs/throttler";
 import { Cacheable } from "../../utils/cacheable";
 import { uncancellableProviderCall } from "../player-sync-attempt";
 import { ProviderSyncError } from "../provider-sync.error";
+import type {
+    SocialAccountResult,
+    UniversalSearchResponse,
+    UserPlayedGamesResponse,
+    UserTitlesResponse,
+} from "psn-api";
 
 @Injectable()
 export class PsnSyncService {

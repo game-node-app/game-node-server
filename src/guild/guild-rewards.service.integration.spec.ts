@@ -1,6 +1,6 @@
 import "reflect-metadata";
 import { createHash, randomUUID } from "node:crypto";
-import { INestApplication, ForbiddenException } from "@nestjs/common";
+import { ForbiddenException } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import request from "supertest";
 import { DataSource, In } from "typeorm";
@@ -28,8 +28,6 @@ import type { UpdateGuildCosmeticsDto } from "./dto/guild-rewards.dto";
 import {
     DUPLICATE_BADGE_BONUS_SEALS,
     DUPLICATE_COSMETIC_BONUS_XP,
-    GuildChestKind,
-    GuildChestTierKey,
     GuildConsumableKey,
     GuildRewardKind,
     GuildRewardRarity,
@@ -42,6 +40,8 @@ import { GuildProfile } from "./entities/guild-profile.entity";
 import { GuildReward } from "./entities/guild-reward.entity";
 import { GuildSealLedger } from "./entities/guild-seal-ledger.entity";
 import { UserGuildReward } from "./entities/user-guild-reward.entity";
+import type { INestApplication } from "@nestjs/common";
+import type { GuildChestKind, GuildChestTierKey } from "./guild.constants";
 
 const EMPTY_FULFILLMENT = {
     bonusXp: 0,

@@ -1,10 +1,11 @@
 import { Body, Controller, Get, Param, Post, UseGuards } from "@nestjs/common";
 import { ApiTags } from "@nestjs/swagger";
 import { AwardsVoteService } from "./awards-vote.service";
-import { Session, SessionContainer } from "../../auth/session.decorator";
+import { Session } from "../../auth/session.decorator";
 import { AuthGuard } from "../../auth/auth.guard";
 import { RegisterAwardsVoteDto } from "../dto/register-awards-vote.dto";
 import { Public } from "../../auth/public.decorator";
+import type { SessionContainer } from "../../auth/session.decorator";
 
 @Controller("awards/vote")
 @ApiTags("awards")

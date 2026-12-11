@@ -1,4 +1,4 @@
-import { MiddlewareConsumer, Module, NestModule } from "@nestjs/common";
+import { Module } from "@nestjs/common";
 import { AuthModule } from "./auth/auth.module";
 import * as process from "process";
 import { TypeOrmModule } from "@nestjs/typeorm";
@@ -62,6 +62,7 @@ import {
 } from "./utils/limit-select-time";
 import { TranslationModule } from "./translation/translation.module";
 import { CapturesModule } from "./captures/captures.module";
+import type { MiddlewareConsumer, NestModule } from "@nestjs/common";
 
 /**
  * IMPORTANT: For any package that uses the "ioredis" module internally, make sure to use "forRootAsync".

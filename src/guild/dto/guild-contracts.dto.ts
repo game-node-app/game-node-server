@@ -12,10 +12,8 @@ import {
 import { MAX_OFFSET } from "../../utils/request-bounds";
 import { PaginationInfo } from "../../utils/pagination/pagination-response.dto";
 import {
-    GuildBonusObjective,
     GuildCategory,
     GuildContractStatus,
-    GuildCriteria,
     GuildObjectiveType,
     GuildRank,
 } from "../guild.constants";
@@ -34,6 +32,7 @@ import {
     GuildYearGoalDto,
     LinaReceptionDto,
 } from "./guild-profile.dto";
+import type { GuildBonusObjective, GuildCriteria } from "../guild.constants";
 
 export class AcceptGuildContractDto {
     @ApiPropertyOptional({

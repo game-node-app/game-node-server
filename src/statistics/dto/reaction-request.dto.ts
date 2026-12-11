@@ -1,14 +1,16 @@
 import {
     IsEnum,
     IsNotEmpty,
-    ValidationArguments,
     ValidatorConstraint,
-    ValidatorConstraintInterface,
     Validate,
     isUUID,
 } from "class-validator";
 import { ApiProperty } from "@nestjs/swagger";
 import { StatisticsSourceType } from "../statistics.constants";
+import type {
+    ValidationArguments,
+    ValidatorConstraintInterface,
+} from "class-validator";
 
 @ValidatorConstraint({ name: "isValidReactionSourceId", async: false })
 export class IsValidReactionSourceIdConstraint
@@ -58,7 +60,10 @@ export class ReactionRequestDto {
     @ApiProperty({
         description:
             "Source identifier: UUID for content, positive integer for game",
-        oneOf: [{ type: "string", format: "uuid" }, { type: "integer", minimum: 1 }],
+        oneOf: [
+            { type: "string", format: "uuid" },
+            { type: "integer", minimum: 1 },
+        ],
         example: "123e4567-e89b-12d3-a456-426614174000",
     })
     @IsNotEmpty()

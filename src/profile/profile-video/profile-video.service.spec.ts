@@ -1,10 +1,10 @@
 import { PROFILE_VIDEO_TEST_TEMP_ROOT } from "../../../test/mocks/profile-video-temp-root";
 
 jest.mock("./profile-video-media", () => {
-    const actual = jest.requireActual("./profile-video-media");
-    const fs = jest.requireActual("node:fs/promises");
+    const fs = require("node:fs/promises");
+    const { ProfileVideoError } = require("./profile-video-error");
     return {
-        ...actual,
+        ProfileVideoError,
         probe: jest.fn(),
         convert: jest.fn(),
         prepareJobDirectory: jest.fn(async (directory: string) => {
@@ -22,7 +22,7 @@ import { Profile } from "../entities/profile.entity";
 import { ProfileAvatar } from "../entities/profile-avatar.entity";
 import { ProfileBanner } from "../entities/profile-banner.entity";
 import { ProfileVideo } from "../entities/profile-video.entity";
-import { ProfileImageIdentifier } from "../dto/update-profile-image.dto";
+import type { ProfileImageIdentifier } from "../dto/update-profile-image.dto";
 import { MediaProcessError } from "./media-process";
 import { PROFILE_VIDEO_STALE_MS } from "./profile-video.constants";
 import { convert, probe, ProfileVideoError } from "./profile-video-media";

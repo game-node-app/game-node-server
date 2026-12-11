@@ -14,9 +14,13 @@ import { MAX_OFFSET } from "../../utils/request-bounds";
 import { Type } from "class-transformer";
 import { ApiProperty, PickType } from "@nestjs/swagger";
 import { BaseFindDto } from "../../utils/base-find.dto";
-import { DailyMode, DailyPuzzleKind } from "../daily.constants";
+import { DailyMode } from "../daily.constants";
 import { DailyPuzzle } from "../entity/daily-puzzle.entity";
-import { DailyRankingPeriod, DailyRankingScope } from "../daily-ranking.utils";
+import type {
+    DailyRankingPeriod,
+    DailyRankingScope,
+} from "../daily-ranking.utils";
+import type { DailyPuzzleKind } from "../daily.constants";
 
 // class-validator's `each` checks can't allow null entries, so the skip-aware list gets its own rule.
 const IsGuessList = () =>

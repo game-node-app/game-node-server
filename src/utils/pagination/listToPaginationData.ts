@@ -1,4 +1,4 @@
-import { TPaginationData } from "./pagination-response.dto";
+import type { TPaginationData } from "./pagination-response.dto";
 
 /**
  * Simply 'transforms' a list into valid data that can be used by the PaginationInterceptor.

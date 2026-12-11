@@ -5,12 +5,14 @@ import { PlaytimeHistoryService } from "../playtime/playtime-history.service";
 import { GuildContract } from "./entities/guild-contract.entity";
 import { GuildContractStatus } from "./guild.constants";
 import {
-    GuildEvaluationContext,
-    GuildObjectiveEvaluation,
     evaluateGuildBonusObjective,
     evaluateGuildObjective,
 } from "./evaluators";
 import { GuildTimeToBeatService } from "./guild-time-to-beat.service";
+import type {
+    GuildEvaluationContext,
+    GuildObjectiveEvaluation,
+} from "./evaluators";
 
 /**
  * Evaluates accepted contracts against facts committed after `acceptedAt`,

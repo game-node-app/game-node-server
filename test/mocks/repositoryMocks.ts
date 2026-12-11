@@ -1,6 +1,6 @@
-import { Provider } from "@nestjs/common";
+import type { Provider } from "@nestjs/common";
 import { getRepositoryToken } from "@nestjs/typeorm";
-import { EntityClassOrSchema } from "@nestjs/typeorm/dist/interfaces/entity-class-or-schema.type";
+import type { EntityClassOrSchema } from "@nestjs/typeorm/dist/interfaces/entity-class-or-schema.type";
 import { Repository } from "typeorm";
 
 export const mockCreateQueryBuilder = {

@@ -8,12 +8,10 @@ import {
     Unique,
     UpdateDateColumn,
 } from "typeorm";
-import {
-    GuildBountyStatus,
-    GuildCriteria,
-    GuildObjectiveType,
-} from "../guild.constants";
+import type { Relation } from "typeorm";
+import { GuildBountyStatus, GuildObjectiveType } from "../guild.constants";
 import { GuildCommunityBountyTranslation } from "./guild-community-bounty-translation.entity";
+import type { GuildCriteria } from "../guild.constants";
 
 /** A server-wide cooperative campaign with shared milestones (design 1). */
 @Entity()
@@ -73,7 +71,7 @@ export class GuildCommunityBounty {
         () => GuildCommunityBountyTranslation,
         (translation) => translation.bounty,
     )
-    translations: GuildCommunityBountyTranslation[];
+    translations: Relation<GuildCommunityBountyTranslation[]>;
 
     @CreateDateColumn({ type: "datetime", precision: 6 })
     createdAt: Date;

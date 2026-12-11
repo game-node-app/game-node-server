@@ -2,11 +2,8 @@ import { BadRequestException, Injectable } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { DataSource, Repository } from "typeorm";
 import { YearRecapEdition } from "./entity/year-recap-edition.entity";
-import {
-    RecapCurrentDto,
-    RecapPhase,
-    RecapWindowDto,
-} from "./dto/recap-window.dto";
+import { RecapCurrentDto, RecapWindowDto } from "./dto/recap-window.dto";
+import type { RecapPhase } from "./dto/recap-window.dto";
 
 const CACHE_MILLISECONDS = 60_000;
 

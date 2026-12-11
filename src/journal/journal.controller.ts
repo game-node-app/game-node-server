@@ -13,7 +13,7 @@ import {
 import type { Response } from "express";
 import { AuthGuard } from "../auth/auth.guard";
 import { Public } from "../auth/public.decorator";
-import { Session, SessionContainer } from "../auth/session.decorator";
+import { Session } from "../auth/session.decorator";
 import { JournalService } from "./journal.service";
 import { ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { JournalPlayLogService } from "./journal-play-log.service";
@@ -23,6 +23,7 @@ import { GetJournalOverviewQueryDto } from "./dto/get-journal-overview.dto";
 import { GetObtainedAchievementsJournalResponseDto } from "./dto/get-obtained-achievements-journal.dto";
 import { seconds, Throttle } from "@nestjs/throttler";
 import { LibraryAccessService } from "../libraries/library-access.service";
+import type { SessionContainer } from "../auth/session.decorator";
 
 const gunzipAsync = promisify(gunzip);
 

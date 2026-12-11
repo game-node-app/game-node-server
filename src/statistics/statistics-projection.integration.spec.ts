@@ -27,13 +27,25 @@ describe("statistics event projection", () => {
 
     afterEach(async () => {
         if (eventKeys.length) {
-            await dataSource.query("DELETE FROM statistics_event WHERE eventKey IN (?)", [eventKeys]);
+            await dataSource.query(
+                "DELETE FROM statistics_event WHERE eventKey IN (?)",
+                [eventKeys],
+            );
             eventKeys.length = 0;
         }
         if (targetIds.length) {
-            await dataSource.query("DELETE FROM metric_hour WHERE targetId IN (?)", [targetIds]);
-            await dataSource.query("DELETE FROM metric_total WHERE targetId IN (?)", [targetIds]);
-            await dataSource.query("DELETE FROM statistics_target WHERE id IN (?)", [targetIds]);
+            await dataSource.query(
+                "DELETE FROM metric_hour WHERE targetId IN (?)",
+                [targetIds],
+            );
+            await dataSource.query(
+                "DELETE FROM metric_total WHERE targetId IN (?)",
+                [targetIds],
+            );
+            await dataSource.query(
+                "DELETE FROM statistics_target WHERE id IN (?)",
+                [targetIds],
+            );
             targetIds.length = 0;
         }
     });
@@ -59,7 +71,14 @@ describe("statistics event projection", () => {
             `INSERT INTO statistics_event
              (eventKey, eventVersion, eventKind, targetId, occurredAt, firstLikeCredit, projectionState, attempts, nextAttemptAt)
              VALUES (?, ?, ?, ?, ?, ?, 'pending', 0, CURRENT_TIMESTAMP(6))`,
-            [eventKey, eventVersion, eventKind, targetId, occurredAt, firstLikeCredit ? 1 : 0],
+            [
+                eventKey,
+                eventVersion,
+                eventKind,
+                targetId,
+                occurredAt,
+                firstLikeCredit ? 1 : 0,
+            ],
         );
         eventKeys.push(eventKey);
     }
@@ -68,12 +87,36 @@ describe("statistics event projection", () => {
         const target = await createTarget();
         const namespace = randomUUID();
         const occurredAt = "2025-04-12 10:25:00.000000";
-        await createEvent(target, `${namespace}:view`, "view.recorded", occurredAt);
-        await createEvent(target, `${namespace}:like-1`, "like.added", occurredAt, true);
-        await createEvent(target, `${namespace}:like-2`, "like.added", occurredAt);
-        await createEvent(target, `${namespace}:unlike`, "like.removed", occurredAt);
+        await createEvent(
+            target,
+            `${namespace}:view`,
+            "view.recorded",
+            occurredAt,
+        );
+        await createEvent(
+            target,
+            `${namespace}:like-1`,
+            "like.added",
+            occurredAt,
+            true,
+        );
+        await createEvent(
+            target,
+            `${namespace}:like-2`,
+            "like.added",
+            occurredAt,
+        );
+        await createEvent(
+            target,
+            `${namespace}:unlike`,
+            "like.removed",
+            occurredAt,
+        );
 
-        const batches = await Promise.all([projector.drain(2), projector.drain(2)]);
+        const batches = await Promise.all([
+            projector.drain(2),
+            projector.drain(2),
+        ]);
         expect(batches.every((size) => size <= 2)).toBe(true);
         for (let attempt = 0; attempt < 4; attempt++) {
             await dataSource.query(
@@ -166,34 +209,76 @@ describe("statistics event projection", () => {
         const failedTarget = await createTarget();
         const validTarget = await createTarget();
         const key = randomUUID();
-        await createEvent(failedTarget, `${key}:failed`, "view.recorded", "2025-04-12 11:00:00");
-        await createEvent(validTarget, `${key}:valid`, "view.recorded", "2025-04-12 11:00:00");
+        await createEvent(
+            failedTarget,
+            `${key}:failed`,
+            "view.recorded",
+            "2025-04-12 11:00:00",
+        );
+        await createEvent(
+            validTarget,
+            `${key}:valid`,
+            "view.recorded",
+            "2025-04-12 11:00:00",
+        );
         const createRunner = dataSource.createQueryRunner.bind(dataSource);
         let injected = false;
-        const failure = jest.spyOn(dataSource, "createQueryRunner").mockImplementation((mode) => {
-            const runner = createRunner(mode);
-            const query = runner.query.bind(runner);
-            jest.spyOn(runner, "query").mockImplementation(async (...args) => {
-                if (!injected && args[0].startsWith("UPDATE statistics_event SET projectionState = 'done'")) {
-                    injected = true;
-                    throw new Error("completion write failed");
-                }
-                return query(...args);
+        const failure = jest
+            .spyOn(dataSource, "createQueryRunner")
+            .mockImplementation((mode) => {
+                const runner = createRunner(mode);
+                const query = runner.query.bind(runner);
+                jest.spyOn(runner, "query").mockImplementation(
+                    async (...args) => {
+                        if (
+                            !injected &&
+                            args[0].startsWith(
+                                "UPDATE statistics_event SET projectionState = 'done'",
+                            )
+                        ) {
+                            injected = true;
+                            throw new Error("completion write failed");
+                        }
+                        return query(...args);
+                    },
+                );
+                return runner;
             });
-            return runner;
-        });
-        try { await projector.drain(2); }
-        finally { failure.mockRestore(); }
+        try {
+            await projector.drain(2);
+        } finally {
+            failure.mockRestore();
+        }
         expect(injected).toBe(true);
-        expect(await dataSource.query("SELECT metricValue FROM metric_total WHERE targetId = ?", [failedTarget])).toEqual([]);
-        expect(await dataSource.query("SELECT projectionState, attempts FROM statistics_event WHERE eventKey = ?", [`${key}:failed`]))
-            .toEqual([{ projectionState: "pending", attempts: 1 }]);
-        expect(await dataSource.query("SELECT metricValue FROM metric_total WHERE targetId = ? AND metricCode = 'views'", [validTarget]))
-            .toEqual([{ metricValue: 1 }]);
-        await dataSource.query("UPDATE statistics_event SET nextAttemptAt = CURRENT_TIMESTAMP(6) WHERE eventKey = ?", [`${key}:failed`]);
+        expect(
+            await dataSource.query(
+                "SELECT metricValue FROM metric_total WHERE targetId = ?",
+                [failedTarget],
+            ),
+        ).toEqual([]);
+        expect(
+            await dataSource.query(
+                "SELECT projectionState, attempts FROM statistics_event WHERE eventKey = ?",
+                [`${key}:failed`],
+            ),
+        ).toEqual([{ projectionState: "pending", attempts: 1 }]);
+        expect(
+            await dataSource.query(
+                "SELECT metricValue FROM metric_total WHERE targetId = ? AND metricCode = 'views'",
+                [validTarget],
+            ),
+        ).toEqual([{ metricValue: 1 }]);
+        await dataSource.query(
+            "UPDATE statistics_event SET nextAttemptAt = CURRENT_TIMESTAMP(6) WHERE eventKey = ?",
+            [`${key}:failed`],
+        );
         await projector.drain(2);
         await projector.drain(2);
-        expect(await dataSource.query("SELECT metricValue FROM metric_total WHERE targetId IN (?) AND metricCode = 'views'", [[failedTarget, validTarget]]))
-            .toEqual([{ metricValue: 1 }, { metricValue: 1 }]);
+        expect(
+            await dataSource.query(
+                "SELECT metricValue FROM metric_total WHERE targetId IN (?) AND metricCode = 'views'",
+                [[failedTarget, validTarget]],
+            ),
+        ).toEqual([{ metricValue: 1 }, { metricValue: 1 }]);
     });
 });

@@ -54,11 +54,12 @@ test("a hung Xbox request is cancelled after 30 seconds", async () => {
             }),
     );
     try {
-        const assertion = expect(
-            callXboxAPI({ url: "https://fixture" }, auth),
-        ).rejects.toMatchObject({ outcome: "failed" });
+        const pending = callXboxAPI({ url: "https://fixture" }, auth);
+        // Bun's `rejects` matcher blocks until the promise settles, so attach a catch
+        // while the deadline timer is still frozen and assert after advancing.
+        pending.catch(() => undefined);
         await jest.advanceTimersByTimeAsync(30000);
-        await assertion;
+        await expect(pending).rejects.toMatchObject({ outcome: "failed" });
         expect(jest.getTimerCount()).toBe(0);
     } finally {
         jest.useRealTimers();

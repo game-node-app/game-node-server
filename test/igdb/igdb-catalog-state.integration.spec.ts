@@ -3,13 +3,11 @@ import { DataSource } from "typeorm";
 import { IgdbCatalogState } from "../../src/sync/igdb/catalog/entities/igdb-catalog-state.entity";
 import { createBaselineTables } from "../baseline-schema";
 import { testEnvironment } from "./helpers/test-environment";
-import {
-    IgdbCatalogStateService,
-    CatalogOwner,
-} from "../../src/sync/igdb/catalog/igdb-catalog-state.service";
+import { IgdbCatalogStateService } from "../../src/sync/igdb/catalog/igdb-catalog-state.service";
 
 import { IgdbDeltaState } from "../../src/sync/igdb/catalog/entities/igdb-delta-state.entity";
 import { AddIgdbDeltaSync1794500000000 } from "../../src/migrations/1794500000000-AddIgdbDeltaSync";
+import type { CatalogOwner } from "../../src/sync/igdb/catalog/igdb-catalog-state.service";
 
 describe("catalog state on isolated MySQL", () => {
     let source: DataSource;
@@ -231,11 +229,13 @@ describe("catalog state on isolated MySQL", () => {
             await manager.query("SELECT SLEEP(30)");
         });
         // Attach a rejection handler before cancellation to avoid an unhandled rejection.
-        const failed = expect(game).rejects.toThrow();
+        // Bun's `rejects` matcher blocks while the promise is pending, so settle it first.
+        game.catch(() => undefined);
         try {
-            await Promise.race([started, game]);
+            await Promise.race([started, game.catch(() => undefined)]);
             expire();
-            await failed;
+            await game.catch(() => undefined);
+            await expect(game).rejects.toThrow();
             expect(await service.readStatus()).toMatchObject({
                 committedGames: 5,
             });

@@ -1,6 +1,6 @@
 import { Game } from "./entities/game.entity";
 import { GameExternalGame } from "../external-game/entity/game-external-game.entity";
-import { DeepPartial } from "typeorm";
+import type { DeepPartial } from "typeorm";
 
 interface IGDBExternalGame extends GameExternalGame {
     // Substitute for deprecated field {@link GameExternalGame#category}

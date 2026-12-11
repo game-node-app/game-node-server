@@ -8,8 +8,9 @@ import {
 } from "./dto/create-achievement-code.dto";
 import { Roles } from "../auth/roles.decorator";
 import { EUserRoles } from "../utils/constants";
-import { Session, SessionContainer } from "../auth/session.decorator";
+import { Session } from "../auth/session.decorator";
 import { seconds, Throttle } from "@nestjs/throttler";
+import type { SessionContainer } from "../auth/session.decorator";
 
 @Controller("achievements/code")
 @ApiTags("achievements-code")

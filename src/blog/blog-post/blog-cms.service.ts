@@ -6,7 +6,7 @@ import {
 } from "@nestjs/common";
 import { minutes } from "@nestjs/throttler";
 import { Cacheable } from "../../utils/cacheable";
-import { CmsArticle, CmsTranslation } from "./blog-selection";
+import type { CmsArticle, CmsTranslation } from "./blog-selection";
 
 type Translation = CmsTranslation & { article_id: string };
 type Article = Omit<CmsArticle, "translations" | "tags">;

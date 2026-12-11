@@ -7,10 +7,11 @@ import {
     ManyToOne,
     PrimaryColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Game } from "../../game/game-repository/entities/game.entity";
 import { Profile } from "../../profile/entities/profile.entity";
 import { DailyMode, DailyStatus } from "../daily.constants";
-import { DailyPuzzleMeta } from "./daily-puzzle.entity";
+import type { DailyPuzzleMeta } from "./daily-puzzle.entity";
 
 /** One playable practice round; the id is the capability for guest rounds. */
 @Entity("daily_practice_round")
@@ -24,7 +25,7 @@ export class DailyPracticeRound {
         name: "userId",
         foreignKeyConstraintName: "FK_daily_practice_round_profile",
     })
-    profile: Profile | null;
+    profile: Relation<Profile> | null;
     @Column({ type: "varchar", length: 16 })
     mode: DailyMode;
     @ManyToOne(() => Game, { nullable: false })
@@ -32,7 +33,7 @@ export class DailyPracticeRound {
         name: "gameId",
         foreignKeyConstraintName: "FK_daily_practice_round_game",
     })
-    game: Game;
+    game: Relation<Game>;
     @Column({ type: "bigint" })
     gameId: number;
     @Column({ type: "json" })

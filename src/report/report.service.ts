@@ -7,12 +7,7 @@ import {
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { Report } from "./entity/report.entity";
-import {
-    DataSource,
-    EntityManager,
-    FindOptionsWhere,
-    Repository,
-} from "typeorm";
+import { DataSource, EntityManager, Repository } from "typeorm";
 import { CreateReportRequestDto } from "./dto/create-report-request.dto";
 import { ReportHandleAction, ReportSourceType } from "./report.constants";
 import { FindLatestReportRequestDto } from "./dto/find-report-request.dto";
@@ -37,6 +32,7 @@ import {
     deactivateStatisticsContent,
     deactivateStatisticsSource,
 } from "../statistics/statistics-target.repository";
+import type { FindOptionsWhere } from "typeorm";
 
 export const SUSPENSION_DURATION_MS = 14 * 24 * 60 * 60 * 1000;
 

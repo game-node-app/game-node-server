@@ -1,6 +1,6 @@
 # Unit and integration tests run as separate jobs, so unit feedback does not wait for services.
 
-name: Node.js CI
+name: Bun CI
 
 on:
   push:
@@ -14,27 +14,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v4
-    - uses: pnpm/action-setup@v4
-    - uses: actions/setup-node@v4
+    - uses: oven-sh/setup-bun@v2
       with:
-        node-version: 24.x
-        cache: 'pnpm'
-    - run: pnpm install --frozen-lockfile
-    - run: pnpm test:typecheck
-    - run: pnpm test
+        bun-version: 1.4.5
+    - run: bun install --frozen-lockfile
+    - run: bun run test:typecheck
+    - run: bun run test
+    - run: bun run build
 
   integration:
     name: Integration tests
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v4
-    - uses: pnpm/action-setup@v4
-    - uses: actions/setup-node@v4
+    - uses: oven-sh/setup-bun@v2
       with:
-        node-version: 24.x
-        cache: 'pnpm'
-    - run: pnpm install --frozen-lockfile
+        bun-version: 1.4.5
+    - run: bun install --frozen-lockfile
     # The profile video suites skip themselves without ffmpeg.
     - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-    - run: pnpm test:services:up
-    - run: pnpm test:integration
+    - run: bun run test:services:up
+    - run: bun run test:integration
+      env:
+        BUN_TEST_REAL_HTTP: "1"

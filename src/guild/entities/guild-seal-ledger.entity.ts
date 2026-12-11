@@ -7,6 +7,7 @@ import {
     ManyToOne,
     PrimaryGeneratedColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Profile } from "../../profile/entities/profile.entity";
 import { GuildSealReason } from "../guild.constants";
 
@@ -23,7 +24,7 @@ export class GuildSealLedger {
         referencedColumnName: "userId",
         foreignKeyConstraintName: "FK_guild_seal_ledger_profile",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
 
     @Column({ type: "varchar", length: 36 })
     profileUserId: string;

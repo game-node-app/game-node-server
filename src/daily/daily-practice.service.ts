@@ -13,12 +13,13 @@ import { DailyPoolService } from "./daily-pool.service";
 import { DailyService } from "./daily.service";
 import { DailyPlayRequestDto } from "./dto/daily-request.dto";
 import { DailyPracticePlayResponseDto } from "./dto/daily-response.dto";
-import { DailyEvaluation, assertProgressCanGrow } from "./daily-evaluator";
+import { assertProgressCanGrow } from "./daily-evaluator";
 import {
     DailyMode,
     DailyStatus,
     practiceRoundsCutoff,
 } from "./daily.constants";
+import type { DailyEvaluation } from "./daily-evaluator";
 
 /** Practice exists for the two modes that also have a daily competition. */
 const PRACTICE_MODES: DailyMode[] = [DailyMode.COVER, DailyMode.SPECS];

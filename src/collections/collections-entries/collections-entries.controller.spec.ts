@@ -1,13 +1,10 @@
-import {
-    INestApplication,
-    HttpException,
-    ValidationPipe,
-} from "@nestjs/common";
+import { HttpException, ValidationPipe } from "@nestjs/common";
 import { Test, TestingModule } from "@nestjs/testing";
 import request from "supertest";
 import { CollectionsEntriesController } from "./collections-entries.controller";
 import { CollectionsEntriesService } from "./collections-entries.service";
 import { AuthService } from "../../auth/auth.service";
+import type { INestApplication } from "@nestjs/common";
 
 describe("CollectionsEntriesController", () => {
     let app: INestApplication;

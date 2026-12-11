@@ -302,10 +302,7 @@ describe("import and notification recovery on disposable MySQL", () => {
                 source,
                 relay,
                 createLibraryAccessService(source),
-            ).projectEvent(
-                event.id,
-                "recovery",
-            ),
+            ).projectEvent(event.id, "recovery"),
         ).toBe(true);
     });
 

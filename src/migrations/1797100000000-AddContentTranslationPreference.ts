@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner } from "typeorm";
+import type { MigrationInterface, QueryRunner } from "typeorm";
 
 /** One row per profile that changed a preference; a missing row means the defaults. */
 export class AddContentTranslationPreference1797100000000

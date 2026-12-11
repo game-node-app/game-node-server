@@ -7,6 +7,7 @@ import {
     OneToOne,
     PrimaryGeneratedColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { BaseEntity } from "../../utils/db/base.entity";
 import { Game } from "../../game/game-repository/entities/game.entity";
 import { Profile } from "../../profile/entities/profile.entity";
@@ -37,20 +38,20 @@ export class Post extends BaseEntity {
         nullable: false,
         onDelete: "CASCADE",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
     @Column()
     profileUserId: string;
 
     @ManyToOne(() => Game, {
         nullable: false,
     })
-    game: Game;
+    game: Relation<Game>;
     @Column()
     gameId: number;
 
     @OneToOne(() => StatisticsTarget, { nullable: true, onDelete: "RESTRICT" })
     @JoinColumn({ name: "statisticsTargetId" })
-    statisticsTarget: StatisticsTarget | null;
+    statisticsTarget: Relation<StatisticsTarget> | null;
     @Column({ type: "bigint", unsigned: true, nullable: true })
     statisticsTargetId: number | null;
 }

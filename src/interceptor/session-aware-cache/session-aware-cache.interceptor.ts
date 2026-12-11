@@ -1,7 +1,8 @@
-import { ExecutionContext, Injectable } from "@nestjs/common";
+import { Injectable } from "@nestjs/common";
 import { CacheInterceptor } from "@nestjs/cache-manager";
-import { Request } from "express";
-import { SessionContainer } from "../../auth/session.decorator";
+import type { Request } from "express";
+import type { SessionContainer } from "../../auth/session.decorator";
+import type { ExecutionContext } from "@nestjs/common";
 
 /**
  * Custom implementation of CacheInterceptor's tracking that makes the cache user-specific. <br>

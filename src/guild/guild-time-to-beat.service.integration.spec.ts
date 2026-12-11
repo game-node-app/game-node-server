@@ -2,7 +2,7 @@ import "reflect-metadata";
 import { randomUUID } from "node:crypto";
 import { DataSource, Repository } from "typeorm";
 import { createAwardsTestDatabase } from "../../test/awards/awards-test-database";
-import { IGDBTimeToBeatPlaytime } from "../sync/igdb/igdb.types";
+import type { IGDBTimeToBeatPlaytime } from "../sync/igdb/igdb.types";
 import { IgdbPlaytimeSyncService } from "../sync/igdb/playtime/igdb-playtime-sync.service";
 import { GameTimeToBeat } from "./entities/game-time-to-beat.entity";
 import {

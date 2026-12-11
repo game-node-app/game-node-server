@@ -1,9 +1,5 @@
 import "reflect-metadata";
-import {
-    INestApplication,
-    ValidationPipe,
-    VersioningType,
-} from "@nestjs/common";
+import { ValidationPipe, VersioningType } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { getRepositoryToken } from "@nestjs/typeorm";
 import { DataSource } from "typeorm";
@@ -23,6 +19,7 @@ import { AwardsVote } from "../entity/awards-vote.entity";
 import { AwardsNomination } from "../entity/awards-nomination.entity";
 import { Game } from "../../game/game-repository/entities/game.entity";
 import { AuthService } from "../../auth/auth.service";
+import type { INestApplication } from "@nestjs/common";
 
 const DATABASE = "awards_result_test";
 

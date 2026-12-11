@@ -1,4 +1,4 @@
-import { IGDBPartialGame } from "../../../game/game-repository/game-repository.types";
+import type { IGDBPartialGame } from "../../../game/game-repository/game-repository.types";
 import { CatalogDataError } from "../catalog/igdb-catalog.client";
 
 export const snakeCaseToCamelCase = (str: string) => {

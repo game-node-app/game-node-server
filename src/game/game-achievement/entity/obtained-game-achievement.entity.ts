@@ -7,6 +7,7 @@ import {
     PrimaryGeneratedColumn,
     Unique,
 } from "typeorm";
+import type { Relation } from "typeorm";
 
 import { Profile } from "../../../profile/entities/profile.entity";
 import { GameExternalGame } from "../../external-game/entity/game-external-game.entity";
@@ -38,7 +39,7 @@ export class ObtainedGameAchievement extends BaseEntity {
     @ManyToOne(() => Profile, {
         onDelete: "CASCADE",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
     @Column({
         nullable: false,
     })
@@ -46,7 +47,7 @@ export class ObtainedGameAchievement extends BaseEntity {
     @ManyToOne(() => GameExternalGame, {
         nullable: false,
     })
-    externalGame: GameExternalGame;
+    externalGame: Relation<GameExternalGame>;
     @Column({
         nullable: false,
     })

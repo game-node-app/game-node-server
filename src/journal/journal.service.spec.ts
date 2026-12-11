@@ -2,12 +2,12 @@ import { JournalService } from "./journal.service";
 import { JournalHeatmapService } from "./journal-heatmap.service";
 import { CollectionEntry } from "../collections/collections-entries/entities/collection-entry.entity";
 import {
-    LibraryAccess,
     LibraryAudience,
     LibraryVisibility,
 } from "../libraries/library-visibility.constants";
 import { JournalOverviewResponseDto } from "./dto/get-journal-overview.dto";
 import { In } from "typeorm";
+import type { LibraryAccess } from "../libraries/library-visibility.constants";
 
 const OWNER_ACCESS: LibraryAccess = {
     audience: LibraryAudience.Owner,

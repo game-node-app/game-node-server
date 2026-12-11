@@ -1,5 +1,5 @@
-import { FindManyOptions } from "typeorm";
-import { LockoutState } from "../auth/auth.service";
+import type { FindManyOptions } from "typeorm";
+import type { LockoutState } from "../auth/auth.service";
 import { Profile } from "../profile/entities/profile.entity";
 import { SUPPORTERS_WALL_CACHE_KEY } from "../profile/supporter-preferences/supporter-preferences.cache";
 import { SupporterWallItemDto } from "./dto/supporters-wall.dto";

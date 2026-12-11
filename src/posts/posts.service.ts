@@ -1,6 +1,6 @@
 import { Injectable, Logger, Optional } from "@nestjs/common";
 import { UploadPostImageResponseDto } from "./dto/upload-post-image.dto";
-import { FindManyOptions, FindOneOptions } from "typeorm";
+import type { FindManyOptions, FindOneOptions } from "typeorm";
 import { Post } from "./entity/post.entity";
 import { CreatePostDto } from "./dto/create-post.dto";
 import { PostsRepository } from "./posts.repository";
@@ -64,11 +64,16 @@ export class PostsService {
             gameId,
         });
 
-        const createdPost = await this.postRepository.manager.transaction(async (manager) => {
-            post.statisticsTargetId = await createStatisticsTarget(manager, StatisticsSourceType.POST);
-            const created = await manager.getRepository(Post).save(post);
-            return created;
-        });
+        const createdPost = await this.postRepository.manager.transaction(
+            async (manager) => {
+                post.statisticsTargetId = await createStatisticsTarget(
+                    manager,
+                    StatisticsSourceType.POST,
+                );
+                const created = await manager.getRepository(Post).save(post);
+                return created;
+            },
+        );
 
         void this.contentTranslationQueue.enqueue(
             ContentTranslationSourceType.POST,

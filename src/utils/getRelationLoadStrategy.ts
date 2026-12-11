@@ -1,4 +1,4 @@
-import { FindOneOptions, FindOptionsRelations } from "typeorm";
+import type { FindOneOptions, FindOptionsRelations } from "typeorm";
 
 /**
  * Gets the most performant relation strategy based on amount of relations being loaded.

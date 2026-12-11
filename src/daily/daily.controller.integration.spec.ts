@@ -10,14 +10,9 @@ import { DailyController } from "./daily.controller";
 import { DailyService } from "./daily.service";
 import { DailyPuzzle } from "./entity/daily-puzzle.entity";
 import { DailyResult } from "./entity/daily-result.entity";
-import {
-    addDays,
-    dailyToday,
-    DailyMode,
-    DailyPuzzleKind,
-    DailyStatus,
-} from "./daily.constants";
-import { SessionContainer } from "../auth/session.decorator";
+import { addDays, dailyToday, DailyMode, DailyStatus } from "./daily.constants";
+import type { SessionContainer } from "../auth/session.decorator";
+import type { DailyPuzzleKind } from "./daily.constants";
 
 // Fixture puzzles use numbers from here up, so a rerun can clean them without touching anything else.
 const FIXTURE_NUMBER = 900_000;

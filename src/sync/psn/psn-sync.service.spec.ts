@@ -354,13 +354,11 @@ it("lets a late PSN request settle but rejects it before caching or starting ano
         const pending = runPlayerSyncAttempt(() =>
             service.getAllGames("late-user"),
         );
-        const assertion = expect(pending).rejects.toThrow(
-            "attempt deadline exceeded",
-        );
+        pending.catch(() => undefined);
         await jest.advanceTimersByTimeAsync(PLAYER_ATTEMPT_TIMEOUT_MS);
         expect(gamesRequest).toHaveBeenCalledTimes(1);
         finish({ titles: [{ titleId: "1" }], totalItemCount: 2 });
-        await assertion;
+        await expect(pending).rejects.toThrow("attempt deadline exceeded");
         expect(gamesRequest).toHaveBeenCalledTimes(1);
         expect(set).not.toHaveBeenCalled();
         expect(jest.getTimerCount()).toBe(0);

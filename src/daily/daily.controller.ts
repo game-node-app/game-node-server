@@ -11,10 +11,10 @@ import {
 } from "@nestjs/common";
 import { ApiOkResponse, ApiProduces, ApiTags } from "@nestjs/swagger";
 import { seconds, Throttle } from "@nestjs/throttler";
-import { Response } from "express";
+import type { Response } from "express";
 import { AuthGuard } from "../auth/auth.guard";
 import { Public } from "../auth/public.decorator";
-import { Session, SessionContainer } from "../auth/session.decorator";
+import { Session } from "../auth/session.decorator";
 import { DailyService } from "./daily.service";
 import { DailyPracticeService } from "./daily-practice.service";
 import { DailyRankingService } from "./daily-ranking.service";
@@ -36,6 +36,7 @@ import {
     DailyTodayResponseDto,
     DailyWeeklyRankingResponseDto,
 } from "./dto/daily-response.dto";
+import type { SessionContainer } from "../auth/session.decorator";
 
 @Controller("daily")
 @ApiTags("daily")

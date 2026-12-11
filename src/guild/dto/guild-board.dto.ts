@@ -3,15 +3,17 @@ import { Transform } from "class-transformer";
 import { IsBoolean, IsOptional } from "class-validator";
 import {
     GuildBoardCycle,
-    GuildBonusObjectiveType,
     GuildCategory,
     GuildConsumableKey,
-    GuildCriteria,
     GuildLocale,
     GuildObjectiveType,
     GuildRank,
 } from "../guild.constants";
 import { GuildRewardDescriptorDto } from "./guild-rewards.dto";
+import type {
+    GuildBonusObjectiveType,
+    GuildCriteria,
+} from "../guild.constants";
 
 export class GetGuildBoardQueryDto {
     @ApiPropertyOptional({

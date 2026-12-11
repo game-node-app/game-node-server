@@ -18,7 +18,7 @@ import {
 } from "../statistics/statistics-target.repository";
 import { FindAllCommentsDto } from "./dto/find-all-comments.dto";
 import { buildBaseFindOptions } from "../utils/buildBaseFindOptions";
-import { TPaginationData } from "../utils/pagination/pagination-response.dto";
+import type { TPaginationData } from "../utils/pagination/pagination-response.dto";
 import { UpdateCommentDto } from "./dto/update-comment.dto";
 import { DeleteCommentDto } from "./dto/delete-comment.dto";
 import { BaseFindDto } from "../utils/base-find.dto";
@@ -26,7 +26,7 @@ import { UserComment } from "./entity/user-comment.entity";
 import { ActivityComment } from "./entity/activity-comment.entity";
 import { match } from "ts-pattern";
 import { PostComment } from "./entity/post-comment.entity";
-import { AnyComment } from "./comment.types";
+import type { AnyComment } from "./comment.types";
 import { Review } from "../reviews/entities/review.entity";
 import { Post } from "../posts/entity/post.entity";
 import { appendNotificationIntent } from "../notifications/notifications-outbox.service";

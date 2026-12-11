@@ -10,7 +10,11 @@ import {
     PsnSyncAuthService,
 } from "./psn-sync-auth.service";
 
-jest.mock("psn-api");
+jest.mock("psn-api", () => ({
+    exchangeCodeForAccessToken: jest.fn(),
+    exchangeNpssoForCode: jest.fn(),
+    exchangeRefreshTokenForAuthTokens: jest.fn(),
+}));
 jest.mock("../../player-sync-attempt", () => ({
     uncancellableProviderCall: (_p: string, work: () => Promise<unknown>) =>
         work(),
@@ -83,7 +87,10 @@ describe("PsnSyncAuthService", () => {
 
     test("valid token does not consult the database", async () => {
         const { service, repo } = setup({ env: "env-npsso" });
-        const valid = { ...expiredToken, expiresAt: new Date(Date.now() + 1e6).toISOString() };
+        const valid = {
+            ...expiredToken,
+            expiresAt: new Date(Date.now() + 1e6).toISOString(),
+        };
         (service as any).cacheManager.set(KEY, valid);
         expect(await service.getValidAccessToken()).toEqual(valid);
         expect(repo.findOneBy).not.toHaveBeenCalled();
@@ -111,7 +118,9 @@ describe("PsnSyncAuthService", () => {
             new Error("bad npsso"),
         );
         await expect(service.getValidAccessToken()).rejects.toThrow(
-            new RegExp(`^${PSN_SYSTEM_AUTH_FAILED}: refresh failed .*NPSSO exchange failed \\(bad npsso\\)`),
+            new RegExp(
+                `^${PSN_SYSTEM_AUTH_FAILED}: refresh failed .*NPSSO exchange failed \\(bad npsso\\)`,
+            ),
         );
         expect(store.has(KEY)).toBe(false);
         expect(exchangeNpssoForCode).toHaveBeenCalledTimes(1);
@@ -136,9 +145,13 @@ describe("PsnSyncAuthService", () => {
 
     describe("rotateNpsso", () => {
         test("persists the NPSSO encrypted, stores the token and returns the expiry only", async () => {
-            const { service, repo, crypto, store } = setup({ env: "env-npsso" });
+            const { service, repo, crypto, store } = setup({
+                env: "env-npsso",
+            });
             const logs: string[] = [];
-            jest.spyOn((service as any).logger, "log").mockImplementation((m: any) => void logs.push(String(m)));
+            jest.spyOn((service as any).logger, "log").mockImplementation(
+                (m: any) => void logs.push(String(m)),
+            );
             const expiresAt = await service.rotateNpsso("new-npsso");
             const saved = repo.upsert.mock.calls[0][0];
             expect(saved.npssoEncrypted).not.toContain("new-npsso");

@@ -2,10 +2,10 @@ import { InjectQueue } from "@nestjs/bullmq";
 import { Injectable } from "@nestjs/common";
 import { Queue } from "bullmq";
 import {
-    CaptureProcessingJobData,
     CAPTURE_PROCESSING_JOB_NAME,
     CAPTURE_PROCESSING_QUEUE_NAME,
 } from "./capture-processing.constants";
+import type { CaptureProcessingJobData } from "./capture-processing.constants";
 
 @Injectable()
 export class CaptureProcessingQueueService {

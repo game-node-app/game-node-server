@@ -1,4 +1,4 @@
-import { INestApplication, ValidationPipe } from "@nestjs/common";
+import { ValidationPipe } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { getRepositoryToken } from "@nestjs/typeorm";
 import request from "supertest";
@@ -10,6 +10,7 @@ import { RecapController } from "./recap.controller";
 import { RecapService } from "./recap.service";
 import { RecapWindowService } from "./recap-window.service";
 import { RecapGoalsService } from "./recap-goals.service";
+import type { INestApplication } from "@nestjs/common";
 
 describe("Recap HTTP reads and admin edition", () => {
     let app: INestApplication;

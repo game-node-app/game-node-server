@@ -1,12 +1,9 @@
-import {
-    INestApplication,
-    NotFoundException,
-    ValidationPipe,
-} from "@nestjs/common";
+import { NotFoundException, ValidationPipe } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import request from "supertest";
 import { GameCatalogPagesController } from "./catalog-pages.controller";
 import { GameCatalogPagesService } from "./catalog-pages.service";
+import type { INestApplication } from "@nestjs/common";
 
 describe("GameCatalogPagesController", () => {
     let app: INestApplication;

@@ -9,15 +9,14 @@ import {
 } from "../../../game/game-cover/game-cover.constants";
 import {
     coverOptionImage,
-    GameCoverOptionValues,
     upsertGameCoverOptions,
 } from "../../../game/game-cover/game-cover-option.upsert";
-import { IgdbCatalogClient, RawCatalogGame } from "./igdb-catalog.client";
-import {
-    CatalogOwner,
-    IgdbCatalogStateService,
-} from "./igdb-catalog-state.service";
-import { SyncEndpoint } from "./igdb-sync-endpoints";
+import { IgdbCatalogClient } from "./igdb-catalog.client";
+import { IgdbCatalogStateService } from "./igdb-catalog-state.service";
+import type { SyncEndpoint } from "./igdb-sync-endpoints";
+import type { GameCoverOptionValues } from "../../../game/game-cover/game-cover-option.upsert";
+import type { RawCatalogGame } from "./igdb-catalog.client";
+import type { CatalogOwner } from "./igdb-catalog-state.service";
 
 // image_type numbering is shared by covers and artworks.
 const HISTORICAL_COVER = 9;

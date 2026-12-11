@@ -8,17 +8,15 @@ import { Cacheable } from "../../utils/cacheable";
 import {
     ProfileMetricsSummaryGameDto,
     ProfileMetricsSummaryNamedTotalDto,
-    ProfileMetricsSummaryPeriod,
     ProfileMetricsSummaryResponseDto,
     ProfileMetricsSummaryWindowDto,
 } from "./dto/profile-metrics-summary.dto";
 import { ProfileMetricsReportService } from "./profile-metrics-report.service";
 import { LibraryAccessService } from "../../libraries/library-access.service";
 import { LibraryAudience } from "../../libraries/library-visibility.constants";
-import {
-    LibraryAudienceKey,
-    OWNER_LIBRARY_AUDIENCE_KEY,
-} from "./library-audience-key";
+import { OWNER_LIBRARY_AUDIENCE_KEY } from "./library-audience-key";
+import type { ProfileMetricsSummaryPeriod } from "./dto/profile-metrics-summary.dto";
+import type { LibraryAudienceKey } from "./library-audience-key";
 
 const SUPPORTED_PERIODS: Period[] = [Period.WEEK, Period.MONTH, Period.YEAR];
 const TOP_GAMES_LIMIT = 5;

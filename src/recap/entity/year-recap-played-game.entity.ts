@@ -1,4 +1,5 @@
 import { Column, Entity, ManyToOne, PrimaryGeneratedColumn } from "typeorm";
+import type { Relation } from "typeorm";
 import { BaseEntity } from "../../utils/db/base.entity";
 import { YearRecap } from "./year-recap.entity";
 import { Game } from "../../game/game-repository/entities/game.entity";
@@ -11,13 +12,13 @@ export class YearRecapPlayedGame extends BaseEntity {
     @ManyToOne(() => YearRecap, (recap) => recap.playedGames, {
         onDelete: "CASCADE",
     })
-    recap: YearRecap;
+    recap: Relation<YearRecap>;
     @Column({
         nullable: false,
     })
     recapId: number;
     @ManyToOne(() => Game)
-    game: Game;
+    game: Relation<Game>;
     @Column({
         nullable: false,
     })
@@ -25,7 +26,7 @@ export class YearRecapPlayedGame extends BaseEntity {
     @ManyToOne(() => GamePlatform, {
         nullable: false,
     })
-    platform: GamePlatform;
+    platform: Relation<GamePlatform>;
     @Column({
         nullable: false,
     })

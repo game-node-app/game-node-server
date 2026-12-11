@@ -1,10 +1,6 @@
 import "reflect-metadata";
 import { randomUUID } from "node:crypto";
-import {
-    INestApplication,
-    ValidationPipe,
-    VersioningType,
-} from "@nestjs/common";
+import { ValidationPipe, VersioningType } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { getRepositoryToken } from "@nestjs/typeorm";
 import { DataSource } from "typeorm";
@@ -32,6 +28,7 @@ import { GuildTimeToBeatService } from "./guild-time-to-beat.service";
 import { GameTimeToBeat } from "./entities/game-time-to-beat.entity";
 import { GuildEvent } from "./entities/guild-event.entity";
 import { GuildReward } from "./entities/guild-reward.entity";
+import type { INestApplication } from "@nestjs/common";
 
 const DATABASE = `guild_admin_test_${randomUUID().replaceAll("-", "").slice(0, 8)}`;
 const ACCOUNTS = {

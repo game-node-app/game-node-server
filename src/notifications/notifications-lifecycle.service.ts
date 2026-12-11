@@ -293,7 +293,8 @@ export class NotificationsLifecycleService {
                     );
                     continue;
                 }
-                if (item.triggerCommentId !== commentId && !item.isRedacted) continue;
+                if (item.triggerCommentId !== commentId && !item.isRedacted)
+                    continue;
                 const active = await em.query(
                     `SELECT e.id FROM notification_event e
                     WHERE e.recipientUserId = ? AND e.groupKey = ? AND e.triggerCommentId <> ? AND (

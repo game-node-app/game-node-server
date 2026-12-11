@@ -1,11 +1,13 @@
-import { MigrationInterface, QueryRunner } from "typeorm";
+import type { MigrationInterface, QueryRunner } from "typeorm";
 
 /**
  * Stores each prepared game's final ranking position so reads walk `(rankingKey, position)` in
  * order instead of joining and sorting every prepared game. Replaces the score index, which only
  * game reads used.
  */
-export class AddRankingScorePosition1796500000000 implements MigrationInterface {
+export class AddRankingScorePosition1796500000000
+    implements MigrationInterface
+{
     async up(runner: QueryRunner): Promise<void> {
         await runner.query(
             "ALTER TABLE `ranking_score` ADD `position` int unsigned NULL, ADD KEY `IDX_ranking_score_position` (`rankingKey`, `position`), DROP KEY `IDX_ranking_score_order`",

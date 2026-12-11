@@ -1,12 +1,11 @@
 import { CollectionEntryStatus } from "../collections/collections-entries/collections-entries.constants";
 import {
     GuildBoardCycle,
-    GuildBonusObjectiveType,
     GuildCategory,
-    GuildCriteria,
     GuildObjectiveType,
     GuildRank,
 } from "./guild.constants";
+import type { GuildBonusObjectiveType, GuildCriteria } from "./guild.constants";
 
 /** A code-defined quest every board draws from (design 2). */
 export interface GuildQuestTemplate {

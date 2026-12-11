@@ -17,11 +17,11 @@ import {
     Validate,
     ValidateNested,
     ValidatorConstraint,
-    ValidatorConstraintInterface,
 } from "class-validator";
 import { ApiProperty, ApiPropertyOptional, OmitType } from "@nestjs/swagger";
 import { StatisticsSourceType } from "../statistics.constants";
 import { GameRepositoryFilterDto } from "../../game/game-repository/dto/game-repository-filter.dto";
+import type { ValidatorConstraintInterface } from "class-validator";
 
 export class GameRankingCriteriaDto extends OmitType(GameRepositoryFilterDto, [
     "limit",
@@ -53,7 +53,11 @@ export class IsStatisticsSourceIdConstraint
     validate(value: unknown, args: any) {
         const sourceType = args.object?.sourceType as StatisticsSourceType;
         if (sourceType === StatisticsSourceType.GAME)
-            return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+            return (
+                typeof value === "number" &&
+                Number.isSafeInteger(value) &&
+                value > 0
+            );
         return typeof value === "string" && isUUID(value);
     }
 
@@ -78,20 +82,28 @@ export class StatisticsSourceRequestDto {
     @IsEnum(StatisticsSourceType)
     sourceType: StatisticsSourceType;
 
-    @ApiProperty({ oneOf: [{ type: "string", format: "uuid" }, { type: "integer" }] })
+    @ApiProperty({
+        oneOf: [{ type: "string", format: "uuid" }, { type: "integer" }],
+    })
     @Transform(({ value, obj }) => normalizeSourceId(value, obj.sourceType))
     @Validate(IsStatisticsSourceIdConstraint)
     sourceId: string | number;
 }
 
 export class StatisticsViewRequestDto extends StatisticsSourceRequestDto {
-    @ApiProperty({ format: "uuid", description: "Reuse this identity for retries of one navigation impression." })
+    @ApiProperty({
+        format: "uuid",
+        description:
+            "Reuse this identity for retries of one navigation impression.",
+    })
     @IsUUID()
     viewId: string;
 }
 
 function IsUtcInstant() {
-    return Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/);
+    return Matches(
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/,
+    );
 }
 
 export class StatisticsSeriesRequestDto extends StatisticsSourceRequestDto {
@@ -115,16 +127,23 @@ export class StatisticsSeriesRequestDto extends StatisticsSourceRequestDto {
 }
 
 export class StatisticsRankingsRequestDto {
-    @ApiProperty({ enum: [StatisticsSourceType.GAME, StatisticsSourceType.REVIEW] })
+    @ApiProperty({
+        enum: [StatisticsSourceType.GAME, StatisticsSourceType.REVIEW],
+    })
     @IsIn([StatisticsSourceType.GAME, StatisticsSourceType.REVIEW])
     sourceType: StatisticsSourceType.GAME | StatisticsSourceType.REVIEW;
 
-    @ApiPropertyOptional({ enum: StatisticsRankingMode, default: StatisticsRankingMode.POPULAR })
+    @ApiPropertyOptional({
+        enum: StatisticsRankingMode,
+        default: StatisticsRankingMode.POPULAR,
+    })
     @IsOptional()
     @IsEnum(StatisticsRankingMode)
     mode: StatisticsRankingMode = StatisticsRankingMode.POPULAR;
 
-    @ApiPropertyOptional({ enum: ["day", "week", "month", "quarter", "half_year", "year", "all"] })
+    @ApiPropertyOptional({
+        enum: ["day", "week", "month", "quarter", "half_year", "year", "all"],
+    })
     @IsOptional()
     @IsIn(["day", "week", "month", "quarter", "half_year", "year", "all"])
     period?: string;
@@ -143,7 +162,8 @@ export class StatisticsRankingsRequestDto {
 
     @ApiPropertyOptional({
         type: GameRankingCriteriaDto,
-        description: "Game rankings require a positive score, at least one external critic review (or an upcoming release date), and default to main games, remakes, remasters and expanded games when category is omitted or empty.",
+        description:
+            "Game rankings require a positive score, at least one external critic review (or an upcoming release date), and default to main games, remakes, remasters and expanded games when category is omitted or empty.",
     })
     @IsOptional()
     @ValidateNested()
@@ -172,7 +192,12 @@ export class StatisticsRankingsRequestDto {
     @IsUUID()
     reviewId?: string;
 
-    @ApiPropertyOptional({ type: Number, default: 20, minimum: 1, maximum: 100 })
+    @ApiPropertyOptional({
+        type: Number,
+        default: 20,
+        minimum: 1,
+        maximum: 100,
+    })
     @IsOptional()
     @Type(() => Number)
     @IsInt()
@@ -180,7 +205,12 @@ export class StatisticsRankingsRequestDto {
     @Max(100)
     limit = 20;
 
-    @ApiPropertyOptional({ type: Number, default: 0, minimum: 0, maximum: 10000 })
+    @ApiPropertyOptional({
+        type: Number,
+        default: 0,
+        minimum: 0,
+        maximum: 10000,
+    })
     @IsOptional()
     @Type(() => Number)
     @IsInt()
@@ -194,13 +224,18 @@ export class StatisticsSummaryDto {
     asOf: string;
     @ApiProperty({ enum: StatisticsSourceType })
     sourceType: StatisticsSourceType;
-    @ApiProperty({ oneOf: [{ type: "string", format: "uuid" }, { type: "integer" }] })
+    @ApiProperty({
+        oneOf: [{ type: "string", format: "uuid" }, { type: "integer" }],
+    })
     sourceId: string | number;
     @ApiProperty()
     viewsCount: number;
     @ApiProperty()
     likesCount: number;
-    @ApiProperty({ description: "Total comments including replies; 0 for non-commentable sources." })
+    @ApiProperty({
+        description:
+            "Total comments including replies; 0 for non-commentable sources.",
+    })
     commentsCount: number;
     @ApiProperty()
     projectionLagSeconds: number;
@@ -221,12 +256,19 @@ export class StatisticsBatchSummaryRequestDto {
         type: "array",
         minItems: 1,
         maxItems: 100,
-        items: { oneOf: [{ type: "integer", minimum: 1 }, { type: "string", format: "uuid" }] },
+        items: {
+            oneOf: [
+                { type: "integer", minimum: 1 },
+                { type: "string", format: "uuid" },
+            ],
+        },
         description: "1-100 native source ids matching sourceType.",
     })
     @Transform(({ value, obj }) =>
         Array.isArray(value)
-            ? value.map((sourceId) => normalizeSourceId(sourceId, obj.sourceType))
+            ? value.map((sourceId) =>
+                  normalizeSourceId(sourceId, obj.sourceType),
+              )
             : value,
     )
     @IsArray()
@@ -239,13 +281,18 @@ export class StatisticsBatchSummaryRequestDto {
 export class StatisticsBatchSummaryItemDto {
     @ApiProperty({ enum: StatisticsSourceType })
     sourceType: StatisticsSourceType;
-    @ApiProperty({ oneOf: [{ type: "string", format: "uuid" }, { type: "integer" }] })
+    @ApiProperty({
+        oneOf: [{ type: "string", format: "uuid" }, { type: "integer" }],
+    })
     sourceId: string | number;
     @ApiProperty()
     viewsCount: number;
     @ApiProperty()
     likesCount: number;
-    @ApiProperty({ description: "Total comments including replies; 0 for non-commentable sources." })
+    @ApiProperty({
+        description:
+            "Total comments including replies; 0 for non-commentable sources.",
+    })
     commentsCount: number;
     @ApiProperty()
     isLiked: boolean;
@@ -294,7 +341,9 @@ export class StatisticsSeriesDto {
     asOf: string;
     @ApiProperty({ enum: StatisticsSourceType })
     sourceType: StatisticsSourceType;
-    @ApiProperty({ oneOf: [{ type: "string", format: "uuid" }, { type: "integer" }] })
+    @ApiProperty({
+        oneOf: [{ type: "string", format: "uuid" }, { type: "integer" }],
+    })
     sourceId: string | number;
     @ApiProperty({ enum: StatisticsMetricCode })
     metric: StatisticsMetricCode;
@@ -317,9 +366,13 @@ export class StatisticsSeriesDto {
 }
 
 export class StatisticsRankingItemDto {
-    @ApiProperty({ enum: [StatisticsSourceType.GAME, StatisticsSourceType.REVIEW] })
+    @ApiProperty({
+        enum: [StatisticsSourceType.GAME, StatisticsSourceType.REVIEW],
+    })
     sourceType: StatisticsSourceType.GAME | StatisticsSourceType.REVIEW;
-    @ApiProperty({ oneOf: [{ type: "string", format: "uuid" }, { type: "integer" }] })
+    @ApiProperty({
+        oneOf: [{ type: "string", format: "uuid" }, { type: "integer" }],
+    })
     sourceId: string | number;
     @ApiProperty()
     score: number;

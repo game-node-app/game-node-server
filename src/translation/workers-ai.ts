@@ -1,10 +1,9 @@
 import axios, { isAxiosError } from "axios";
+import { DETECT_MODEL, TRANSLATE_MODEL } from "./workers-ai.models";
+export { DETECT_MODEL, TRANSLATE_MODEL };
 
 const WORKERS_AI_URL = "https://api.cloudflare.com/client/v4/accounts";
 const REQUEST_TIMEOUT_MS = 120_000;
-
-export const DETECT_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast";
-export const TRANSLATE_MODEL = "@cf/google/gemma-4-26b-a4b-it";
 
 export type WorkersAiCredentials = {
     accountId: string;

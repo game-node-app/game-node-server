@@ -15,7 +15,6 @@ import {
     CaptureVisibility,
 } from "./captures.constants";
 import {
-    CaptureViewerContext,
     CapturesHydrationHelper,
     isCaptureSpoiler,
     isCaptureVisibleToViewer,
@@ -30,6 +29,7 @@ import {
 import { CaptureAlbumItem } from "./entities/capture-album-item.entity";
 import { CaptureAlbum } from "./entities/capture-album.entity";
 import { Capture } from "./entities/capture.entity";
+import type { CaptureViewerContext } from "./captures-hydration.util";
 
 const ALBUM_COVER_IMAGE_LIMIT = 3;
 

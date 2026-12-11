@@ -8,8 +8,6 @@ import { OnWorkerEvent, Processor } from "@nestjs/bullmq";
 import {
     PLAYTIME_WATCH_QUEUE_JOB_NAME,
     PLAYTIME_WATCH_QUEUE_NAME,
-    PlaytimeWatchJob,
-    PlaytimeWatchJobProgress,
 } from "./playtime-watch.constants";
 import { WorkerHostProcessor } from "../../utils/WorkerHostProcessor";
 import { Logger } from "@nestjs/common";
@@ -40,6 +38,10 @@ import { GameRepositoryService } from "../../game/game-repository/game-repositor
 import { match } from "ts-pattern";
 import { getPreferredXboxPlatformAbbreviation } from "../../sync/xbox/util/get-preferred-xbox-platform-abbreviation";
 import { GameAchievementSyncQueueService } from "../../game/game-achievement/sync/game-achievement-sync-queue.service";
+import type {
+    PlaytimeWatchJob,
+    PlaytimeWatchJobProgress,
+} from "./playtime-watch.constants";
 
 @Processor(PLAYTIME_WATCH_QUEUE_NAME, {
     concurrency: 1,

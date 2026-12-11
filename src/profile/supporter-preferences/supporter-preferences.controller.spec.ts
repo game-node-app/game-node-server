@@ -1,5 +1,5 @@
 import { CACHE_MANAGER } from "@nestjs/cache-manager";
-import { INestApplication, ValidationPipe } from "@nestjs/common";
+import { ValidationPipe } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { getRepositoryToken } from "@nestjs/typeorm";
 import request from "supertest";
@@ -14,6 +14,7 @@ import {
 } from "./supporter-preferences.cache";
 import { SupporterPreferencesController } from "./supporter-preferences.controller";
 import { SupporterPreferencesService } from "./supporter-preferences.service";
+import type { INestApplication } from "@nestjs/common";
 
 describe("SupporterPreferencesController", () => {
     let app: INestApplication;

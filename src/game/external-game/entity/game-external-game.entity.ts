@@ -8,6 +8,7 @@ import {
     PrimaryColumn,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import {
     EGameExternalGameCategory,
     EGameExternalGameMedia,
@@ -71,12 +72,12 @@ export class GameExternalGame {
     @ManyToOne(() => Game, (game) => game.externalGames, {
         nullable: false,
     })
-    game: Game;
+    game: Relation<Game>;
     @Column({
         nullable: false,
     })
     gameId: number;
 
     @OneToMany(() => PsnExtraMappings, (psm) => psm.externalGame)
-    psnExtraMappings: PsnExtraMappings[] | null;
+    psnExtraMappings: Relation<PsnExtraMappings[]> | null;
 }

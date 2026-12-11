@@ -1,13 +1,13 @@
 import { HttpException, HttpStatus, Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import axios from "axios";
-import {
+import type {
     ConnectionProviderAuthStrategy,
     RedirectAuthCallbackResult,
     RedirectAuthInitParams,
     RedirectAuthInitResult,
 } from "../../connection/connection-provider.registry";
-import { ConnectionAuthState } from "../../connection/connection-auth-state.service";
+import type { ConnectionAuthState } from "../../connection/connection-auth-state.service";
 
 export const XBOX_XERR_MESSAGES: Record<number, string> = {
     2148916233:
@@ -23,7 +23,9 @@ export const XBOX_XERR_MESSAGES: Record<number, string> = {
 };
 
 @Injectable()
-export class XboxConnectionAuthProvider implements ConnectionProviderAuthStrategy {
+export class XboxConnectionAuthProvider
+    implements ConnectionProviderAuthStrategy
+{
     private readonly logger = new Logger(XboxConnectionAuthProvider.name);
 
     constructor(private readonly configService: ConfigService) {}

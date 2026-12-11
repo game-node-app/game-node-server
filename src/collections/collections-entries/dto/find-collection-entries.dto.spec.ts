@@ -1,11 +1,12 @@
 import "reflect-metadata";
-import { BadRequestException, Type, ValidationPipe } from "@nestjs/common";
+import { BadRequestException, ValidationPipe } from "@nestjs/common";
 import { FindCollectionEntriesDto } from "./find-collection-entries.dto";
 import { FindCollectionEntriesForCollectionIdDto } from "./find-collection-entries-for-collection-id.dto";
 import { FindFavoriteCollectionEntriesDto } from "./find-favorite-collection-entries.dto";
 import { FindCollectionEntriesOrderBy } from "./collection-entries-order-by.dto";
 import { CollectionEntryStatus } from "../collections-entries.constants";
 import { LibraryVisibility } from "../../../libraries/library-visibility.constants";
+import type { Type } from "@nestjs/common";
 
 // Mirrors main.ts: ValidationPipe({ transform, enableImplicitConversion }).
 const pipe = new ValidationPipe({

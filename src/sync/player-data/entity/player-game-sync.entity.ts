@@ -6,6 +6,7 @@ import {
     ManyToOne,
     PrimaryColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { UserConnection } from "../../../connection/entity/user-connection.entity";
 import { GameExternalGame } from "../../../game/external-game/entity/game-external-game.entity";
 import type { PlayerSyncOutcome } from "./player-connection-sync.entity";
@@ -23,13 +24,13 @@ export class PlayerGameSync {
         name: "connectionId",
         foreignKeyConstraintName: "FK_player_game_connection",
     })
-    connection: UserConnection;
+    connection: Relation<UserConnection>;
     @ManyToOne(() => GameExternalGame, { onDelete: "CASCADE" })
     @JoinColumn({
         name: "externalGameId",
         foreignKeyConstraintName: "FK_player_game_external",
     })
-    externalGame: GameExternalGame;
+    externalGame: Relation<GameExternalGame>;
 
     @Column({ type: "varchar", length: 255 })
     sourceUserId: string;

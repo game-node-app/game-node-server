@@ -6,7 +6,7 @@ import { CreateUserPlaytimeDto } from "./dto/create-user-playtime.dto";
 import { UserPlaytimeSource } from "./playtime.constants";
 import { GetTotalPlaytimePeriodDto } from "./dto/get-total-playtime-period.dto";
 import { Cache } from "@nestjs/cache-manager";
-import { PlaytimeInPeriod } from "./playtime.types";
+import type { PlaytimeInPeriod } from "./playtime.types";
 
 const STEAM_RECENT_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
 

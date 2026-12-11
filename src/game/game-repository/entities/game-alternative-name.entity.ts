@@ -1,5 +1,6 @@
 import { ApiHideProperty } from "@nestjs/swagger";
 import { Column, Entity, ManyToOne, PrimaryColumn } from "typeorm";
+import type { Relation } from "typeorm";
 import { Game } from "./game.entity";
 
 @Entity()
@@ -32,5 +33,5 @@ export class GameAlternativeName {
     })
     checksum?: string;
     @ManyToOne(() => Game, (game) => game.alternativeNames)
-    game: Game;
+    game: Relation<Game>;
 }

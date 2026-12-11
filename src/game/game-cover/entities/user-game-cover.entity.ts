@@ -6,6 +6,7 @@ import {
     ManyToOne,
     PrimaryColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Profile } from "../../../profile/entities/profile.entity";
 import { Game } from "../../game-repository/entities/game.entity";
 import { GameCoverOption } from "./game-cover-option.entity";
@@ -22,7 +23,7 @@ export class UserGameCover {
         referencedColumnName: "userId",
         foreignKeyConstraintName: "FK_user_game_cover_profile",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
 
     @Index("IDX_user_game_cover_game")
     @PrimaryColumn({ type: "bigint" })
@@ -33,7 +34,7 @@ export class UserGameCover {
         name: "gameId",
         foreignKeyConstraintName: "FK_user_game_cover_game",
     })
-    game: Game;
+    game: Relation<Game>;
 
     @Index("IDX_user_game_cover_option")
     @Column({ type: "bigint" })
@@ -44,5 +45,5 @@ export class UserGameCover {
         name: "coverOptionId",
         foreignKeyConstraintName: "FK_user_game_cover_option",
     })
-    coverOption: GameCoverOption;
+    coverOption: Relation<GameCoverOption>;
 }

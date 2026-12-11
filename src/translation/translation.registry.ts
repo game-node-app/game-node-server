@@ -1,4 +1,4 @@
-import { EntityTarget } from "typeorm";
+import type { EntityTarget } from "typeorm";
 import { CaptureAlbumItem } from "../captures/entities/capture-album-item.entity";
 import { CaptureAlbum } from "../captures/entities/capture-album.entity";
 import { CaptureComment } from "../captures/entities/capture-comment.entity";

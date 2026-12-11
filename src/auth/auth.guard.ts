@@ -1,6 +1,4 @@
 import {
-    CanActivate,
-    ExecutionContext,
     ForbiddenException,
     Injectable,
     Logger,
@@ -8,7 +6,8 @@ import {
 } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 import { AuthService, parseRoles } from "./auth.service";
-import { SessionContainer } from "./session.decorator";
+import type { SessionContainer } from "./session.decorator";
+import type { CanActivate, ExecutionContext } from "@nestjs/common";
 
 /**
  * Default AuthGuard that checks for a valid session (Better Auth cookie or Authorization: Bearer token).

@@ -6,6 +6,7 @@ import {
     PrimaryColumn,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Profile } from "../../profile/entities/profile.entity";
 import { GuildCommunityBounty } from "./guild-community-bounty.entity";
 
@@ -23,7 +24,7 @@ export class GuildCommunityBountyClaim {
         name: "bountyId",
         foreignKeyConstraintName: "FK_guild_bounty_claim_bounty",
     })
-    bounty: GuildCommunityBounty;
+    bounty: Relation<GuildCommunityBounty>;
 
     @PrimaryColumn({ type: "varchar", length: 36 })
     profileUserId: string;
@@ -34,7 +35,7 @@ export class GuildCommunityBountyClaim {
         referencedColumnName: "userId",
         foreignKeyConstraintName: "FK_guild_bounty_claim_profile",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
 
     @Column({ type: "json" })
     claimedMilestones: number[];

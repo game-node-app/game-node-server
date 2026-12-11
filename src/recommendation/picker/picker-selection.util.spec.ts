@@ -263,12 +263,10 @@ describe("picker selection helpers", () => {
                 plannedAt: oldest,
             }));
             expect(longestQueuedIndexes(tied)).toEqual([1, 2, 0]);
-            expect(longestQueuedIndexes(tied, undefined, [3.85, 0.25, 0.5])).toEqual([
-                0, 2, 1,
-            ]);
             expect(
-                pickLongestQueuedIndex(tied, [1, 1, 1], () => 0),
-            ).toBe(1);
+                longestQueuedIndexes(tied, undefined, [3.85, 0.25, 0.5]),
+            ).toEqual([0, 2, 1]);
+            expect(pickLongestQueuedIndex(tied, [1, 1, 1], () => 0)).toBe(1);
             expect(pickLongestQueuedIndex([], [], () => 0)).toBeUndefined();
         });
     });

@@ -1,13 +1,22 @@
 import { EntityManager } from "typeorm";
 import { StatisticsSourceType } from "./statistics.constants";
 
-export const STATISTICS_SOURCE_TABLES: Record<StatisticsSourceType, { table: string; id: string }> = {
+export const STATISTICS_SOURCE_TABLES: Record<
+    StatisticsSourceType,
+    { table: string; id: string }
+> = {
     [StatisticsSourceType.GAME]: { table: "game", id: "id" },
     [StatisticsSourceType.REVIEW]: { table: "review", id: "id" },
     [StatisticsSourceType.ACTIVITY]: { table: "activity", id: "id" },
     [StatisticsSourceType.POST]: { table: "post", id: "id" },
-    [StatisticsSourceType.REVIEW_COMMENT]: { table: "review_comment", id: "id" },
-    [StatisticsSourceType.ACTIVITY_COMMENT]: { table: "activity_comment", id: "id" },
+    [StatisticsSourceType.REVIEW_COMMENT]: {
+        table: "review_comment",
+        id: "id",
+    },
+    [StatisticsSourceType.ACTIVITY_COMMENT]: {
+        table: "activity_comment",
+        id: "id",
+    },
     [StatisticsSourceType.POST_COMMENT]: { table: "post_comment", id: "id" },
 };
 
@@ -18,7 +27,9 @@ function getTableName(manager: EntityManager, baseTable: string): string {
 
 function requireTransaction(manager: EntityManager) {
     if (!manager.queryRunner?.isTransactionActive) {
-        throw new Error("Statistics target initialization requires the source transaction");
+        throw new Error(
+            "Statistics target initialization requires the source transaction",
+        );
     }
 }
 
@@ -35,7 +46,9 @@ export async function createStatisticsTarget(
     );
     const id = Number(result.insertId);
     if (!Number.isSafeInteger(id) || id < 1) {
-        throw new Error("Statistics target id is outside the safe numeric range");
+        throw new Error(
+            "Statistics target id is outside the safe numeric range",
+        );
     }
     await manager.query(
         `INSERT IGNORE INTO ${metricTotalTable} (targetId, metricCode, metricValue) VALUES (?, 'likes_current', 0)`,
@@ -52,12 +65,18 @@ export async function linkStatisticsTarget(
 ): Promise<void> {
     requireTransaction(manager);
     const source = STATISTICS_SOURCE_TABLES[sourceType];
-    if (!source) throw new Error(`Unsupported statistics source: ${sourceType}`);
+    if (!source)
+        throw new Error(`Unsupported statistics source: ${sourceType}`);
     const targetTable = getTableName(manager, "statistics_target");
     const sourceTable = getTableName(manager, source.table);
-    const [target] = await manager.query(`SELECT sourceType FROM ${targetTable} WHERE id = ? FOR UPDATE`, [targetId]);
+    const [target] = await manager.query(
+        `SELECT sourceType FROM ${targetTable} WHERE id = ? FOR UPDATE`,
+        [targetId],
+    );
     if (!target || target.sourceType !== sourceType)
-        throw new Error("Statistics target source kind does not match its source");
+        throw new Error(
+            "Statistics target source kind does not match its source",
+        );
     await manager.query(
         `UPDATE ${sourceTable} SET statisticsTargetId = ?, updatedAt = updatedAt WHERE \`${source.id}\` = ?`,
         [targetId, sourceId],
@@ -72,7 +91,8 @@ export async function ensureStatisticsTarget(
 ): Promise<number | null> {
     requireTransaction(manager);
     const source = STATISTICS_SOURCE_TABLES[sourceType];
-    if (!source) throw new Error(`Unsupported statistics source: ${sourceType}`);
+    if (!source)
+        throw new Error(`Unsupported statistics source: ${sourceType}`);
     const sourceTable = getTableName(manager, source.table);
     const targetTable = getTableName(manager, "statistics_target");
     const metricTotalTable = getTableName(manager, "metric_total");
@@ -85,7 +105,9 @@ export async function ensureStatisticsTarget(
         ? Number(rows[0].statisticsTargetId)
         : 0;
     if (!Number.isSafeInteger(targetId) || targetId < 0)
-        throw new Error("Statistics target id is outside the safe numeric range");
+        throw new Error(
+            "Statistics target id is outside the safe numeric range",
+        );
     if (!targetId) {
         targetId = await createStatisticsTarget(manager, sourceType);
         await linkStatisticsTarget(manager, sourceType, sourceId, targetId);
@@ -95,7 +117,9 @@ export async function ensureStatisticsTarget(
             [targetId],
         );
         if (!targetRows[0] || targetRows[0].sourceType !== sourceType) {
-            throw new Error("Statistics target source kind does not match its source");
+            throw new Error(
+                "Statistics target source kind does not match its source",
+            );
         }
         await manager.query(
             `INSERT IGNORE INTO ${metricTotalTable} (targetId, metricCode, metricValue) VALUES (?, 'likes_current', 0)`,
@@ -153,7 +177,9 @@ export async function findLikeSummaries(
         if (!summary) continue;
         const likesCount = Number(row.metricValue);
         if (!Number.isSafeInteger(likesCount) || likesCount < 0) {
-            throw new Error("Statistics count is outside the safe numeric range");
+            throw new Error(
+                "Statistics count is outside the safe numeric range",
+            );
         }
         summary.likesCount = likesCount;
     }
@@ -174,7 +200,8 @@ export async function deactivateStatisticsTargets(
     if (sourceIds.length === 0) return;
     requireTransaction(manager);
     const source = STATISTICS_SOURCE_TABLES[sourceType];
-    if (!source) throw new Error(`Unsupported statistics source: ${sourceType}`);
+    if (!source)
+        throw new Error(`Unsupported statistics source: ${sourceType}`);
     const sourceTable = getTableName(manager, source.table);
     const targetTable = getTableName(manager, "statistics_target");
     const targets = await manager.query(
@@ -198,14 +225,17 @@ export async function deactivateStatisticsSource(
 ): Promise<void> {
     requireTransaction(manager);
     const source = STATISTICS_SOURCE_TABLES[sourceType];
-    if (!source) throw new Error(`Unsupported statistics source: ${sourceType}`);
+    if (!source)
+        throw new Error(`Unsupported statistics source: ${sourceType}`);
     const sourceTable = getTableName(manager, source.table);
     const targetTable = getTableName(manager, "statistics_target");
     const rows = await manager.query(
         `SELECT statisticsTargetId FROM ${sourceTable} WHERE \`${source.id}\` = ?${sourceType.endsWith("_comment") ? " OR childOfId = ?" : ""} ORDER BY \`${source.id}\` FOR UPDATE`,
         sourceType.endsWith("_comment") ? [sourceId, sourceId] : [sourceId],
     );
-    const targetIds = rows.map((row: any) => row.statisticsTargetId).filter(Boolean);
+    const targetIds = rows
+        .map((row: any) => row.statisticsTargetId)
+        .filter(Boolean);
     if (targetIds.length)
         await manager.query(
             `UPDATE ${targetTable} SET isActive = 0 WHERE id IN (?)`,
@@ -220,7 +250,11 @@ export async function deactivateStatisticsContent(
 ): Promise<void> {
     const commentTable = getTableName(manager, `${contentType}_comment`);
     const activityTable = getTableName(manager, "activity");
-    await deactivateStatisticsSource(manager, contentType as StatisticsSourceType, contentId);
+    await deactivateStatisticsSource(
+        manager,
+        contentType as StatisticsSourceType,
+        contentId,
+    );
     const comments = await manager.query(
         `SELECT id FROM ${commentTable} WHERE \`${contentType}Id\` = ? FOR UPDATE`,
         [contentId],
@@ -247,8 +281,13 @@ export async function cleanupStatisticsProfile(
     const metricTotalTable = getTableName(manager, "metric_total");
     const eventTable = getTableName(manager, "statistics_event");
     const batchSize = 500;
-    for (const sourceType of Object.values(StatisticsSourceType).filter((type) => type !== StatisticsSourceType.GAME)) {
-        const sourceTable = getTableName(manager, STATISTICS_SOURCE_TABLES[sourceType].table);
+    for (const sourceType of Object.values(StatisticsSourceType).filter(
+        (type) => type !== StatisticsSourceType.GAME,
+    )) {
+        const sourceTable = getTableName(
+            manager,
+            STATISTICS_SOURCE_TABLES[sourceType].table,
+        );
         let cursor = "";
         while (true) {
             const sources = await manager.query(
@@ -258,9 +297,17 @@ export async function cleanupStatisticsProfile(
             if (!sources.length) break;
             for (const source of sources) {
                 if (sourceType.endsWith("_comment"))
-                    await deactivateStatisticsSource(manager, sourceType, source.id);
+                    await deactivateStatisticsSource(
+                        manager,
+                        sourceType,
+                        source.id,
+                    );
                 else
-                    await deactivateStatisticsContent(manager, sourceType as "post" | "review" | "activity", source.id);
+                    await deactivateStatisticsContent(
+                        manager,
+                        sourceType as "post" | "review" | "activity",
+                        source.id,
+                    );
             }
             cursor = sources[sources.length - 1].id;
         }
@@ -275,7 +322,10 @@ export async function cleanupStatisticsProfile(
         for (const state of states) {
             if (state.likedAt) {
                 const targetId = Number(state.targetId);
-                likedByTarget.set(targetId, (likedByTarget.get(targetId) ?? 0) + 1);
+                likedByTarget.set(
+                    targetId,
+                    (likedByTarget.get(targetId) ?? 0) + 1,
+                );
             }
         }
         for (const [targetId, count] of likedByTarget) {
@@ -285,7 +335,9 @@ export async function cleanupStatisticsProfile(
                 [count, targetId, count],
             );
             if (Number(result.affectedRows) !== 1)
-                throw new Error("Active-like gauge is inconsistent with engagement state");
+                throw new Error(
+                    "Active-like gauge is inconsistent with engagement state",
+                );
         }
         await manager.query(
             `DELETE FROM ${stateTable} WHERE profileUserId = ? AND targetId IN (?)`,

@@ -1,10 +1,6 @@
 import "reflect-metadata";
 import { randomUUID } from "node:crypto";
-import {
-    INestApplication,
-    ValidationPipe,
-    VersioningType,
-} from "@nestjs/common";
+import { ValidationPipe, VersioningType } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import request from "supertest";
 import { DataSource } from "typeorm";
@@ -15,6 +11,7 @@ import { RecapWindowService } from "./recap-window.service";
 import { RecapGoalsService } from "./recap-goals.service";
 import { YearGoal } from "./entity/year-goal.entity";
 import { AuthService } from "../auth/auth.service";
+import type { INestApplication } from "@nestjs/common";
 
 describe("Recap yearly goals over HTTP (integration)", () => {
     jest.setTimeout(120000);

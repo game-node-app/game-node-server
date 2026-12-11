@@ -4,15 +4,9 @@ import {
 } from "../sync/player-sync-attempt";
 import { Injectable, Optional } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
-import {
-    In,
-    FindOptionsRelations,
-    OrderByCondition,
-    Repository,
-    SelectQueryBuilder,
-} from "typeorm";
+import { In, Repository, SelectQueryBuilder } from "typeorm";
 import { UserPlaytime } from "./entity/user-playtime.entity";
-import { TPaginationData } from "../utils/pagination/pagination-response.dto";
+import type { TPaginationData } from "../utils/pagination/pagination-response.dto";
 import { FindPlaytimeOptionsDto } from "./dto/find-all-playtime.dto";
 import { buildBaseFindOptions } from "../utils/buildBaseFindOptions";
 import { UserCumulativePlaytimeDto } from "./dto/user-cumulative-playtime.dto";
@@ -33,8 +27,9 @@ import { generateChecksum } from "../utils/checksum";
 import dayjs from "dayjs";
 import { currentPlayerSyncObservationAt } from "../sync/player-sync-attempt";
 import { runOnTransactionCommit, Transactional } from "typeorm-transactional";
-import { LibraryAccess } from "../libraries/library-visibility.constants";
+import type { LibraryAccess } from "../libraries/library-visibility.constants";
 import { GuildQueueService } from "../guild/guild-queue/guild-queue.service";
+import type { FindOptionsRelations, OrderByCondition } from "typeorm";
 
 const PLAYTIME_ORDER_COLUMNS: string[] = [
     "lastPlayedDate",

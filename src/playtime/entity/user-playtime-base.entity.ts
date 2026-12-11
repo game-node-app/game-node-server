@@ -5,6 +5,7 @@ import {
     PrimaryGeneratedColumn,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Profile } from "../../profile/entities/profile.entity";
 import { Game } from "../../game/game-repository/entities/game.entity";
 import { ApiProperty } from "@nestjs/swagger";
@@ -23,13 +24,13 @@ export abstract class UserPlaytimeBase {
         nullable: false,
         onDelete: "CASCADE",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
     @Column()
     profileUserId: string;
     @ManyToOne(() => Game, {
         nullable: false,
     })
-    game: Game;
+    game: Relation<Game>;
     @Column()
     gameId: number;
     /**
@@ -72,7 +73,7 @@ export abstract class UserPlaytimeBase {
     @ManyToOne(() => GamePlatform, {
         nullable: false,
     })
-    platform: GamePlatform;
+    platform: Relation<GamePlatform>;
     @Column({
         nullable: false,
     })

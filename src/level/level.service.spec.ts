@@ -3,9 +3,10 @@ import { LevelService } from "./level.service";
 import { getMockRepositoryProvider } from "../../test/mocks/repositoryMocks";
 import { UserLevel } from "./entities/user-level.entity";
 import Mocked = jest.Mocked;
-import { DeepPartial, Repository } from "typeorm";
+import { Repository } from "typeorm";
 import { getRepositoryToken } from "@nestjs/typeorm";
 import { Profile } from "../profile/entities/profile.entity";
+import type { DeepPartial } from "typeorm";
 
 function getMockUserLevel() {
     const mockUserLevel = new UserLevel();
