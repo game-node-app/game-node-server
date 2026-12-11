@@ -209,3 +209,60 @@ jobs:
 
           # 4. Background worker (crons, BullMQ, ffmpeg).
           deploy_image_app "worker" "$COOLIFY_WORKER_UUID" "${{ github.sha }}"
+
+  # Staging lives in its own Coolify project, network, MySQL and Redis, and follows
+  # main by definition: the image this run published is the one it deploys. The tag
+  # and the deploy are decided here, next to the build, never in another repository.
+  staging:
+    name: Deploy staging API
+    needs: [build, migrations]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Point the staging API at this commit and deploy it
+        env:
+          COOLIFY_STAGING_API_UUID: ${{ vars.COOLIFY_STAGING_API_UUID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${COOLIFY_STAGING_API_UUID:-}" ]; then
+            echo "::notice::COOLIFY_STAGING_API_UUID is not set; skipping the staging deploy."
+            exit 0
+          fi
+
+          auth="Authorization: Bearer ${{ secrets.COOLIFY_TOKEN }}"
+          base="${{ secrets.COOLIFY_URL }}/api/v1"
+          uuid="$COOLIFY_STAGING_API_UUID"
+          tag="${{ github.sha }}"
+
+          # The staging API runs its own migrations as a Coolify pre-deployment command,
+          # against the staging database only.
+          curl -fsS -X PATCH "$base/applications/$uuid" \
+            -H "$auth" -H "Content-Type: application/json" \
+            -d "{\"docker_registry_image_tag\":\"$tag\"}" >/dev/null
+
+          deployment=$(curl -fsS -X POST "$base/deploy?uuid=$uuid" -H "$auth" | jq -r '.deployments[0].deployment_uuid')
+          echo "Coolify staging deployment: $deployment"
+          status=""
+          for _ in $(seq 480); do
+            status=$(curl -fsS "$base/deployments/$deployment" -H "$auth" | jq -r .status)
+            echo "staging status: $status"
+            case "$status" in
+              finished) break ;;
+              failed|cancelled*) exit 1 ;;
+            esac
+            sleep 5
+          done
+          if [ "$status" != "finished" ]; then
+            echo "Timed out waiting for the staging deployment."
+            exit 1
+          fi
+
+          for _ in $(seq 30); do
+            if curl -fsS --max-time 10 https://staging-api.gamenode.app/v1/health >/dev/null; then
+              echo "Staging API is healthy on $tag."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Staging API did not become healthy."
+          exit 1
