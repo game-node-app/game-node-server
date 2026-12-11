@@ -190,6 +190,11 @@ jobs:
           set_env "$COOLIFY_MIGRATION_UUID" SERVER_IMAGE_TAG "${{ github.sha }}"
           wait_deploy "migrations" "$COOLIFY_MIGRATION_UUID" "true"
 
+          # The migration app is a one-shot: its containers exit on purpose. Stopping it marks that stop as
+          # expected, so Coolify does not mail "gamenode-migration has stopped" after every deploy.
+          curl -fsS -X POST "$base/applications/$COOLIFY_MIGRATION_UUID/stop?docker_cleanup=false" \
+            -H "$auth" >/dev/null || echo "warning: could not mark the migration stop as expected"
+
           # 2. Infra stack (Redis, Manticore, CMS, autoheal) — before API replicas so new search attributes exist before queries use them.
           if [ "${{ needs.manticore.outputs.infra_changed }}" = "true" ]; then
             set_env "$COOLIFY_INFRA_UUID" MANTICORE_IMAGE_TAG "${{ needs.manticore.outputs.tag }}"
