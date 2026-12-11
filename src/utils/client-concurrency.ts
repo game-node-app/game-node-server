@@ -37,8 +37,11 @@ function tooMany(res: Response) {
 export function limitConcurrencyPerClient(
     redis: Redis = limiterRedis(),
 ): RequestHandler {
-    return (req: Request, res: Response, next: NextFunction) =>
-        admit(redis, req, res, next).catch(next);
+    return (req: Request, res: Response, next: NextFunction) => {
+        // The proxy health-checks this path from one shared IP; a 429 here takes every replica out of rotation.
+        if (req.path === "/v1/health") return next();
+        return admit(redis, req, res, next).catch(next);
+    };
 }
 
 async function admit(

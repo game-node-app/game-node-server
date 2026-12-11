@@ -16,7 +16,7 @@ const redis = new Redis({ host: hostname, port: Number(port) });
 const IPS = ["192.0.2.1", "192.0.2.2", "10.0.0.1"];
 const settle = () => new Promise((r) => setTimeout(r, 150));
 
-function request(ip: string) {
+function request(ip: string, path = "/v1/game") {
     const res = Object.assign(new EventEmitter(), {
         statusCode: 200,
         headersSent: false,
@@ -32,7 +32,7 @@ function request(ip: string) {
     });
     const next = jest.fn();
     return {
-        req: { headers: { "cf-connecting-ip": ip } } as never,
+        req: { headers: { "cf-connecting-ip": ip }, path } as never,
         res,
         next,
         finish: () => {
@@ -106,6 +106,21 @@ describe("limitConcurrencyPerClient", () => {
         expect(next.next).toHaveBeenCalled();
 
         for (const r of [...running, next]) r.finish();
+    });
+
+    it("never queues the proxy health check, even for a saturated client", async () => {
+        const limit = limitConcurrencyPerClient(redis);
+        const running = Array.from({ length: MAX_ACTIVE_PER_CLIENT }, () =>
+            request("192.0.2.1"),
+        );
+        for (const r of running) await limit(r.req, r.res as never, r.next);
+
+        const probe = request("192.0.2.1", "/v1/health");
+        await limit(probe.req, probe.res as never, probe.next);
+        expect(probe.next).toHaveBeenCalled();
+        expect(probe.res.statusCode).toBe(200);
+
+        for (const r of [...running, probe]) r.finish();
     });
 
     it("gives a trusted forwarder more room", async () => {
