@@ -21,7 +21,8 @@ export class GameRepositoryFindAllDto {
             each: true,
         },
     )
-    @MaxListSize()
+    // Each id loads a full game row and its relations; clients chunk larger sets.
+    @MaxListSize(100)
     gameIds: number[];
     @IsOptional()
     @IsObject()
