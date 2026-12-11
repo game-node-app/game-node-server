@@ -12,8 +12,9 @@ FROM oven/bun:1-debian
 WORKDIR /app
 
 # ffmpeg converts supporter profile videos; prlimit comes from util-linux, nice from coreutils.
+# curl backs Coolify's HTTP healthcheck, which runs inside the container.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg util-linux coreutils \
+    && apt-get install -y --no-install-recommends ffmpeg util-linux coreutils curl \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /app/node_modules ./node_modules

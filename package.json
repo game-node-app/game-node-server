@@ -11,7 +11,7 @@
     "packageManager": "bun@1.4.5",
     "license": "UNLICENSED",
     "scripts": {
-        "build": "tsc -p tsconfig.build.json && cp src/blog/blog-post/blog-media.cjs dist/src/blog/blog-post/",
+        "build": "nest build",
         "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
         "start": "bun dist/src/main.js",
         "start:dev": "tsc -w -p tsconfig.build.json --preserveWatchOutput & bun --watch dist/src/main.js | pino-pretty",
@@ -110,6 +110,7 @@
         "zod": "4.6.7"
     },
     "devDependencies": {
+        "@nestjs/cli": "^11.0.5",
         "@nestjs/testing": "^11.0.11",
         "@types/cache-manager": "^5.0.0",
         "@types/express": "^5.0.0",
