@@ -24,7 +24,7 @@ export class FindGamesByCollectionTypeRequestDto extends PickType(BaseFindDto, [
 ]) {
     @IsNotEmpty()
     collectionType: GameRepositoryCollectionType;
-    // The release calendar, collection move form and admin achievement list load a whole set at once.
+    // The release calendar and admin achievement list load a whole set at once.
     @ClampLimit(MAX_LARGE_PAGE_LIMIT)
     limit?: number = 20;
     @IsOptional()

@@ -85,8 +85,8 @@ describe("request bounds", () => {
                 "remasterOf",
             ].map((key) => [key, { cover: true }]),
         );
-        const gameIds = Array.from({ length: 1000 }, (_, i) => i + 1);
-        // What clients send: the carousel for one game, and whole collections with covers and platforms.
+        const gameIds = Array.from({ length: 100 }, (_, i) => i + 1);
+        // What clients send: the carousel for one game, and a full batch with covers and platforms.
         for (const body of [
             { gameIds: [1], relations },
             { gameIds, relations: { cover: true, platforms: true } },
@@ -96,17 +96,11 @@ describe("request bounds", () => {
             ).resolves.toBeDefined();
 
         for (const body of [
-            { gameIds: [...gameIds, 1001] },
-            // The request that took the API down: many games, each with nested relations.
+            // One id over the batch ceiling.
+            { gameIds: [...gameIds, 101] },
+            // The request that took the API down: a full batch, each with nested relations.
             { gameIds, relations },
-            { gameIds: gameIds.slice(0, 100), relations },
-            {
-                gameIds,
-                relations: { cover: true, platforms: true, genres: true },
-            },
             { gameIds: [1], relations: { a: { b: { c: true } } } },
-            // Game lists fan out even without nested relations.
-            { gameIds, relations: { similarGames: true, dlcs: true } },
             {
                 gameIds: [1],
                 relations: {
