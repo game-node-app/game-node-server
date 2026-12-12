@@ -5,9 +5,10 @@ import {
     PLAYER_RECONCILE_INTERVAL_MS,
     playerBootstrapAt,
     playerGameSelection,
+    playerRefreshIntervalMs,
 } from "./player-sync-policy";
 import { runInTransaction } from "typeorm-transactional";
-import { BadRequestException, Injectable } from "@nestjs/common";
+import { BadRequestException, Injectable, Optional } from "@nestjs/common";
 import { DataSource, EntityManager, Not } from "typeorm";
 import { randomUUID } from "node:crypto";
 import { Queue, UnrecoverableError } from "bullmq";
@@ -17,6 +18,7 @@ import {
     EConnectionType,
 } from "../../connection/connections.constants";
 import { ConnectionProviderRegistry } from "../../connection/connection-provider.registry";
+import { BillingService } from "../../billing/billing.service";
 import { PlayerConnectionSync } from "./entity/player-connection-sync.entity";
 import { PlayerGameSync } from "./entity/player-game-sync.entity";
 import {
@@ -56,7 +58,20 @@ export class PlayerSyncStateService {
     constructor(
         private readonly source: DataSource,
         private readonly registry: ConnectionProviderRegistry = new ConnectionProviderRegistry(),
+        @Optional() private readonly billing?: BillingService,
     ) {}
+
+    // A billing failure degrades to the daily cadence instead of failing the sync.
+    private async refreshIntervalMs(userId: string): Promise<number> {
+        if (!this.billing) return PLAYER_REFRESH_INTERVAL_MS;
+        try {
+            return playerRefreshIntervalMs(
+                await this.billing.isSupporter(userId),
+            );
+        } catch {
+            return PLAYER_REFRESH_INTERVAL_MS;
+        }
+    }
 
     /** Only stages the provider declares exist; persisted extras stay inert. */
     private declaredStages(source: EConnectionType): PlayerSyncStage[] {
@@ -228,12 +243,17 @@ export class PlayerSyncStateService {
         });
     }
 
-    async initializeExisting(connectionId: number, sourceUserId: string) {
+    async initializeExisting(
+        connectionId: number,
+        sourceUserId: string,
+        userId: string,
+    ) {
+        const intervalMs = await this.refreshIntervalMs(userId);
         const now = await this.now(this.source.manager);
         return this.initialize(
             connectionId,
             sourceUserId,
-            playerBootstrapAt(connectionId, sourceUserId, now),
+            playerBootstrapAt(connectionId, sourceUserId, now, intervalMs),
         );
     }
 
@@ -244,7 +264,11 @@ export class PlayerSyncStateService {
             const connections = await this.source
                 .getRepository(UserConnection)
                 .createQueryBuilder("connection")
-                .select(["connection.id", "connection.sourceUserId"])
+                .select([
+                    "connection.id",
+                    "connection.sourceUserId",
+                    "connection.profileUserId",
+                ])
                 .leftJoin(
                     PlayerConnectionSync,
                     "state",
@@ -259,6 +283,16 @@ export class PlayerSyncStateService {
                 .take(100)
                 .getMany();
             if (!connections.length) return;
+            // One entitlement query per page; lookup failures already hide the perk.
+            const supporters = this.billing
+                ? await this.billing.findSupporterUserIdsIn([
+                      ...new Set(
+                          connections.map(
+                              (connection) => connection.profileUserId,
+                          ),
+                      ),
+                  ])
+                : new Set<string>();
             for (const connection of connections) {
                 try {
                     await this.initialize(
@@ -268,6 +302,9 @@ export class PlayerSyncStateService {
                             connection.id,
                             connection.sourceUserId,
                             now,
+                            playerRefreshIntervalMs(
+                                supporters.has(connection.profileUserId),
+                            ),
                         ),
                     );
                 } catch (error) {
@@ -629,6 +666,7 @@ export class PlayerSyncStateService {
         stage: PlayerSyncStage,
         outcome: "complete" | "empty",
     ) {
+        const intervalMs = await this.refreshIntervalMs(owner.userId);
         return this.ownedTransaction(owner, async (_manager, state, now) => {
             if (!(state instanceof PlayerConnectionSync))
                 throw new Error("A full refresh owner is required");
@@ -637,13 +675,17 @@ export class PlayerSyncStateService {
                 outcome,
                 lastSucceededAt: now.toISOString(),
                 nextEligibleAt: new Date(
-                    now.getTime() + PLAYER_REFRESH_INTERVAL_MS,
+                    now.getTime() + intervalMs,
                 ).toISOString(),
             };
         });
     }
 
     async finish(owner: PlayerSyncOwner, error?: ProviderSyncError) {
+        const intervalMs =
+            error || owner.externalGameId != null
+                ? PLAYER_REFRESH_INTERVAL_MS
+                : await this.refreshIntervalMs(owner.userId);
         return this.ownedTransaction(owner, async (manager, state, now) => {
             if (error) {
                 state.outcome = error.outcome;
@@ -685,9 +727,7 @@ export class PlayerSyncStateService {
                 );
                 if (stages.every((stage) => successful(stage.outcome))) {
                     state.lastSucceededAt = now;
-                    state.nextEligibleAt = new Date(
-                        now.getTime() + PLAYER_REFRESH_INTERVAL_MS,
-                    );
+                    state.nextEligibleAt = new Date(now.getTime() + intervalMs);
                     for (const stage of stages)
                         stage.nextEligibleAt =
                             state.nextEligibleAt.toISOString();
@@ -710,6 +750,7 @@ export class PlayerSyncStateService {
         fingerprint: string | null,
         transactionManager?: EntityManager,
     ) {
+        const intervalMs = await this.refreshIntervalMs(owner.userId);
         const complete = async (
             state: PlayerConnectionSync | PlayerGameSync,
             now: Date,
@@ -719,9 +760,7 @@ export class PlayerSyncStateService {
             state.checkedAt = now;
             state.outcome = outcome;
             state.activityFingerprint = fingerprint;
-            state.nextEligibleAt = new Date(
-                now.getTime() + PLAYER_REFRESH_INTERVAL_MS,
-            );
+            state.nextEligibleAt = new Date(now.getTime() + intervalMs);
             state.reconcileAt = new Date(
                 now.getTime() + PLAYER_RECONCILE_INTERVAL_MS,
             );
