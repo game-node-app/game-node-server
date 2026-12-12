@@ -27,6 +27,7 @@ function build() {
         unset,
         unset,
         unset,
+        unset,
     );
     return new McpController(
         new ConfigService({ DOMAIN_API: "https://api.gamenode.test" }),
