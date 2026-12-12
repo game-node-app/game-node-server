@@ -13,7 +13,7 @@ import { Logger } from "@nestjs/common";
 import { DataSource } from "typeorm";
 import { RecapCreateService } from "../recap-create.service";
 import { RecapWindowService } from "../recap-window.service";
-import { RecapQueueProcessJobData } from "./recap-queue.types";
+import type { RecapQueueProcessJobData } from "./recap-queue.types";
 import { NotificationCampaignService } from "../../notifications/notification-campaign.service";
 
 @Processor(RECAP_QUEUE_NAME, {

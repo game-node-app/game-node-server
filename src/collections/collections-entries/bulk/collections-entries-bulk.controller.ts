@@ -8,12 +8,13 @@ import {
 } from "@nestjs/common";
 import { ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { AuthGuard } from "../../../auth/auth.guard";
-import { Session, SessionContainer } from "../../../auth/session.decorator";
+import { Session } from "../../../auth/session.decorator";
 import { CollectionsEntriesBulkService } from "./collections-entries-bulk.service";
 import {
     BulkCollectionEntriesDto,
     BulkCollectionEntriesResponseDto,
 } from "./dto/bulk-collection-entries.dto";
+import type { SessionContainer } from "../../../auth/session.decorator";
 
 @Controller("collections-entries")
 @ApiTags("collections-entries")

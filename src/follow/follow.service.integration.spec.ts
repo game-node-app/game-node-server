@@ -10,7 +10,6 @@ import { LevelService } from "../level/level.service";
 import { UserLevel } from "../level/entities/user-level.entity";
 import { ObtainedAchievement } from "../achievements/entities/obtained-achievement.entity";
 
-
 describe("FollowService integration (Task 5.2)", () => {
     let dataSource: DataSource;
     let service: FollowService;
@@ -44,13 +43,15 @@ describe("FollowService integration (Task 5.2)", () => {
         const result = await service.registerFollow(follower, followed);
         expect(result).toBeDefined();
 
-        const outboxItems = await dataSource.getRepository(NotificationOutbox).find({
-            where: {
-                actorUserId: follower,
-                recipientUserId: followed,
-                eventType: "profile.followed",
-            },
-        });
+        const outboxItems = await dataSource
+            .getRepository(NotificationOutbox)
+            .find({
+                where: {
+                    actorUserId: follower,
+                    recipientUserId: followed,
+                    eventType: "profile.followed",
+                },
+            });
 
         expect(outboxItems).toHaveLength(1);
         expect(outboxItems[0].payload.followId).toBeDefined();
@@ -60,13 +61,15 @@ describe("FollowService integration (Task 5.2)", () => {
         expect(repeatedResult).toBeDefined();
 
         // No additional event created!
-        const outboxAfter = await dataSource.getRepository(NotificationOutbox).find({
-            where: {
-                actorUserId: follower,
-                recipientUserId: followed,
-                eventType: "profile.followed",
-            },
-        });
+        const outboxAfter = await dataSource
+            .getRepository(NotificationOutbox)
+            .find({
+                where: {
+                    actorUserId: follower,
+                    recipientUserId: followed,
+                    eventType: "profile.followed",
+                },
+            });
         expect(outboxAfter).toHaveLength(1);
     });
 
@@ -86,13 +89,15 @@ describe("FollowService integration (Task 5.2)", () => {
         expect(res1).toBeDefined();
         expect(res2).toBeDefined();
 
-        const outboxItems = await dataSource.getRepository(NotificationOutbox).find({
-            where: {
-                actorUserId: follower,
-                recipientUserId: followed,
-                eventType: "profile.followed",
-            },
-        });
+        const outboxItems = await dataSource
+            .getRepository(NotificationOutbox)
+            .find({
+                where: {
+                    actorUserId: follower,
+                    recipientUserId: followed,
+                    eventType: "profile.followed",
+                },
+            });
 
         expect(outboxItems).toHaveLength(1);
 
@@ -109,11 +114,15 @@ describe("FollowService integration (Task 5.2)", () => {
         const user = randomUUID();
         await createMockProfile(user);
 
-        await expect(service.registerFollow(user, user)).rejects.toThrow("User can't follow itself.");
+        await expect(service.registerFollow(user, user)).rejects.toThrow(
+            "User can't follow itself.",
+        );
 
-        const outbox = await dataSource.getRepository(NotificationOutbox).findOne({
-            where: { actorUserId: user },
-        });
+        const outbox = await dataSource
+            .getRepository(NotificationOutbox)
+            .findOne({
+                where: { actorUserId: user },
+            });
         expect(outbox).toBeNull();
     });
 
@@ -136,12 +145,17 @@ describe("FollowService integration (Task 5.2)", () => {
         const followers: string[] = [];
         for (let i = 0; i < 10; i++) followers.push(await f.user());
 
-        for (const follower of followers) await tracked.registerFollow(follower, followed);
+        for (const follower of followers)
+            await tracked.registerFollow(follower, followed);
         await tracked.removeFollow(followers[0], followed);
         await tracked.registerFollow(followers[0], followed);
 
         expect(jobs).toHaveLength(12);
-        expect(jobs.every((job) => job.userId === followed && job.metric === "followers")).toBe(true);
+        expect(
+            jobs.every(
+                (job) => job.userId === followed && job.metric === "followers",
+            ),
+        ).toBe(true);
         await progress.evaluate(followed, "followers");
         expect(
             await dataSource.getRepository(ObtainedAchievement).findBy({

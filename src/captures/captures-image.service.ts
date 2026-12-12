@@ -1,9 +1,8 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
-import sharp, { Metadata } from "sharp";
-import {
-    CAPTURE_ALLOWED_MIME_TYPES,
-    CaptureDetectionMethod,
-} from "./captures.constants";
+import sharp from "sharp";
+import { CAPTURE_ALLOWED_MIME_TYPES } from "./captures.constants";
+import type { Metadata } from "sharp";
+import type { CaptureDetectionMethod } from "./captures.constants";
 
 /** Same cap as the generic image compressor: a tiny file must not decode to gigabytes. */
 export const MAX_CAPTURE_PIXELS = 50_000_000;

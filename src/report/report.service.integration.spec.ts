@@ -132,21 +132,18 @@ describe("ReportService moderation integration (Task 5.4)", () => {
                 target: { type: "post", id: post, focusId: removedComment },
                 lastEventAt: new Date(),
             });
-            const report = await dataSource
-                .getRepository(Report)
-                .save({
-                    profileUserId: reporter,
-                    targetProfileUserId: reported,
-                    sourceType:
-                        kind === "post"
-                            ? ReportSourceType.POST
-                            : ReportSourceType.POST_COMMENT,
-                    category: 1 as any,
-                    reason: "Internal reason",
-                    targetPostId: kind === "post" ? post : null,
-                    targetPostCommentId:
-                        kind === "comment" ? removedComment : null,
-                });
+            const report = await dataSource.getRepository(Report).save({
+                profileUserId: reporter,
+                targetProfileUserId: reported,
+                sourceType:
+                    kind === "post"
+                        ? ReportSourceType.POST
+                        : ReportSourceType.POST_COMMENT,
+                category: 1 as any,
+                reason: "Internal reason",
+                targetPostId: kind === "post" ? post : null,
+                targetPostCommentId: kind === "comment" ? removedComment : null,
+            });
             const method =
                 kind === "post" ? "invalidateContent" : "invalidateComment";
             const failure = jest

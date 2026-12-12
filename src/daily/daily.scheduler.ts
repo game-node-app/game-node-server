@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnApplicationBootstrap } from "@nestjs/common";
+import { Injectable, Logger } from "@nestjs/common";
 import { Cron } from "@nestjs/schedule";
 import { RUNS_BACKGROUND_WORK } from "../utils/app-role";
 import { InjectRepository } from "@nestjs/typeorm";
@@ -8,7 +8,6 @@ import { DailyPracticeRound } from "./entity/daily-practice-round.entity";
 import {
     DAILY_POOL_WINDOW,
     DailyPoolService,
-    DailyPoolWindow,
     WEEKLY_POOL_WINDOW,
 } from "./daily-pool.service";
 import {
@@ -16,11 +15,13 @@ import {
     DAILY_TIME_ZONE,
     dailyToday,
     DailyMode,
-    DailyPuzzleKind,
     mondayOf,
     practiceRoundsCutoff,
 } from "./daily.constants";
 import { DailyRankingService } from "./daily-ranking.service";
+import type { OnApplicationBootstrap } from "@nestjs/common";
+import type { DailyPoolWindow } from "./daily-pool.service";
+import type { DailyPuzzleKind } from "./daily.constants";
 
 /** Puzzles are created this many days ahead, so a failed run doesn't leave a day empty. */
 const DAYS_AHEAD = 7;

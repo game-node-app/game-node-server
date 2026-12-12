@@ -10,11 +10,12 @@ import { ApiTags } from "@nestjs/swagger";
 import { GameAchievementService } from "./game-achievement.service";
 import { AuthGuard } from "../../auth/auth.guard";
 import { Public } from "../../auth/public.decorator";
-import { Session, SessionContainer } from "../../auth/session.decorator";
+import { Session } from "../../auth/session.decorator";
 import { GameObtainedAchievementService } from "./game-obtained-achievement.service";
 import { GameAchievementStatusService } from "./game-achievement-status.service";
 import { FindGameCompletionStatusDto } from "./dto/game-completion-status.dto";
 import { LibraryAccessService } from "../../libraries/library-access.service";
+import type { SessionContainer } from "../../auth/session.decorator";
 
 @Controller("game/achievement")
 @ApiTags("game-achievement")

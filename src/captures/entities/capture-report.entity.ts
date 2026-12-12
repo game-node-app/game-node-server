@@ -6,6 +6,7 @@ import {
     ManyToOne,
     PrimaryGeneratedColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Profile } from "../../profile/entities/profile.entity";
 import { Capture } from "./capture.entity";
 import { CaptureReportCategory } from "../captures.constants";
@@ -20,7 +21,7 @@ export class CaptureReport {
         name: "captureId",
         foreignKeyConstraintName: "FK_capture_report_capture",
     })
-    capture: Capture;
+    capture: Relation<Capture>;
 
     @Column({ type: "varchar", length: 36 })
     captureId: string;
@@ -30,7 +31,7 @@ export class CaptureReport {
         name: "reporterUserId",
         foreignKeyConstraintName: "FK_capture_report_profile",
     })
-    reporter: Profile;
+    reporter: Relation<Profile>;
 
     @Column({ type: "varchar", length: 36 })
     reporterUserId: string;

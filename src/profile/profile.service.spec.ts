@@ -2,7 +2,7 @@ jest.mock("../statistics/statistics-target.repository", () => ({
     cleanupStatisticsProfile: jest.fn(async () => undefined),
 }));
 
-import { ArgumentMetadata, ValidationPipe } from "@nestjs/common";
+import { ValidationPipe } from "@nestjs/common";
 import { getMetadataArgsStorage, In } from "typeorm";
 import { ProfileService } from "./profile.service";
 import { Profile } from "./entities/profile.entity";
@@ -15,6 +15,7 @@ import { CustomCoverMode } from "../game/game-cover/game-cover.constants";
 import { LibraryVisibility } from "../libraries/library-visibility.constants";
 import { lockoutAuthService } from "../../test/mocks/lockout-auth-service.mock";
 import { ContentTranslationSourceType } from "../translation/translation.registry";
+import type { ArgumentMetadata } from "@nestjs/common";
 
 function imageFile(): Express.Multer.File {
     return {

@@ -13,7 +13,7 @@ import { ConfigService } from "@nestjs/config";
 import { InjectRepository } from "@nestjs/typeorm";
 import { AxiosError } from "axios";
 import { firstValueFrom } from "rxjs";
-import { ObjectLiteral, Repository } from "typeorm";
+import { Repository } from "typeorm";
 import { GameGenre } from "../game/game-repository/entities/game-genre.entity";
 import { GamePlatform } from "../game/game-repository/entities/game-platform.entity";
 import { GameTheme } from "../game/game-repository/entities/game-theme.entity";
@@ -46,6 +46,7 @@ import {
     SEARCH_SOURCE_MANTICORE,
     SEARCH_USERS_TABLE,
 } from "./search.constants";
+import type { ObjectLiteral } from "typeorm";
 
 export type SearchEngineTable =
     | typeof SEARCH_GAMES_TABLE
@@ -354,7 +355,9 @@ export class SearchService {
         };
     }
 
-    private async resolveResourceFilterIds<T extends ObjectLiteral & { id: number }>(
+    private async resolveResourceFilterIds<
+        T extends ObjectLiteral & { id: number },
+    >(
         rawValues: string[],
         repository: Repository<T> | undefined,
         includeAbbreviation: boolean,
@@ -468,8 +471,7 @@ export class SearchService {
             // would boost every longer title that shares the prefix.
             should.push({
                 match_phrase: {
-                    [GAME_EXACT_MATCH_FIELD]:
-                        `gnnamebegin ${normalizedQuery} gnnameend`,
+                    [GAME_EXACT_MATCH_FIELD]: `gnnamebegin ${normalizedQuery} gnnameend`,
                 },
             });
         }
@@ -564,9 +566,7 @@ export class SearchService {
                 : {}),
             options: {
                 max_matches: MAX_MATCHES_WINDOW,
-                ...(normalizedQuery.length > 0
-                    ? { ranker: GAME_RANKER }
-                    : {}),
+                ...(normalizedQuery.length > 0 ? { ranker: GAME_RANKER } : {}),
             },
         };
     }
@@ -693,11 +693,7 @@ export class SearchService {
         rawData: unknown,
         table: SearchEngineTable,
     ): ManticoreValidatedResponse<TSource> {
-        if (
-            !rawData ||
-            typeof rawData !== "object" ||
-            Array.isArray(rawData)
-        ) {
+        if (!rawData || typeof rawData !== "object" || Array.isArray(rawData)) {
             this.logger.error({
                 msg: "Malformed Manticore response payload (not an object)",
                 table,
@@ -963,8 +959,7 @@ export class SearchService {
         page: number,
     ): SearchPaginationInfoDto {
         const safeTotal = Math.max(0, Math.trunc(totalItems));
-        const totalPages =
-            safeTotal === 0 ? 0 : Math.ceil(safeTotal / limit);
+        const totalPages = safeTotal === 0 ? 0 : Math.ceil(safeTotal / limit);
         const hasNextPage = safeTotal > 0 && page < totalPages;
 
         return {

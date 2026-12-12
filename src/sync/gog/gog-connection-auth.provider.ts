@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
-import {
+import type {
     ConnectionProviderAuthStrategy,
     RedirectAuthCallbackResult,
     RedirectAuthInitParams,

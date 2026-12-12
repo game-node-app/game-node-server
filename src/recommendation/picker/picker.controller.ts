@@ -10,7 +10,7 @@ import {
 import { ApiNoContentResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { seconds, Throttle } from "@nestjs/throttler";
 import { AuthGuard } from "../../auth/auth.guard";
-import { Session, SessionContainer } from "../../auth/session.decorator";
+import { Session } from "../../auth/session.decorator";
 import {
     PickerFiltersDto,
     PickerSnoozeRequestDto,
@@ -25,6 +25,7 @@ import {
     PickerSuggestionDto,
 } from "./dto/picker-response.dto";
 import { RecommendationPickerService } from "./picker.service";
+import type { SessionContainer } from "../../auth/session.decorator";
 
 @Controller("recommendation/picker")
 @ApiTags("recommendation")

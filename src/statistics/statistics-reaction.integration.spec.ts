@@ -48,7 +48,10 @@ describe("StatisticsService reaction commands (PUT/DELETE like)", () => {
         return id;
     }
 
-    async function targetId(sourceType: StatisticsSourceType, sourceId: string | number) {
+    async function targetId(
+        sourceType: StatisticsSourceType,
+        sourceId: string | number,
+    ) {
         const table = {
             [StatisticsSourceType.GAME]: "game",
             [StatisticsSourceType.REVIEW]: "review",
@@ -82,9 +85,10 @@ describe("StatisticsService reaction commands (PUT/DELETE like)", () => {
         await createProfile(owner);
         await createProfile(actor);
         await createProfile(follower);
-        await dataSource.query("INSERT IGNORE INTO library (userId) VALUES (?)", [
-            owner,
-        ]);
+        await dataSource.query(
+            "INSERT IGNORE INTO library (userId) VALUES (?)",
+            [owner],
+        );
         const entryId = randomUUID();
         await dataSource.query(
             "INSERT INTO collection_entry (id, gameId, libraryUserId, visibility) VALUES (?, 1, ?, ?)",
@@ -146,25 +150,34 @@ describe("StatisticsService reaction commands (PUT/DELETE like)", () => {
         const actor = randomUUID();
         await createProfile(actor);
         const deletedPost = await createPost(randomUUID(), "Deleted fixture");
-        await dataSource.query("UPDATE post SET deletedAt = NOW() WHERE id = ?", [
-            deletedPost,
-        ]);
+        await dataSource.query(
+            "UPDATE post SET deletedAt = NOW() WHERE id = ?",
+            [deletedPost],
+        );
 
         await expect(
             service.applyReaction(
                 actor,
-                { sourceType: StatisticsSourceType.POST, sourceId: "bad-id" } as any,
+                {
+                    sourceType: StatisticsSourceType.POST,
+                    sourceId: "bad-id",
+                } as any,
                 true,
             ),
         ).rejects.toThrow(BadRequestException);
         await expect(
             service.applyReaction(
                 actor,
-                { sourceType: StatisticsSourceType.POST, sourceId: deletedPost },
+                {
+                    sourceType: StatisticsSourceType.POST,
+                    sourceId: deletedPost,
+                },
                 true,
             ),
         ).rejects.toThrow(NotFoundException);
-        expect(await targetId(StatisticsSourceType.POST, deletedPost)).toBeNull();
+        expect(
+            await targetId(StatisticsSourceType.POST, deletedPost),
+        ).toBeNull();
         expect(
             await dataSource.getRepository(StatisticsEvent).countBy({
                 actorUserId: actor,
@@ -172,54 +185,72 @@ describe("StatisticsService reaction commands (PUT/DELETE like)", () => {
         ).toBe(0);
     });
 
-    it.each(["gauge", "analytics"])("rolls back target, state, gauge, event, and intent when the %s write fails", async (store) => {
-        const owner = randomUUID();
-        const actor = randomUUID();
-        const postId = await createPost(owner, "Gauge rollback");
-        await createProfile(actor);
-        const createRunner = dataSource.createQueryRunner.bind(dataSource);
-        const factory = jest
-            .spyOn(dataSource, "createQueryRunner")
-            .mockImplementation((mode) => {
-                const runner = createRunner(mode);
-                const query = runner.query.bind(runner);
-                jest.spyOn(runner, "query").mockImplementation(async (...args) => {
-                    if (
-                        typeof args[0] === "string" &&
-                        args[0].startsWith(store === "gauge" ? "UPDATE metric_total" : "INSERT INTO statistics_event")
-                    )
-                        throw new Error(`${store} unavailable`);
-                    return query(...args);
+    it.each(["gauge", "analytics"])(
+        "rolls back target, state, gauge, event, and intent when the %s write fails",
+        async (store) => {
+            const owner = randomUUID();
+            const actor = randomUUID();
+            const postId = await createPost(owner, "Gauge rollback");
+            await createProfile(actor);
+            const createRunner = dataSource.createQueryRunner.bind(dataSource);
+            const factory = jest
+                .spyOn(dataSource, "createQueryRunner")
+                .mockImplementation((mode) => {
+                    const runner = createRunner(mode);
+                    const query = runner.query.bind(runner);
+                    jest.spyOn(runner, "query").mockImplementation(
+                        async (...args) => {
+                            if (
+                                typeof args[0] === "string" &&
+                                args[0].startsWith(
+                                    store === "gauge"
+                                        ? "UPDATE metric_total"
+                                        : "INSERT INTO statistics_event",
+                                )
+                            )
+                                throw new Error(`${store} unavailable`);
+                            return query(...args);
+                        },
+                    );
+                    return runner;
                 });
-                return runner;
-            });
-        try {
+            try {
+                await expect(
+                    service.applyReaction(
+                        actor,
+                        {
+                            sourceType: StatisticsSourceType.POST,
+                            sourceId: postId,
+                        },
+                        true,
+                    ),
+                ).rejects.toThrow(`${store} unavailable`);
+            } finally {
+                factory.mockRestore();
+            }
+
+            expect(
+                await targetId(StatisticsSourceType.POST, postId),
+            ).toBeNull();
+            expect(
+                await dataSource
+                    .getRepository(StatisticsEvent)
+                    .countBy({ actorUserId: actor }),
+            ).toBe(0);
+            expect(
+                await dataSource
+                    .getRepository(NotificationOutbox)
+                    .countBy({ actorUserId: actor }),
+            ).toBe(0);
             await expect(
                 service.applyReaction(
                     actor,
                     { sourceType: StatisticsSourceType.POST, sourceId: postId },
                     true,
                 ),
-            ).rejects.toThrow(`${store} unavailable`);
-        } finally {
-            factory.mockRestore();
-        }
-
-        expect(await targetId(StatisticsSourceType.POST, postId)).toBeNull();
-        expect(
-            await dataSource.getRepository(StatisticsEvent).countBy({ actorUserId: actor }),
-        ).toBe(0);
-        expect(
-            await dataSource.getRepository(NotificationOutbox).countBy({ actorUserId: actor }),
-        ).toBe(0);
-        await expect(
-            service.applyReaction(
-                actor,
-                { sourceType: StatisticsSourceType.POST, sourceId: postId },
-                true,
-            ),
-        ).resolves.toEqual({ isLiked: true, likesCount: 1 });
-    });
+            ).resolves.toEqual({ isLiked: true, likesCount: 1 });
+        },
+    );
 
     it("correlates the immutable like fact and version-1 notification intent", async () => {
         const owner = randomUUID();
@@ -227,20 +258,26 @@ describe("StatisticsService reaction commands (PUT/DELETE like)", () => {
         const postId = await createPost(owner);
         await createProfile(actor);
 
-        const [first, duplicate] = await Promise.all([true, true].map(() => service.applyReaction(
-            actor,
-            { sourceType: StatisticsSourceType.POST, sourceId: postId },
-            true,
-        )));
+        const [first, duplicate] = await Promise.all(
+            [true, true].map(() =>
+                service.applyReaction(
+                    actor,
+                    { sourceType: StatisticsSourceType.POST, sourceId: postId },
+                    true,
+                ),
+            ),
+        );
         const target = await targetId(StatisticsSourceType.POST, postId);
         const facts = await dataSource.getRepository(StatisticsEvent).findBy({
             targetId: target!,
             eventKind: "like.added",
         });
-        const intents = await dataSource.getRepository(NotificationOutbox).findBy({
-            recipientUserId: owner,
-            actorUserId: actor,
-        });
+        const intents = await dataSource
+            .getRepository(NotificationOutbox)
+            .findBy({
+                recipientUserId: owner,
+                actorUserId: actor,
+            });
 
         expect(first).toEqual({ isLiked: true, likesCount: 1 });
         expect(duplicate).toEqual(first);
@@ -268,7 +305,10 @@ describe("StatisticsService reaction commands (PUT/DELETE like)", () => {
         const actor = randomUUID();
         const postId = await createPost(owner, "Credit fixture");
         await createProfile(actor);
-        const source = { sourceType: StatisticsSourceType.POST, sourceId: postId };
+        const source = {
+            sourceType: StatisticsSourceType.POST,
+            sourceId: postId,
+        };
 
         await service.applyReaction(actor, source, true);
         await service.applyReaction(actor, source, false);
@@ -313,13 +353,18 @@ describe("StatisticsService reaction commands (PUT/DELETE like)", () => {
 
         await service.applyReaction(
             actor,
-            { sourceType: StatisticsSourceType.POST_COMMENT, sourceId: commentId },
+            {
+                sourceType: StatisticsSourceType.POST_COMMENT,
+                sourceId: commentId,
+            },
             true,
         );
-        const intent = await dataSource.getRepository(NotificationOutbox).findOneByOrFail({
-            recipientUserId: owner,
-            actorUserId: actor,
-        });
+        const intent = await dataSource
+            .getRepository(NotificationOutbox)
+            .findOneByOrFail({
+                recipientUserId: owner,
+                actorUserId: actor,
+            });
         expect(intent.payload).toEqual({
             likeId: expect.any(Number),
             subjectType: "comment",
@@ -343,19 +388,24 @@ describe("StatisticsService reaction commands (PUT/DELETE like)", () => {
             .mockImplementation((mode) => {
                 const runner = createRunner(mode);
                 const query = runner.query.bind(runner);
-                jest.spyOn(runner, "query").mockImplementation(async (...args) => {
-                    if (
-                        !injected &&
-                        typeof args[0] === "string" &&
-                        args[0].includes("FROM engagement_state")
-                    ) {
-                        injected = true;
-                        throw Object.assign(new Error("injected deadlock"), {
-                            code: "ER_LOCK_DEADLOCK",
-                        });
-                    }
-                    return query(...args);
-                });
+                jest.spyOn(runner, "query").mockImplementation(
+                    async (...args) => {
+                        if (
+                            !injected &&
+                            typeof args[0] === "string" &&
+                            args[0].includes("FROM engagement_state")
+                        ) {
+                            injected = true;
+                            throw Object.assign(
+                                new Error("injected deadlock"),
+                                {
+                                    code: "ER_LOCK_DEADLOCK",
+                                },
+                            );
+                        }
+                        return query(...args);
+                    },
+                );
                 return runner;
             });
         try {
@@ -364,7 +414,10 @@ describe("StatisticsService reaction commands (PUT/DELETE like)", () => {
                     actors.run(actor, () =>
                         service.applyReaction(
                             actor,
-                            { sourceType: StatisticsSourceType.POST, sourceId: postId },
+                            {
+                                sourceType: StatisticsSourceType.POST,
+                                sourceId: postId,
+                            },
                             true,
                         ),
                     ),
@@ -406,16 +459,31 @@ describe("StatisticsService reaction commands (PUT/DELETE like)", () => {
         const actor = randomUUID();
         const postId = await createPost(owner, "Account cleanup");
         await createProfile(actor);
-        const source = { sourceType: StatisticsSourceType.POST, sourceId: postId };
+        const source = {
+            sourceType: StatisticsSourceType.POST,
+            sourceId: postId,
+        };
         await service.recordView(actor, { ...source, viewId: randomUUID() });
         await service.applyReaction(actor, source, true);
         const target = await targetId(StatisticsSourceType.POST, postId);
 
-        await dataSource.transaction((manager) => cleanupStatisticsProfile(manager, actor));
+        await dataSource.transaction((manager) =>
+            cleanupStatisticsProfile(manager, actor),
+        );
 
         expect(await metric(target!, "likes_current")).toBe(0);
-        expect(await dataSource.query("SELECT * FROM engagement_state WHERE targetId = ? AND profileUserId = ?", [target, actor])).toEqual([]);
-        expect(await dataSource.query("SELECT eventKind, actorUserId FROM statistics_event WHERE targetId = ? ORDER BY eventKind", [target])).toEqual([
+        expect(
+            await dataSource.query(
+                "SELECT * FROM engagement_state WHERE targetId = ? AND profileUserId = ?",
+                [target, actor],
+            ),
+        ).toEqual([]);
+        expect(
+            await dataSource.query(
+                "SELECT eventKind, actorUserId FROM statistics_event WHERE targetId = ? ORDER BY eventKind",
+                [target],
+            ),
+        ).toEqual([
             { eventKind: "like.added", actorUserId: null },
             { eventKind: "view.recorded", actorUserId: null },
         ]);
@@ -443,10 +511,14 @@ describe("StatisticsService reaction commands (PUT/DELETE like)", () => {
         }
         expect(await targetId(StatisticsSourceType.POST, postId)).toBeNull();
         expect(
-            await dataSource.getRepository(StatisticsEvent).countBy({ actorUserId: actor }),
+            await dataSource
+                .getRepository(StatisticsEvent)
+                .countBy({ actorUserId: actor }),
         ).toBe(0);
         expect(
-            await dataSource.getRepository(NotificationOutbox).countBy({ actorUserId: actor }),
+            await dataSource
+                .getRepository(NotificationOutbox)
+                .countBy({ actorUserId: actor }),
         ).toBe(0);
         expect(append).toBeDefined();
     });

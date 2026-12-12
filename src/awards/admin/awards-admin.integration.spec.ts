@@ -6,11 +6,7 @@ jest.mock("typeorm-transactional", () => ({
 }));
 
 import "reflect-metadata";
-import {
-    INestApplication,
-    ValidationPipe,
-    VersioningType,
-} from "@nestjs/common";
+import { ValidationPipe, VersioningType } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { getRepositoryToken } from "@nestjs/typeorm";
 import { DataSource, EntityManager, Repository } from "typeorm";
@@ -24,6 +20,7 @@ import { AwardsCategory } from "../entity/awards-category.entity";
 import { AwardsCategorySuggestion } from "../entity/awards-category-suggestion.entity";
 import { AwardsCategoryTranslation } from "../entity/awards-category-translation.entity";
 import { AuthService } from "../../auth/auth.service";
+import type { INestApplication } from "@nestjs/common";
 
 const DATABASE = "awards_admin_translations_test";
 const ADMIN_ID = "00000000-0000-0000-0000-0000000000ad";

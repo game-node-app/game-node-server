@@ -34,7 +34,16 @@ describe("recap likes from retained statistics facts", () => {
 
     beforeAll(async () => {
         dataSource = await createNotificationTestDataSource();
-        service = new RecapCreateService({} as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, dataSource);
+        service = new RecapCreateService(
+            {} as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            dataSource,
+        );
     });
 
     afterAll(async () => {
@@ -47,14 +56,26 @@ describe("recap likes from retained statistics facts", () => {
             "INSERT IGNORE INTO profile (userId, username, createdAt, updatedAt) VALUES (?, ?, NOW(), NOW())",
             [actor, `u_${actor.slice(0, 16)}`],
         );
-        const target = await dataSource.query("INSERT INTO statistics_target (sourceType, isActive) VALUES ('post', 1)");
+        const target = await dataSource.query(
+            "INSERT INTO statistics_target (sourceType, isActive) VALUES ('post', 1)",
+        );
         const targetId = Number(target.insertId);
         await dataSource.query(
             `INSERT INTO statistics_event (eventKey, eventVersion, eventKind, targetId, actorUserId, occurredAt, projectionState, nextAttemptAt)
              VALUES (?, 1, 'like.added', ?, ?, '2024-01-01 00:00:00.000000', 'done', CURRENT_TIMESTAMP(6)),
                     (?, 1, 'like.removed', ?, ?, '2024-01-01 12:00:00.000000', 'done', CURRENT_TIMESTAMP(6)),
                     (?, 1, 'like.added', ?, ?, '2024-01-02 00:00:00.000000', 'done', CURRENT_TIMESTAMP(6))`,
-            [randomUUID(), targetId, actor, randomUUID(), targetId, actor, randomUUID(), targetId, actor],
+            [
+                randomUUID(),
+                targetId,
+                actor,
+                randomUUID(),
+                targetId,
+                actor,
+                randomUUID(),
+                targetId,
+                actor,
+            ],
         );
 
         const result = await (service as any).getLikesPerformedInPeriod(actor, {
@@ -137,9 +158,10 @@ describe("recap generation from seeded statistics", () => {
             "INSERT INTO profile (userId, username, createdAt, updatedAt) VALUES (?, ?, ?, NOW())",
             [userId, `u_${userId.slice(0, 16)}`, `${createdAt} 00:00:00`],
         );
-        await dataSource.query("INSERT IGNORE INTO library (userId) VALUES (?)", [
-            userId,
-        ]);
+        await dataSource.query(
+            "INSERT IGNORE INTO library (userId) VALUES (?)",
+            [userId],
+        );
     };
 
     const addEntry = async (
@@ -192,7 +214,13 @@ describe("recap generation from seeded statistics", () => {
                 (source, profileUserId, gameId, totalPlaytimeSeconds, recentPlaytimeSeconds,
                  totalPlayCount, platformId, createdAt)
              VALUES ('steam', ?, ?, ?, 0, 0, ?, ?)`,
-            [userId, gameId, totalPlaytimeSeconds, platformId, `${createdAt} 00:00:00`],
+            [
+                userId,
+                gameId,
+                totalPlaytimeSeconds,
+                platformId,
+                `${createdAt} 00:00:00`,
+            ],
         );
     };
 
@@ -340,7 +368,10 @@ describe("recap generation from seeded statistics", () => {
                     dataSource.getRepository(CollectionEntry).find({
                         where: {
                             libraryUserId: userId,
-                            updatedAt: Between(period.startDate, period.endDate),
+                            updatedAt: Between(
+                                period.startDate,
+                                period.endDate,
+                            ),
                         },
                         relations: { ownedPlatforms: true },
                     }),
@@ -381,23 +412,38 @@ describe("recap generation from seeded statistics", () => {
         expect(recap.dailyPlaytimeSeconds).toHaveLength(365);
         expect(
             recap.dailyPlaytimeSeconds![
-                dayjs.utc(`${year}-03-02`).diff(dayjs.utc(`${year}-01-01`), "day")
+                dayjs
+                    .utc(`${year}-03-02`)
+                    .diff(dayjs.utc(`${year}-01-01`), "day")
             ],
         ).toBe(4_500);
         expect(
             recap.dailyPlaytimeSeconds![
-                dayjs.utc(`${year}-03-03`).diff(dayjs.utc(`${year}-01-01`), "day")
+                dayjs
+                    .utc(`${year}-03-03`)
+                    .diff(dayjs.utc(`${year}-01-01`), "day")
             ],
         ).toBe(1_000);
         expect(
-            recap.dailyPlaytimeSeconds!.reduce((total, seconds) => total + seconds, 0),
+            recap.dailyPlaytimeSeconds!.reduce(
+                (total, seconds) => total + seconds,
+                0,
+            ),
         ).toBe(12_700);
 
-        const playedA = recap.playedGames.find((game) => game.gameId === gameA)!;
-        const playedB = recap.playedGames.find((game) => game.gameId === gameB)!;
-        const playedC = recap.playedGames.find((game) => game.gameId === gameC)!;
+        const playedA = recap.playedGames.find(
+            (game) => game.gameId === gameA,
+        )!;
+        const playedB = recap.playedGames.find(
+            (game) => game.gameId === gameB,
+        )!;
+        const playedC = recap.playedGames.find(
+            (game) => game.gameId === gameC,
+        )!;
         expect(playedA.firstPlayedAt).toBe(`${year}-03-02`);
-        expect(playedA.finishedAt).toEqual(new Date(`${year}-03-02T00:00:00.000Z`));
+        expect(playedA.finishedAt).toEqual(
+            new Date(`${year}-03-02T00:00:00.000Z`),
+        );
         expect(playedA.rating).toBe(4.5);
         expect(playedB.firstPlayedAt).toBe(`${year}-04-10`);
         expect(playedB.finishedAt).toBeNull();

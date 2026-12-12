@@ -6,6 +6,7 @@ import {
     PrimaryGeneratedColumn,
     Unique,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { GuildLocale } from "../guild.constants";
 import { GuildCommunityBounty } from "./guild-community-bounty.entity";
 
@@ -24,7 +25,7 @@ export class GuildCommunityBountyTranslation {
         name: "bountyId",
         foreignKeyConstraintName: "FK_guild_bounty_translation_bounty",
     })
-    bounty: GuildCommunityBounty;
+    bounty: Relation<GuildCommunityBounty>;
 
     @Column({ type: "varchar", length: 36 })
     bountyId: string;

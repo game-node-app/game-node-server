@@ -6,6 +6,7 @@ import {
     OneToOne,
     PrimaryColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Game } from "../../game/game-repository/entities/game.entity";
 
 /**
@@ -23,7 +24,7 @@ export class GameTimeToBeat {
         name: "gameId",
         foreignKeyConstraintName: "FK_game_time_to_beat_game",
     })
-    game: Game;
+    game: Relation<Game>;
 
     @Column({ type: "bigint", nullable: true, default: null })
     igdbId: number | null;

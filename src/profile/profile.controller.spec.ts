@@ -1,4 +1,4 @@
-import { INestApplication, ValidationPipe } from "@nestjs/common";
+import { ValidationPipe } from "@nestjs/common";
 import { Test, TestingModule } from "@nestjs/testing";
 import request from "supertest";
 import sharp from "sharp";
@@ -12,6 +12,7 @@ import { LibraryAccessService } from "../libraries/library-access.service";
 import { LibraryVisibility } from "../libraries/library-visibility.constants";
 import { BillingService } from "../billing/billing.service";
 import { CapturesShowcaseService } from "../captures/captures-showcase.service";
+import type { INestApplication } from "@nestjs/common";
 
 const GIF = Buffer.from(
     "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",

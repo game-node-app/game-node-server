@@ -1,21 +1,15 @@
 import { HttpException, HttpStatus } from "@nestjs/common";
-import {
-    Brackets,
-    EntityManager,
-    ObjectLiteral,
-    SelectQueryBuilder,
-} from "typeorm";
+import { Brackets, EntityManager, SelectQueryBuilder } from "typeorm";
 import { CollectionEntry } from "./entities/collection-entry.entity";
 import { FindCollectionEntriesDto } from "./dto/find-collection-entries.dto";
 import { FindCollectionEntriesOrderBy } from "./dto/collection-entries-order-by.dto";
 import { Game } from "../../game/game-repository/entities/game.entity";
 import { Review } from "../../reviews/entities/review.entity";
 import { EGameCategory } from "../../game/game-repository/game-repository.constants";
-import {
-    LibraryAccess,
-    LibraryVisibility,
-} from "../../libraries/library-visibility.constants";
+import { LibraryVisibility } from "../../libraries/library-visibility.constants";
 import { normalizeGameSearchQuery } from "../../search/search.service";
+import type { ObjectLiteral } from "typeorm";
+import type { LibraryAccess } from "../../libraries/library-visibility.constants";
 
 const DEFAULT_GAME_FILTER_CATEGORIES = [
     EGameCategory.Main,

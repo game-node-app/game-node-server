@@ -9,6 +9,7 @@ import {
     Unique,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { GamePlatform } from "../../game/game-repository/entities/game-platform.entity";
 import { Library } from "../../libraries/entities/library.entity";
 
@@ -23,7 +24,7 @@ export class PreferredPlatform {
 
     @ManyToOne(() => Library, { onDelete: "CASCADE" })
     @Index()
-    library: Library;
+    library: Relation<Library>;
 
     @Column({
         nullable: false,
@@ -31,7 +32,7 @@ export class PreferredPlatform {
     platformId: number;
 
     @ManyToOne(() => GamePlatform, { onDelete: "CASCADE", nullable: false })
-    platform: GamePlatform;
+    platform: Relation<GamePlatform>;
 
     @Column({ default: true })
     enabled: boolean;

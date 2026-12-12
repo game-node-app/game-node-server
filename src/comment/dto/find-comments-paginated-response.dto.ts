@@ -5,10 +5,10 @@ import {
 import { ApiProperty, getSchemaPath } from "@nestjs/swagger";
 import {
     ActivityCommentDto,
-    AnyCommentDto,
     PostCommentDto,
     ReviewCommentDto,
 } from "./comment.dto";
+import type { AnyCommentDto } from "./comment.dto";
 
 export class FindCommentsPaginatedResponseDto extends PaginationResponseDto {
     @ApiProperty({

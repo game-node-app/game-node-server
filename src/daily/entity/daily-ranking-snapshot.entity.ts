@@ -1,5 +1,5 @@
 import { Column, Entity, PrimaryColumn } from "typeorm";
-import {
+import type {
     DailyRankingMode,
     DailyRankingPeriod,
 } from "./daily-ranking-entry.entity";

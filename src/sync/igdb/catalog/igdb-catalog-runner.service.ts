@@ -1,22 +1,24 @@
-import { Inject, Injectable, Logger, OnModuleDestroy } from "@nestjs/common";
+import { Inject, Injectable, Logger } from "@nestjs/common";
 import { AsyncLeafLimiter } from "./async-leaf-limiter";
 import {
     CATALOG_CONFIG,
     CatalogDataError,
     IgdbCatalogClient,
 } from "./igdb-catalog.client";
-import { CATALOG_TIMING, IgdbCatalogConfig } from "./igdb-catalog.config";
+import { CATALOG_TIMING } from "./igdb-catalog.config";
 import {
-    CatalogOwner,
     CatalogOwnershipLost,
     IgdbCatalogStateService,
 } from "./igdb-catalog-state.service";
-import { CatalogStage } from "./entities/igdb-catalog-state.entity";
+import type { CatalogStage } from "./entities/igdb-catalog-state.entity";
 import { runCatalogStage } from "./igdb-catalog.retry";
 
 import { IGDB_SYNC_ENDPOINTS } from "./igdb-sync-endpoints";
 import { IgdbRefreshService } from "./igdb-refresh.service";
 import { IgdbCoverOptionService } from "./igdb-cover-option.service";
+import type { OnModuleDestroy } from "@nestjs/common";
+import type { IgdbCatalogConfig } from "./igdb-catalog.config";
+import type { CatalogOwner } from "./igdb-catalog-state.service";
 
 @Injectable()
 export class IgdbCatalogRunnerService implements OnModuleDestroy {

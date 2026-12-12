@@ -1,16 +1,7 @@
 import { HttpException, HttpStatus, Injectable, Logger } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { Activity } from "./entities/activity.entity";
-import {
-    FindManyOptions,
-    FindOneOptions,
-    FindOptionsRelations,
-    In,
-    Not,
-    Repository,
-    SelectQueryBuilder,
-    TypeORMError,
-} from "typeorm";
+import { In, Not, Repository, SelectQueryBuilder, TypeORMError } from "typeorm";
 import {
     ActivityCreate,
     ActivityType,
@@ -37,7 +28,7 @@ import {
     ActivityResponseDto,
     ActivityStatisticsSummaryDto,
 } from "./dto/activity-response.dto";
-import { TPaginationData } from "../../utils/pagination/pagination-response.dto";
+import type { TPaginationData } from "../../utils/pagination/pagination-response.dto";
 import { LibraryAccessService } from "../../libraries/library-access.service";
 import {
     entryVisibilitySql,
@@ -49,6 +40,11 @@ import {
 } from "../../libraries/library-visibility.constants";
 import { Profile } from "../../profile/entities/profile.entity";
 import { CollectionEntry } from "../../collections/collections-entries/entities/collection-entry.entity";
+import type {
+    FindManyOptions,
+    FindOneOptions,
+    FindOptionsRelations,
+} from "typeorm";
 
 const ACTIVITY_HYDRATION_RELATIONS: FindOptionsRelations<Activity> = {
     profile: {
@@ -162,7 +158,11 @@ export class ActivitiesRepositoryService {
             await this.findExistingAchievementActivity(dto);
         if (existingActivity) {
             await this.activitiesRepository.manager.transaction((manager) =>
-                ensureStatisticsTarget(manager, StatisticsSourceType.ACTIVITY, existingActivity.id).then(() => undefined),
+                ensureStatisticsTarget(
+                    manager,
+                    StatisticsSourceType.ACTIVITY,
+                    existingActivity.id,
+                ).then(() => undefined),
             );
             return existingActivity;
         }
@@ -237,19 +237,33 @@ export class ActivitiesRepositoryService {
 
         let persistedActivity: Activity;
         try {
-            persistedActivity = await this.activitiesRepository.manager.transaction(async (manager) => {
-                activity.statisticsTargetId = await createStatisticsTarget(manager, StatisticsSourceType.ACTIVITY);
-                const saved = await manager.getRepository(Activity).save(activity);
-                return saved;
-            });
+            persistedActivity =
+                await this.activitiesRepository.manager.transaction(
+                    async (manager) => {
+                        activity.statisticsTargetId =
+                            await createStatisticsTarget(
+                                manager,
+                                StatisticsSourceType.ACTIVITY,
+                            );
+                        const saved = await manager
+                            .getRepository(Activity)
+                            .save(activity);
+                        return saved;
+                    },
+                );
         } catch (err: unknown) {
             if (err instanceof TypeORMError) {
                 if (err.message.includes("Duplicate entry")) {
                     const existingActivity =
                         await this.findExistingAchievementActivity(dto);
                     if (existingActivity) {
-                        await this.activitiesRepository.manager.transaction((manager) =>
-                            ensureStatisticsTarget(manager, StatisticsSourceType.ACTIVITY, existingActivity.id).then(() => undefined),
+                        await this.activitiesRepository.manager.transaction(
+                            (manager) =>
+                                ensureStatisticsTarget(
+                                    manager,
+                                    StatisticsSourceType.ACTIVITY,
+                                    existingActivity.id,
+                                ).then(() => undefined),
                         );
                         return existingActivity;
                     }
@@ -271,14 +285,17 @@ export class ActivitiesRepositoryService {
         const viewerId = viewerUserId ?? null;
         if (this.includesActivityType(where, ActivityType.COLLECTION_ENTRY)) {
             // Entry visibility is checked for every viewer; the owner short-circuit is inside the SQL.
-            activityQuery.leftJoin("activity.collectionEntry", "entry").andWhere(
-                `(activity.type <> :collectionEntryActivityType
+            activityQuery
+                .leftJoin("activity.collectionEntry", "entry")
+                .andWhere(
+                    `(activity.type <> :collectionEntryActivityType
                     OR ${entryVisibilitySql("entry", "viewerId")})`,
-                {
-                    collectionEntryActivityType: ActivityType.COLLECTION_ENTRY,
-                    viewerId,
-                },
-            );
+                    {
+                        collectionEntryActivityType:
+                            ActivityType.COLLECTION_ENTRY,
+                        viewerId,
+                    },
+                );
         }
         if (
             this.includesActivityType(
@@ -322,7 +339,10 @@ export class ActivitiesRepositoryService {
         const ogActivityIds = Array.from(
             new Set(
                 activities
-                    .map((activity) => activity.obtainedGameAchievementActivityId)
+                    .map(
+                        (activity) =>
+                            activity.obtainedGameAchievementActivityId,
+                    )
                     .filter((id): id is number => id != null),
             ),
         );
@@ -340,7 +360,9 @@ export class ActivitiesRepositoryService {
                 activity.obtainedGameAchievementActivity =
                     activity.obtainedGameAchievementActivityId != null
                         ? (ogById.get(
-                              Number(activity.obtainedGameAchievementActivityId),
+                              Number(
+                                  activity.obtainedGameAchievementActivityId,
+                              ),
                           ) ?? null)
                         : null;
             }
@@ -398,7 +420,9 @@ export class ActivitiesRepositoryService {
                       targetIds,
                       viewerUserId,
                   )
-                : Promise.resolve(new Map<string, ActivityStatisticsSummaryDto>()),
+                : Promise.resolve(
+                      new Map<string, ActivityStatisticsSummaryDto>(),
+                  ),
             Promise.all(
                 collectionOwners.map(
                     async (ownerId): Promise<[string, boolean]> => [
@@ -442,7 +466,9 @@ export class ActivitiesRepositoryService {
                 gameId != null ? (gamesById.get(gameId) ?? null) : null;
             const statistics: ActivityStatisticsSummaryDto =
                 activity.statisticsTargetId != null
-                    ? (likeSummaries.get(String(activity.statisticsTargetId)) ?? {
+                    ? (likeSummaries.get(
+                          String(activity.statisticsTargetId),
+                      ) ?? {
                           likesCount: 0,
                           isLiked: false,
                       })

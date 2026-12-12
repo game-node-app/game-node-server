@@ -1,6 +1,7 @@
-import axios, { AxiosRequestConfig } from "axios";
+import axios from "axios";
 import { cancellableProviderCall } from "../../player-sync-attempt";
-import { XboxLiveAuthorization } from "../xbox-sync.types";
+import type { XboxLiveAuthorization } from "../xbox-sync.types";
+import type { AxiosRequestConfig } from "axios";
 
 export const USER_AGENT = [
     "Mozilla/5.0 (XboxReplay; XboxLiveAPI/3.0)",

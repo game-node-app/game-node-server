@@ -30,11 +30,9 @@ describe("player synchronization deadlines", () => {
                     }),
             ),
         );
-        const assertion = expect(pending).rejects.toMatchObject({
-            outcome: "failed",
-        });
+        pending.catch(() => undefined);
         await jest.advanceTimersByTimeAsync(PLAYER_REQUEST_TIMEOUT_MS);
-        await assertion;
+        await expect(pending).rejects.toMatchObject({ outcome: "failed" });
         expect(released).toBe(true);
         expect(jest.getTimerCount()).toBe(0);
     });

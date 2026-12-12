@@ -1,8 +1,9 @@
 import { Controller, Delete, UseGuards } from "@nestjs/common";
 import { AuthGuard } from "../../auth/auth.guard";
-import { Session, SessionContainer } from "../../auth/session.decorator";
+import { Session } from "../../auth/session.decorator";
 import { UserAccountService } from "./user-account.service";
 import { ApiTags } from "@nestjs/swagger";
+import type { SessionContainer } from "../../auth/session.decorator";
 
 @Controller("user/account")
 @ApiTags("user-account")

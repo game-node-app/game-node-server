@@ -1,5 +1,5 @@
 import "reflect-metadata";
-import { BadRequestException, Type, ValidationPipe } from "@nestjs/common";
+import { BadRequestException, ValidationPipe } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { DataSource } from "typeorm";
 import {
@@ -28,6 +28,7 @@ import {
     LibrarySummaryCollectionDto,
     LibrarySummaryFacetCountDto,
 } from "./dto/library-summary-response.dto";
+import type { Type } from "@nestjs/common";
 
 // Mirrors main.ts: ValidationPipe({ transform, enableImplicitConversion }).
 const pipe = new ValidationPipe({

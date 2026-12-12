@@ -1,7 +1,7 @@
 import { Inject, Injectable, Optional } from "@nestjs/common";
 import { CACHE_MANAGER, Cache } from "@nestjs/cache-manager";
 import { InjectRepository } from "@nestjs/typeorm";
-import { Between, FindOptionsWhere, In, Repository } from "typeorm";
+import { Between, In, Repository } from "typeorm";
 import { CollectionEntry } from "../collections/collections-entries/entities/collection-entry.entity";
 import { LibraryAccessService } from "../libraries/library-access.service";
 import { LibraryVisibility } from "../libraries/library-visibility.constants";
@@ -11,6 +11,7 @@ import {
 } from "./dto/get-journal-overview.dto";
 import { getAssociatedStatusDates } from "../collections/collections-entries/util/getAssociatedStatusDates";
 import { resolveLibraryAudienceKey } from "../profile/profile-metrics/library-audience-key";
+import type { FindOptionsWhere } from "typeorm";
 
 const OVERVIEW_CACHE_TTL_MS = 5 * 60 * 1000;
 const OVERVIEW_CACHE_PREFIX = "journal:overview:v1";

@@ -6,6 +6,7 @@ import {
     ManyToOne,
     PrimaryColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Profile } from "../../profile/entities/profile.entity";
 import { DailyMode } from "../daily.constants";
 
@@ -42,7 +43,7 @@ export class DailyRankingEntry {
         name: "userId",
         foreignKeyConstraintName: "FK_daily_ranking_entry_profile",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
     /** Tenths of a point; the completion bonus is included on overall rows. */
     @Column({ type: "int", unsigned: true, default: 0 })
     points: number;

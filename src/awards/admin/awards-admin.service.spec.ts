@@ -1,9 +1,4 @@
-jest.mock("typeorm-transactional", () => ({
-    Transactional:
-        () =>
-        (_target: object, _name: string, descriptor: PropertyDescriptor) =>
-            descriptor,
-}));
+import "../../../test/mocks/typeorm-transactional";
 
 import { HttpException } from "@nestjs/common";
 import { AwardsAdminService } from "./awards-admin.service";

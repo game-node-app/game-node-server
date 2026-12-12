@@ -13,7 +13,7 @@ import {
 import { ApiOkResponse, ApiResponse, ApiTags } from "@nestjs/swagger";
 import { AuthGuard } from "../auth/auth.guard";
 import { Public } from "../auth/public.decorator";
-import { Session, SessionContainer } from "../auth/session.decorator";
+import { Session } from "../auth/session.decorator";
 import {
     FindTranslationsRequestDto,
     TranslationResponseDto,
@@ -24,6 +24,7 @@ import {
 } from "./dto/translation-preferences.dto";
 import { TranslationPreferencesService } from "./translation-preferences.service";
 import { TranslationReadService } from "./translation-read.service";
+import type { SessionContainer } from "../auth/session.decorator";
 
 const strictValidation = new ValidationPipe({
     whitelist: true,

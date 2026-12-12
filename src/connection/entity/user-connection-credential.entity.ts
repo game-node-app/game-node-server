@@ -6,6 +6,7 @@ import {
     PrimaryColumn,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { UserConnection } from "./user-connection.entity";
 
 @Entity()
@@ -20,7 +21,7 @@ export class UserConnectionCredential {
         name: "connectionId",
         foreignKeyConstraintName: "FK_user_connection_credential",
     })
-    connection: UserConnection;
+    connection: Relation<UserConnection>;
 
     @Column({
         type: "text",

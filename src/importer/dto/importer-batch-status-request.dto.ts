@@ -14,12 +14,14 @@ import {
     Max,
     Min,
     Validate,
-    ValidationArguments,
     ValidatorConstraint,
-    ValidatorConstraintInterface,
 } from "class-validator";
 import { EImporterSource } from "../importer.constants";
 import { MaxListSize } from "../../utils/request-bounds";
+import type {
+    ValidationArguments,
+    ValidatorConstraintInterface,
+} from "class-validator";
 
 @ValidatorConstraint({ name: "statusSelection" })
 class StatusSelection implements ValidatorConstraintInterface {

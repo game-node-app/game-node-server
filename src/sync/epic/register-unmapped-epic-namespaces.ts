@@ -2,7 +2,7 @@ import { assertPlayerSyncActive } from "../player-sync-attempt";
 import { ExternalGameService } from "../../game/external-game/external-game.service";
 import { EGameExternalGameCategory } from "../../game/game-repository/game-repository.constants";
 import { EpicSyncService } from "./epic-sync.service";
-import { EpicLibraryItem } from "./epic-sync.types";
+import type { EpicLibraryItem } from "./epic-sync.types";
 
 /**
  * Registers unmapped Epic namespaces for a user. Library items carry no title, so the catalog is asked

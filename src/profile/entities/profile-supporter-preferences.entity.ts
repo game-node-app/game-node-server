@@ -1,4 +1,5 @@
 import { Column, Entity, JoinColumn, OneToOne, PrimaryColumn } from "typeorm";
+import type { Relation } from "typeorm";
 import { Profile } from "./profile.entity";
 
 /** One row per supporter who changed a preference; a missing row means the defaults (design 2). */
@@ -13,7 +14,7 @@ export class ProfileSupporterPreferences {
         referencedColumnName: "userId",
         foreignKeyConstraintName: "FK_profile_supporter_preferences_profile",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
 
     @Column({ type: "boolean", default: true })
     showBadge: boolean;

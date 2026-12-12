@@ -13,8 +13,8 @@ import {
     statisticsInstantAtMicros,
     statisticsInstantFromDate,
     statisticsMicrosPerHour,
-    StatisticsInstant,
 } from "./statistics-time";
+import type { StatisticsInstant } from "./statistics-time";
 
 const definitionVersion = "engagement-v1";
 const dayMs = 24 * 60 * 60 * 1000;
@@ -26,20 +26,36 @@ const periodDays: Record<string, number> = {
     half_year: 180,
     year: 365,
 };
-const preparedPeriods = ["day", "week", "month", "quarter", "half_year", "year", "all"];
+const preparedPeriods = [
+    "day",
+    "week",
+    "month",
+    "quarter",
+    "half_year",
+    "year",
+    "all",
+];
 // Month-or-longer windows barely move in 6 h, so the scheduler refreshes them once a day.
 const shortPeriods = ["day", "week"];
 // Game order after score: combined IGDB rating count (falling back to critic count), newest release (unknown last), then native ID as the unique tie-breaker.
-const gameTieBreak = "COALESCE(g.totalRatingCount, g.aggregatedRatingCount, 0) DESC, g.firstReleaseDate DESC, g.id ASC";
+const gameTieBreak =
+    "COALESCE(g.totalRatingCount, g.aggregatedRatingCount, 0) DESC, g.firstReleaseDate DESC, g.id ASC";
 // Review scores only need review targets; without this every score part aggregates all ~470k game metric rows.
-const reviewTargets = " AND targetId IN (SELECT statisticsTargetId FROM review)";
+const reviewTargets =
+    " AND targetId IN (SELECT statisticsTargetId FROM review)";
 
-type SourceQuery = { from: string; where: string; parameters: unknown[]; alias: string };
+type SourceQuery = {
+    from: string;
+    where: string;
+    parameters: unknown[];
+    alias: string;
+};
 type ScoreQuery = { sql: string; parameters: unknown[] };
 
 function safeCount(value: unknown): number {
     const count = Number(value);
-    if (!Number.isSafeInteger(count) || count < 0) throw new Error("Ranking count is outside the safe numeric range");
+    if (!Number.isSafeInteger(count) || count < 0)
+        throw new Error("Ranking count is outside the safe numeric range");
     return count;
 }
 
@@ -50,19 +66,51 @@ export class StatisticsRankingService {
     /** @param includeLongPeriods false refreshes only the day and week keys */
     async refreshCommonScores(includeLongPeriods = true): Promise<void> {
         const periods = includeLongPeriods ? preparedPeriods : shortPeriods;
-        const gameKeys: Array<{ sourceType: StatisticsSourceType.GAME; mode: string; period: string }> = [
-            ...periods.map((period) => ({ sourceType: StatisticsSourceType.GAME as const, mode: "popular", period })),
-            { sourceType: StatisticsSourceType.GAME, mode: "recent", period: "week" },
+        const gameKeys: Array<{
+            sourceType: StatisticsSourceType.GAME;
+            mode: string;
+            period: string;
+        }> = [
+            ...periods.map((period) => ({
+                sourceType: StatisticsSourceType.GAME as const,
+                mode: "popular",
+                period,
+            })),
+            {
+                sourceType: StatisticsSourceType.GAME,
+                mode: "recent",
+                period: "week",
+            },
         ];
-        const reviewKeys: Array<{ sourceType: StatisticsSourceType.REVIEW; mode: string; period: string }> = [
-            ...periods.map((period) => ({ sourceType: StatisticsSourceType.REVIEW as const, mode: "popular", period })),
-            { sourceType: StatisticsSourceType.REVIEW, mode: "recent", period: "week" },
+        const reviewKeys: Array<{
+            sourceType: StatisticsSourceType.REVIEW;
+            mode: string;
+            period: string;
+        }> = [
+            ...periods.map((period) => ({
+                sourceType: StatisticsSourceType.REVIEW as const,
+                mode: "popular",
+                period,
+            })),
+            {
+                sourceType: StatisticsSourceType.REVIEW,
+                mode: "recent",
+                period: "week",
+            },
         ];
         for (let i = 0; i < gameKeys.length; i += 4) {
             const batch = gameKeys.slice(i, i + 4);
-            await Promise.all(batch.map((k) => this.refreshKey(k.sourceType, k.mode, k.period)));
+            await Promise.all(
+                batch.map((k) =>
+                    this.refreshKey(k.sourceType, k.mode, k.period),
+                ),
+            );
         }
-        await Promise.all(reviewKeys.map((k) => this.refreshKey(k.sourceType, k.mode, k.period)));
+        await Promise.all(
+            reviewKeys.map((k) =>
+                this.refreshKey(k.sourceType, k.mode, k.period),
+            ),
+        );
     }
 
     private async refreshKey(
@@ -71,8 +119,17 @@ export class StatisticsRankingService {
         period: string,
     ): Promise<void> {
         const asOf = new Date();
-        const from = period === "all" ? null : new Date(asOf.getTime() - (periodDays[period] ?? 7) * dayMs);
-        const score = this.scoreQuery(mode, from, asOf, period === "all", sourceType === StatisticsSourceType.REVIEW ? reviewTargets : "");
+        const from =
+            period === "all"
+                ? null
+                : new Date(asOf.getTime() - (periodDays[period] ?? 7) * dayMs);
+        const score = this.scoreQuery(
+            mode,
+            from,
+            asOf,
+            period === "all",
+            sourceType === StatisticsSourceType.REVIEW ? reviewTargets : "",
+        );
         const key = `${sourceType}:${mode}:${period}`;
         // asOf adds the read's rating-count/upcoming filter, dropping positive game scores no read can return.
         const source = this.sourceQuery(sourceType, undefined, undefined, asOf);
@@ -81,33 +138,57 @@ export class StatisticsRankingService {
         const sourceFrom = positiveOnly
             ? `FROM (${score.sql}) score STRAIGHT_JOIN game g ON g.statisticsTargetId = score.targetId STRAIGHT_JOIN statistics_target t ON t.id = g.statisticsTargetId`
             : `${source.from} LEFT JOIN (${score.sql}) score ON score.targetId = t.id`;
-        const sourceWhere = positiveOnly ? `score.score > 0 AND ${source.where}` : source.where;
+        const sourceWhere = positiveOnly
+            ? `score.score > 0 AND ${source.where}`
+            : source.where;
         // A filter only removes games, so one stored position orders every filtered game read through an index.
-        const position = positiveOnly ? `ROW_NUMBER() OVER (ORDER BY score.score DESC, ${gameTieBreak})` : "NULL";
+        const position = positiveOnly
+            ? `ROW_NUMBER() OVER (ORDER BY score.score DESC, ${gameTieBreak})`
+            : "NULL";
         // Read, then write: as one INSERT ... SELECT the review keys took 1.5-2.6 s for a SELECT that runs in 12 ms.
         // A plain SELECT is a non-locking read, so source rows (views, likes, IGDB sync) are never share-locked.
-        const rows: { targetId: number | string; score: number | string; position: number | string | null }[] =
-            await this.dataSource.query(
-                `SELECT t.id AS targetId, COALESCE(score.score, 0) AS score, ${position} AS position
+        const rows: {
+            targetId: number | string;
+            score: number | string;
+            position: number | string | null;
+        }[] = await this.dataSource.query(
+            `SELECT t.id AS targetId, COALESCE(score.score, 0) AS score, ${position} AS position
                 ${sourceFrom}
                 WHERE ${sourceWhere}`,
-                [...score.parameters, ...source.parameters],
-            );
+            [...score.parameters, ...source.parameters],
+        );
         let attempts = 0;
         while (attempts < 3) {
             try {
                 // Rows and the stale-row delete commit together, so a read sees one computedAt per key.
-                await this.dataSource.transaction("READ COMMITTED", async (tx) => {
-                    for (let i = 0; i < rows.length; i += 1000) {
-                        await tx.query(
-                            `INSERT INTO ranking_score (rankingKey, targetId, score, position, definitionVersion, computedAt)
+                await this.dataSource.transaction(
+                    "READ COMMITTED",
+                    async (tx) => {
+                        for (let i = 0; i < rows.length; i += 1000) {
+                            await tx.query(
+                                `INSERT INTO ranking_score (rankingKey, targetId, score, position, definitionVersion, computedAt)
                             VALUES ?
                             ON DUPLICATE KEY UPDATE score = VALUES(score), position = VALUES(position), definitionVersion = VALUES(definitionVersion), computedAt = VALUES(computedAt)`,
-                            [rows.slice(i, i + 1000).map((row) => [key, row.targetId, row.score, row.position, definitionVersion, asOf])],
+                                [
+                                    rows
+                                        .slice(i, i + 1000)
+                                        .map((row) => [
+                                            key,
+                                            row.targetId,
+                                            row.score,
+                                            row.position,
+                                            definitionVersion,
+                                            asOf,
+                                        ]),
+                                ],
+                            );
+                        }
+                        await tx.query(
+                            "DELETE FROM ranking_score WHERE rankingKey = ? AND computedAt < ?",
+                            [key, asOf],
                         );
-                    }
-                    await tx.query("DELETE FROM ranking_score WHERE rankingKey = ? AND computedAt < ?", [key, asOf]);
-                });
+                    },
+                );
                 break;
             } catch (err: any) {
                 attempts++;
@@ -124,30 +205,70 @@ export class StatisticsRankingService {
         actorId: string | undefined,
         dto: StatisticsRankingsRequestDto,
     ) {
-        return this.dataSource.transaction((manager) => this.readRankings(manager, actorId, dto));
+        return this.dataSource.transaction((manager) =>
+            this.readRankings(manager, actorId, dto),
+        );
     }
 
-    private async readRankings(manager: EntityManager, actorId: string | undefined, dto: StatisticsRankingsRequestDto) {
+    private async readRankings(
+        manager: EntityManager,
+        actorId: string | undefined,
+        dto: StatisticsRankingsRequestDto,
+    ) {
         const { sourceType, mode } = dto;
         const limit = dto.limit ?? 20;
         const offset = dto.offset ?? 0;
-        if (!Number.isInteger(limit) || limit < 1 || limit > 100 || !Number.isInteger(offset) || offset < 0 || offset > 10000)
+        if (
+            !Number.isInteger(limit) ||
+            limit < 1 ||
+            limit > 100 ||
+            !Number.isInteger(offset) ||
+            offset < 0 ||
+            offset > 10000
+        )
             throw new BadRequestException("Invalid ranking pagination");
-        if (sourceType === StatisticsSourceType.GAME && (dto.gameId || dto.authorId || dto.excludeOwn || dto.reviewId))
-            throw new BadRequestException("Review filters are not supported for game rankings");
+        if (
+            sourceType === StatisticsSourceType.GAME &&
+            (dto.gameId || dto.authorId || dto.excludeOwn || dto.reviewId)
+        )
+            throw new BadRequestException(
+                "Review filters are not supported for game rankings",
+            );
         if (sourceType === StatisticsSourceType.REVIEW && dto.criteria)
-            throw new BadRequestException("Game criteria are not supported for review rankings");
-        if (dto.gameId !== undefined && (!Number.isSafeInteger(dto.gameId) || dto.gameId < 1))
+            throw new BadRequestException(
+                "Game criteria are not supported for review rankings",
+            );
+        if (
+            dto.gameId !== undefined &&
+            (!Number.isSafeInteger(dto.gameId) || dto.gameId < 1)
+        )
             throw new BadRequestException("Invalid game filter");
-        for (const key of ["ids", "themes", "gameModes", "platforms", "genres"] as const) {
+        for (const key of [
+            "ids",
+            "themes",
+            "gameModes",
+            "platforms",
+            "genres",
+        ] as const) {
             const values = dto.criteria?.[key] as number[] | undefined;
-            if (values?.some((value) => !Number.isSafeInteger(value) || value < 1))
+            if (
+                values?.some(
+                    (value) => !Number.isSafeInteger(value) || value < 1,
+                )
+            )
                 throw new BadRequestException(`Invalid game ${key} filter`);
         }
 
-        const selectors = Number(dto.period !== undefined) + Number(dto.from !== undefined || dto.to !== undefined);
-        if (selectors > 1 || (dto.from === undefined) !== (dto.to === undefined))
-            throw new BadRequestException("Choose one complete ranking interval");
+        const selectors =
+            Number(dto.period !== undefined) +
+            Number(dto.from !== undefined || dto.to !== undefined);
+        if (
+            selectors > 1 ||
+            (dto.from === undefined) !== (dto.to === undefined)
+        )
+            throw new BadRequestException(
+                "Choose one complete ranking interval",
+            );
         const period = dto.period ?? (mode === "recent" ? "week" : "week");
         let asOf = new Date();
         let from: Date | null;
@@ -161,20 +282,33 @@ export class StatisticsRankingService {
                 fromInstant = parseStatisticsInstant(dto.from);
                 toInstant = parseStatisticsInstant(dto.to);
             } catch {
-                throw new BadRequestException("Ranking interval must be positive and at most 366 days");
+                throw new BadRequestException(
+                    "Ranking interval must be positive and at most 366 days",
+                );
             }
             from = fromInstant.date;
             to = toInstant.date;
-            if (fromInstant.epochMicros >= toInstant.epochMicros || toInstant.epochMicros - fromInstant.epochMicros > 366n * 86_400_000_000n)
-                throw new BadRequestException("Ranking interval must be positive and at most 366 days");
+            if (
+                fromInstant.epochMicros >= toInstant.epochMicros ||
+                toInstant.epochMicros - fromInstant.epochMicros >
+                    366n * 86_400_000_000n
+            )
+                throw new BadRequestException(
+                    "Ranking interval must be positive and at most 366 days",
+                );
             asOf = to;
             asOfInstant = toInstant;
         } else {
             if (period === "all" && mode === "recent")
-                throw new BadRequestException("Recent rankings require a finite interval");
+                throw new BadRequestException(
+                    "Recent rankings require a finite interval",
+                );
             if (period !== "all" && periodDays[period] === undefined)
                 throw new BadRequestException("Unsupported ranking period");
-            from = period === "all" ? null : new Date(asOf.getTime() - periodDays[period] * dayMs);
+            from =
+                period === "all"
+                    ? null
+                    : new Date(asOf.getTime() - periodDays[period] * dayMs);
             fromInstant = from ? statisticsInstantFromDate(from) : null;
             rankingKey = `${sourceType}:${mode}:${period}`;
             if (period === "all" || period === "week" || mode === "popular") {
@@ -187,7 +321,12 @@ export class StatisticsRankingService {
                     to = asOf;
                     toInstant = statisticsInstantFromDate(to);
                     asOfInstant = toInstant;
-                    from = period === "all" ? null : new Date(asOf.getTime() - periodDays[period] * dayMs);
+                    from =
+                        period === "all"
+                            ? null
+                            : new Date(
+                                  asOf.getTime() - periodDays[period] * dayMs,
+                              );
                     fromInstant = from ? statisticsInstantFromDate(from) : null;
                 } else {
                     rankingKey = null;
@@ -198,11 +337,25 @@ export class StatisticsRankingService {
         if (dto.from && dto.to) fromInstant = parseStatisticsInstant(dto.from);
 
         if (mode === "recent" && from === null)
-            throw new BadRequestException("Recent rankings require a finite interval");
-        const preparedGameKey = sourceType === StatisticsSourceType.GAME ? rankingKey : null;
+            throw new BadRequestException(
+                "Recent rankings require a finite interval",
+            );
+        const preparedGameKey =
+            sourceType === StatisticsSourceType.GAME ? rankingKey : null;
         const score = rankingKey
-            ? { sql: "SELECT targetId, score FROM ranking_score WHERE rankingKey = ?", parameters: [rankingKey] }
-            : this.scoreQuery(mode, fromInstant, toInstant, fromInstant === null, sourceType === StatisticsSourceType.REVIEW ? reviewTargets : "");
+            ? {
+                  sql: "SELECT targetId, score FROM ranking_score WHERE rankingKey = ?",
+                  parameters: [rankingKey],
+              }
+            : this.scoreQuery(
+                  mode,
+                  fromInstant,
+                  toInstant,
+                  fromInstant === null,
+                  sourceType === StatisticsSourceType.REVIEW
+                      ? reviewTargets
+                      : "",
+              );
         const source = this.sourceQuery(sourceType, dto, actorId, asOf);
         if (preparedGameKey) {
             // Walk the prepared positions in order and stop once the page is full instead of sorting every prepared game.
@@ -216,36 +369,80 @@ export class StatisticsRankingService {
             source.parameters.unshift(...score.parameters);
         }
 
-        const order = sourceType === StatisticsSourceType.REVIEW && dto.reviewId
-            ? `CASE WHEN ${source.alias}.id = ? THEN 0 ELSE 1 END, score DESC, ${source.alias}.id ASC`
-            : `score DESC, ${source.alias}.id ASC`;
-        const orderParameters = sourceType === StatisticsSourceType.REVIEW && dto.reviewId ? [dto.reviewId] : [];
+        const order =
+            sourceType === StatisticsSourceType.REVIEW && dto.reviewId
+                ? `CASE WHEN ${source.alias}.id = ? THEN 0 ELSE 1 END, score DESC, ${source.alias}.id ASC`
+                : `score DESC, ${source.alias}.id ASC`;
+        const orderParameters =
+            sourceType === StatisticsSourceType.REVIEW && dto.reviewId
+                ? [dto.reviewId]
+                : [];
         const scoreJoin = rankingKey
             ? `LEFT JOIN ranking_score prepared ON prepared.rankingKey = ? AND prepared.targetId = t.id`
             : `LEFT JOIN (${score.sql}) prepared ON prepared.targetId = t.id`;
         const metricJoins = `LEFT JOIN metric_total views ON views.targetId = t.id AND views.metricCode = 'views'
             LEFT JOIN metric_total likes ON likes.targetId = t.id AND likes.metricCode = 'likes_current'`;
         // One row past the page tells whether another page exists without counting the whole filter.
-        const rows = sourceType === StatisticsSourceType.GAME
-            ? await this.gameRankingPage(manager, source, preparedGameKey ? "prepared.position" : `prepared.score DESC, ${gameTieBreak}`, limit + 1, offset)
-            : await manager.query(
-                `SELECT ${source.alias}.id AS sourceId, COALESCE(prepared.score, 0) AS score,
+        const rows =
+            sourceType === StatisticsSourceType.GAME
+                ? await this.gameRankingPage(
+                      manager,
+                      source,
+                      preparedGameKey
+                          ? "prepared.position"
+                          : `prepared.score DESC, ${gameTieBreak}`,
+                      limit + 1,
+                      offset,
+                  )
+                : await manager.query(
+                      `SELECT ${source.alias}.id AS sourceId, COALESCE(prepared.score, 0) AS score,
                     COALESCE(views.metricValue, 0) AS viewsCount, COALESCE(likes.metricValue, 0) AS likesCount
                 ${source.from} ${scoreJoin} ${metricJoins}
                 WHERE ${source.where}
                 ORDER BY ${order} LIMIT ? OFFSET ?`,
-                [...score.parameters, ...source.parameters, ...orderParameters, limit + 1, offset],
-            );
-        const items = rows.slice(0, limit).map((row: any) => this.rankingItem(sourceType, row));
+                      [
+                          ...score.parameters,
+                          ...source.parameters,
+                          ...orderParameters,
+                          limit + 1,
+                          offset,
+                      ],
+                  );
+        const items = rows
+            .slice(0, limit)
+            .map((row: any) => this.rankingItem(sourceType, row));
         const freshness = await this.freshness(manager);
-        return this.response(items, rows.length > limit, limit, offset, mode, asOfInstant, fromInstant, toInstant, freshness);
+        return this.response(
+            items,
+            rows.length > limit,
+            limit,
+            offset,
+            mode,
+            asOfInstant,
+            fromInstant,
+            toInstant,
+            freshness,
+        );
     }
 
-    private rankingItem(sourceType: StatisticsSourceType.GAME | StatisticsSourceType.REVIEW, row: any) {
-        const sourceId = sourceType === StatisticsSourceType.GAME ? safeCount(row.sourceId) : String(row.sourceId);
+    private rankingItem(
+        sourceType: StatisticsSourceType.GAME | StatisticsSourceType.REVIEW,
+        row: any,
+    ) {
+        const sourceId =
+            sourceType === StatisticsSourceType.GAME
+                ? safeCount(row.sourceId)
+                : String(row.sourceId);
         const score = Number(row.score);
-        if (!Number.isFinite(score) || score < 0) throw new Error("Ranking score is outside the supported numeric range");
-        if (sourceType === StatisticsSourceType.GAME && typeof sourceId === "number" && sourceId < 1)
+        if (!Number.isFinite(score) || score < 0)
+            throw new Error(
+                "Ranking score is outside the supported numeric range",
+            );
+        if (
+            sourceType === StatisticsSourceType.GAME &&
+            typeof sourceId === "number" &&
+            sourceId < 1
+        )
             throw new Error("Invalid game source identity");
         return {
             sourceType,
@@ -256,7 +453,13 @@ export class StatisticsRankingService {
         };
     }
 
-    private async gameRankingPage(manager: EntityManager, source: SourceQuery, order: string, limit: number, offset: number) {
+    private async gameRankingPage(
+        manager: EntityManager,
+        source: SourceQuery,
+        order: string,
+        limit: number,
+        offset: number,
+    ) {
         const rows = await manager.query(
             `SELECT g.id AS sourceId, t.id AS targetId, prepared.score
              ${source.from} WHERE ${source.where}
@@ -273,8 +476,13 @@ export class StatisticsRankingService {
              WHERE t.id IN (?)`,
             [rows.map((row: any) => row.targetId)],
         );
-        const byTarget = new Map<number, any>(metrics.map((row: any) => [row.targetId, row]));
-        return rows.map((row: any) => ({ ...row, ...byTarget.get(row.targetId) }));
+        const byTarget = new Map<number, any>(
+            metrics.map((row: any) => [row.targetId, row]),
+        );
+        return rows.map((row: any) => ({
+            ...row,
+            ...byTarget.get(row.targetId),
+        }));
     }
 
     private sourceQuery(
@@ -291,10 +499,14 @@ export class StatisticsRankingService {
             ];
             const parameters: unknown[] = [];
             if (asOf) {
-                where.push("(COALESCE(g.totalRatingCount, g.aggregatedRatingCount, 0) >= 1 OR g.firstReleaseDate > ?)");
+                where.push(
+                    "(COALESCE(g.totalRatingCount, g.aggregatedRatingCount, 0) >= 1 OR g.firstReleaseDate > ?)",
+                );
                 parameters.push(asOf);
             }
-            const criteria = dto?.criteria as GameRankingCriteriaDto | undefined;
+            const criteria = dto?.criteria as
+                | GameRankingCriteriaDto
+                | undefined;
             // Prepared scores retain every category so explicit category filters still work.
             if (dto && !criteria?.category?.length) {
                 where.push("g.category IN (?)");
@@ -320,7 +532,9 @@ export class StatisticsRankingService {
             ] as const) {
                 const value = criteria?.[key] as number[] | undefined;
                 if (value?.length) {
-                    where.push(`EXISTS (SELECT 1 FROM ${table} filter_${key} WHERE filter_${key}.gameId = g.id AND filter_${key}.${column} IN (?))`);
+                    where.push(
+                        `EXISTS (SELECT 1 FROM ${table} filter_${key} WHERE filter_${key}.gameId = g.id AND filter_${key}.${column} IN (?))`,
+                    );
                     parameters.push(value);
                 }
             }
@@ -332,10 +546,7 @@ export class StatisticsRankingService {
                 alias: "g",
             };
         }
-        const where = [
-            "t.sourceType = 'review'",
-            "t.isActive = 1",
-        ];
+        const where = ["t.sourceType = 'review'", "t.isActive = 1"];
         const parameters: unknown[] = [];
         if (dto?.gameId !== undefined) {
             where.push("r.gameId = ?");
@@ -357,7 +568,13 @@ export class StatisticsRankingService {
         };
     }
 
-    private scoreQuery(mode: string, from: Date | StatisticsInstant | null, to: Date | StatisticsInstant, all = false, targets = ""): ScoreQuery {
+    private scoreQuery(
+        mode: string,
+        from: Date | StatisticsInstant | null,
+        to: Date | StatisticsInstant,
+        all = false,
+        targets = "",
+    ): ScoreQuery {
         if (all && mode === "popular")
             return {
                 sql: `SELECT targetId, SUM(CASE metricCode WHEN 'views' THEN metricValue WHEN 'like_credit' THEN metricValue * 5 ELSE 0 END) AS score
@@ -365,42 +582,73 @@ export class StatisticsRankingService {
                 parameters: [],
             };
         if (!from) throw new BadRequestException("A finite period is required");
-        const fromInstant = from instanceof Date ? statisticsInstantFromDate(from) : from;
-        const toInstant = to instanceof Date ? statisticsInstantFromDate(to) : to;
+        const fromInstant =
+            from instanceof Date ? statisticsInstantFromDate(from) : from;
+        const toInstant =
+            to instanceof Date ? statisticsInstantFromDate(to) : to;
         const fromMicros = fromInstant.epochMicros;
         const toMicros = toInstant.epochMicros;
-        const floorFrom = floorStatisticsMicros(fromMicros, statisticsMicrosPerHour);
-        const floorTo = floorStatisticsMicros(toMicros, statisticsMicrosPerHour);
-        const interiorFrom = fromMicros === floorFrom ? floorFrom : floorFrom + statisticsMicrosPerHour;
+        const floorFrom = floorStatisticsMicros(
+            fromMicros,
+            statisticsMicrosPerHour,
+        );
+        const floorTo = floorStatisticsMicros(
+            toMicros,
+            statisticsMicrosPerHour,
+        );
+        const interiorFrom =
+            fromMicros === floorFrom
+                ? floorFrom
+                : floorFrom + statisticsMicrosPerHour;
         const interiorTo = floorTo;
         const segments: Array<[StatisticsInstant, StatisticsInstant]> = [];
         if (interiorFrom >= interiorTo) segments.push([fromInstant, toInstant]);
         else {
             if (fromMicros < interiorFrom)
-                segments.push([fromInstant, statisticsInstantAtMicros(interiorFrom)]);
+                segments.push([
+                    fromInstant,
+                    statisticsInstantAtMicros(interiorFrom),
+                ]);
             if (interiorTo < toMicros)
-                segments.push([statisticsInstantAtMicros(interiorTo), toInstant]);
+                segments.push([
+                    statisticsInstantAtMicros(interiorTo),
+                    toInstant,
+                ]);
         }
         const parts: string[] = [];
         const parameters: unknown[] = [];
         if (interiorFrom < interiorTo) {
-            const decay = mode === "recent" ? " * POW(0.5, TIMESTAMPDIFF(MICROSECOND, bucketStart, ?) / 86400000000.0)" : "";
+            const decay =
+                mode === "recent"
+                    ? " * POW(0.5, TIMESTAMPDIFF(MICROSECOND, bucketStart, ?) / 86400000000.0)"
+                    : "";
             parts.push(`SELECT targetId, SUM((CASE metricCode WHEN 'views' THEN metricValue WHEN 'like_credit' THEN metricValue * 5 ELSE 0 END)${decay}) AS score
                 FROM metric_hour WHERE metricCode IN ('views', 'like_credit') AND bucketStart >= ? AND bucketStart < ?${targets} GROUP BY targetId`);
             if (mode === "recent") parameters.push(toInstant.mysql);
-            parameters.push(statisticsInstantAtMicros(interiorFrom).mysql, statisticsInstantAtMicros(interiorTo).mysql);
+            parameters.push(
+                statisticsInstantAtMicros(interiorFrom).mysql,
+                statisticsInstantAtMicros(interiorTo).mysql,
+            );
         }
         for (const [start, end] of segments) {
             if (start.epochMicros >= end.epochMicros) continue;
-            const bucket = "TIMESTAMP(DATE_FORMAT(occurredAt, '%Y-%m-%d %H:00:00'))";
-            const decay = mode === "recent" ? ` * POW(0.5, TIMESTAMPDIFF(MICROSECOND, ${bucket}, ?) / 86400000000.0)` : "";
+            const bucket =
+                "TIMESTAMP(DATE_FORMAT(occurredAt, '%Y-%m-%d %H:00:00'))";
+            const decay =
+                mode === "recent"
+                    ? ` * POW(0.5, TIMESTAMPDIFF(MICROSECOND, ${bucket}, ?) / 86400000000.0)`
+                    : "";
             parts.push(`SELECT targetId, SUM((CASE WHEN eventKind = 'view.recorded' THEN 1 WHEN eventKind = 'like.added' AND firstLikeCredit = 1 THEN 5 ELSE 0 END)${decay}) AS score
                 FROM statistics_event WHERE projectionState = 'done' AND occurredAt >= ? AND occurredAt < ?
                   AND (eventKind = 'view.recorded' OR (eventKind = 'like.added' AND firstLikeCredit = 1))${targets} GROUP BY targetId`);
             if (mode === "recent") parameters.push(toInstant.mysql);
             parameters.push(start.mysql, end.mysql);
         }
-        if (!parts.length) return { sql: "SELECT NULL AS targetId, 0 AS score WHERE 1 = 0", parameters: [] };
+        if (!parts.length)
+            return {
+                sql: "SELECT NULL AS targetId, 0 AS score WHERE 1 = 0",
+                parameters: [],
+            };
         return {
             sql: `SELECT targetId, SUM(score) AS score FROM (${parts.join(" UNION ALL ")}) contributions GROUP BY targetId`,
             parameters,
@@ -413,16 +661,29 @@ export class StatisticsRankingService {
                 MIN(CASE WHEN projectionState = 'pending' THEN recordedAt END) AS oldestPendingAt
              FROM statistics_event WHERE projectionState IN ('pending', 'failed')`,
         );
-        const oldest = row.oldestPendingAt ? new Date(row.oldestPendingAt).getTime() : null;
+        const oldest = row.oldestPendingAt
+            ? new Date(row.oldestPendingAt).getTime()
+            : null;
         return {
-            projectionLagSeconds: oldest === null ? 0 : Math.max(0, (Date.now() - oldest) / 1000),
+            projectionLagSeconds:
+                oldest === null ? 0 : Math.max(0, (Date.now() - oldest) / 1000),
             hasFailedEvents: Number(row.failedCount || 0) > 0,
             historyComplete: true,
             completeSince: null,
         };
     }
 
-    private response(items: unknown[], hasNextPage: boolean, limit: number, offset: number, mode: string, asOf: StatisticsInstant, from: StatisticsInstant | null, to: StatisticsInstant, freshness: any) {
+    private response(
+        items: unknown[],
+        hasNextPage: boolean,
+        limit: number,
+        offset: number,
+        mode: string,
+        asOf: StatisticsInstant,
+        from: StatisticsInstant | null,
+        to: StatisticsInstant,
+        freshness: any,
+    ) {
         return {
             items,
             pagination: { limit, offset, hasNextPage },

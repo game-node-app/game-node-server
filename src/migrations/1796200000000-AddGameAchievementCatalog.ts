@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner } from "typeorm";
+import type { MigrationInterface, QueryRunner } from "typeorm";
 
 /** Stores each external game's achievement list, so reads stop calling the stores. */
 export class AddGameAchievementCatalog1796200000000

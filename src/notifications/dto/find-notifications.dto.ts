@@ -1,7 +1,7 @@
 import { ApiPropertyOptional } from "@nestjs/swagger";
 import { Type } from "class-transformer";
 import { IsIn, IsInt, IsOptional, IsString, Max, Min } from "class-validator";
-import { NotificationFilter } from "../notifications.types";
+import type { NotificationFilter } from "../notifications.types";
 
 export class FindNotificationsDto {
     @ApiPropertyOptional({

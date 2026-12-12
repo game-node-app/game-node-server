@@ -8,7 +8,7 @@ import { Cacheable } from "../../utils/cacheable";
 import { hours } from "@nestjs/throttler";
 import { ProfileMetricsReportResponseDto } from "./dto/profile-metrics-report.dto";
 import { LibraryAccessService } from "../../libraries/library-access.service";
-import { LibraryAudienceKey } from "./library-audience-key";
+import type { LibraryAudienceKey } from "./library-audience-key";
 
 @Injectable()
 export class ProfileMetricsReportService {

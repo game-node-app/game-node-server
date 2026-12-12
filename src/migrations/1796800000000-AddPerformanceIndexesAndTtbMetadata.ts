@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner } from "typeorm";
+import type { MigrationInterface, QueryRunner } from "typeorm";
 
 /**
  * - Persists IGDB TTB metadata on `game_time_to_beat` so `/v1/playtime/ttb` serves positive and negative hits from MySQL.

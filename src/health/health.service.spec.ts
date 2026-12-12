@@ -28,12 +28,16 @@ describe("HealthService", () => {
 
     it("reuses one Redis client per target across health checks and disconnects on shutdown", async () => {
         const checkHealth = jest.fn().mockResolvedValue({ status: "up" });
-        const pingCheck = jest.fn().mockResolvedValue({ typeorm: { status: "up" } });
+        const pingCheck = jest
+            .fn()
+            .mockResolvedValue({ typeorm: { status: "up" } });
         const healthCheckService = {
-            check: jest.fn(async (indicators: Array<() => Promise<unknown>>) => {
-                for (const fn of indicators) await fn();
-                return { status: "ok" };
-            }),
+            check: jest.fn(
+                async (indicators: Array<() => Promise<unknown>>) => {
+                    for (const fn of indicators) await fn();
+                    return { status: "ok" };
+                },
+            ),
         };
 
         const service = new HealthService(

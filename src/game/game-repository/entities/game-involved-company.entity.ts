@@ -7,6 +7,7 @@ import {
     PrimaryColumn,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Game } from "./game.entity";
 import { GameCompany } from "./game-company.entity";
 import { GameResource } from "./base/game-resource.entity";
@@ -20,7 +21,7 @@ export class GameInvolvedCompany {
     checksum?: string;
 
     @ManyToOne(() => GameCompany)
-    company: GameCompany;
+    company: Relation<GameCompany>;
     @Column({
         nullable: false,
     })
@@ -39,7 +40,7 @@ export class GameInvolvedCompany {
     supporting: boolean;
 
     @ManyToMany(() => Game, (game) => game.involvedCompanies)
-    games: Game[];
+    games: Relation<Game[]>;
 
     @CreateDateColumn()
     createdAt: Date;

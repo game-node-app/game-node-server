@@ -3,15 +3,12 @@ import { createHash, randomUUID } from "node:crypto";
 import { DataSource } from "typeorm";
 import { createAwardsTestDatabase } from "../../test/awards/awards-test-database";
 import { CollectionEntryStatus } from "../collections/collections-entries/collections-entries.constants";
-import { IGDBTimeToBeatPlaytime } from "../sync/igdb/igdb.types";
+import type { IGDBTimeToBeatPlaytime } from "../sync/igdb/igdb.types";
 import { IgdbPlaytimeSyncService } from "../sync/igdb/playtime/igdb-playtime-sync.service";
 import { GameTimeToBeat } from "./entities/game-time-to-beat.entity";
 import { GuildProceduralBoardService } from "./guild-procedural-board.service";
 import { GuildTimeToBeatService } from "./guild-time-to-beat.service";
-import {
-    GUILD_SYSTEM_TEMPLATES,
-    GuildQuestTemplate,
-} from "./guild-templates.constants";
+import { GUILD_SYSTEM_TEMPLATES } from "./guild-templates.constants";
 import {
     DAY_MS,
     GuildBoardCycle,
@@ -19,6 +16,7 @@ import {
     guildRankAtLeast,
     seededOrder,
 } from "./guild.constants";
+import type { GuildQuestTemplate } from "./guild-templates.constants";
 
 const NOW = new Date("2026-11-15T12:00:00Z");
 const MONTH_KEY = "2026-11";
@@ -561,7 +559,10 @@ describe("GuildProceduralBoardService (integration)", () => {
         expect(obscureQuest?.candidateGames).toEqual([{ gameId: obscure }]);
 
         const popularUser = await user();
-        const popular = await game({ ratingCount: 10, totalRatingCount: 5_000 });
+        const popular = await game({
+            ratingCount: 10,
+            totalRatingCount: 5_000,
+        });
         await entry(popularUser, popular);
         expect(
             await service.evaluateTemplate(popularUser, "hidden_gem", {

@@ -6,6 +6,7 @@ import {
     ManyToOne,
     PrimaryColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Profile } from "../../profile/entities/profile.entity";
 import { Capture } from "./capture.entity";
 
@@ -28,14 +29,14 @@ export class CaptureSave {
         name: "captureId",
         foreignKeyConstraintName: "FK_capture_save_capture",
     })
-    capture: Capture;
+    capture: Relation<Capture>;
 
     @ManyToOne(() => Profile, { onDelete: "CASCADE" })
     @JoinColumn({
         name: "profileUserId",
         foreignKeyConstraintName: "FK_capture_save_profile",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
 
     @CreateDateColumn({ type: "datetime", precision: 6 })
     createdAt: Date;

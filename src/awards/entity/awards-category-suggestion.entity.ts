@@ -1,4 +1,5 @@
 import { Column, Entity, ManyToOne, PrimaryGeneratedColumn } from "typeorm";
+import type { Relation } from "typeorm";
 import { BaseEntity } from "../../utils/db/base.entity";
 import { Game } from "../../game/game-repository/entities/game.entity";
 import { AwardsCategory } from "./awards-category.entity";
@@ -10,7 +11,7 @@ export class AwardsCategorySuggestion extends BaseEntity {
     @ManyToOne(() => Game, {
         nullable: false,
     })
-    game: Game;
+    game: Relation<Game>;
     @Column({
         nullable: false,
     })
@@ -18,7 +19,7 @@ export class AwardsCategorySuggestion extends BaseEntity {
     @ManyToOne(() => AwardsCategory, {
         nullable: false,
     })
-    category: AwardsCategory;
+    category: Relation<AwardsCategory>;
     @Column({
         nullable: false,
     })

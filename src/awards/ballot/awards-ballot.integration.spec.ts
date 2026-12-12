@@ -6,11 +6,7 @@ jest.mock("typeorm-transactional", () => ({
 }));
 
 import "reflect-metadata";
-import {
-    INestApplication,
-    ValidationPipe,
-    VersioningType,
-} from "@nestjs/common";
+import { ValidationPipe, VersioningType } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { getRepositoryToken } from "@nestjs/typeorm";
 import { DataSource, Repository } from "typeorm";
@@ -38,6 +34,7 @@ import { Review } from "../../reviews/entities/review.entity";
 import { CollectionEntryStatus } from "../../collections/collections-entries/collections-entries.constants";
 import { AchievementsQueueService } from "../../achievements/achievements-queue/achievements-queue.service";
 import { AuthService } from "../../auth/auth.service";
+import type { INestApplication } from "@nestjs/common";
 
 const DATABASE = "awards_ballot_test";
 const USER_A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";

@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner } from "typeorm";
+import type { MigrationInterface, QueryRunner } from "typeorm";
 
 /**
  * Design 1, 2, 3, 7, 8: puzzle kind, ranking columns with the same-day backfill, practice

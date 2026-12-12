@@ -1,8 +1,9 @@
 import { HttpException, HttpStatus, Injectable } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { Library } from "./entities/library.entity";
-import { FindOptionsRelations, Repository } from "typeorm";
+import { Repository } from "typeorm";
 import { LibraryAccessService } from "./library-access.service";
+import type { FindOptionsRelations } from "typeorm";
 
 @Injectable()
 export class LibrariesService {

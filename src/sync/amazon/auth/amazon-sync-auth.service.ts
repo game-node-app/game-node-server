@@ -15,10 +15,7 @@ import {
 } from "../../connection-token-lock";
 import { PLAYER_PROVIDER_BUDGET_QUEUE } from "../../player-provider-budget.service";
 import { UserConnection } from "../../../connection/entity/user-connection.entity";
-import {
-    ConnectionCredentialService,
-    PlaintextConnectionCredentials,
-} from "../../../connection/connection-credential.service";
+import { ConnectionCredentialService } from "../../../connection/connection-credential.service";
 import { markReauthRequired } from "../../../connection/mark-reauth-required";
 import {
     EConnectionAuthStatus,
@@ -28,7 +25,8 @@ import {
     AMAZON_TOKEN_URL,
     parseAmazonRefreshResponse,
 } from "../amazon-protocol";
-import { AmazonRefreshedToken, AmazonSession } from "../amazon-sync.types";
+import type { AmazonRefreshedToken, AmazonSession } from "../amazon-sync.types";
+import type { PlaintextConnectionCredentials } from "../../../connection/connection-credential.service";
 
 const SAFETY_BUFFER_MS = 5 * 60 * 1000;
 

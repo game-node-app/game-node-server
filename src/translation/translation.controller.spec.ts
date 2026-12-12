@@ -1,4 +1,4 @@
-import { INestApplication, ValidationPipe } from "@nestjs/common";
+import { ValidationPipe } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { getRepositoryToken } from "@nestjs/typeorm";
 import { randomUUID } from "node:crypto";
@@ -8,6 +8,7 @@ import { ContentTranslationPreference } from "./entity/content-translation-prefe
 import { TranslationController } from "./translation.controller";
 import { TranslationPreferencesService } from "./translation-preferences.service";
 import { TranslationReadService } from "./translation-read.service";
+import type { INestApplication } from "@nestjs/common";
 
 describe("TranslationController", () => {
     let app: INestApplication;

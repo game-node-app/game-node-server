@@ -6,10 +6,7 @@ import {
     Optional,
 } from "@nestjs/common";
 import { DataSource, EntityManager, In } from "typeorm";
-import {
-    AchievementsProgressService,
-    GrantedTier,
-} from "../achievements/achievements-progress.service";
+import { AchievementsProgressService } from "../achievements/achievements-progress.service";
 import { AchievementStatus } from "../achievements/achievements.constants";
 import { AchievementDefinition } from "../achievements/entities/achievement-definition.entity";
 import { ObtainedAchievement } from "../achievements/entities/obtained-achievement.entity";
@@ -17,8 +14,6 @@ import { Profile } from "../profile/entities/profile.entity";
 import {
     DUPLICATE_BADGE_BONUS_SEALS,
     DUPLICATE_COSMETIC_BONUS_XP,
-    GuildChestKind,
-    GuildChestTierKey,
     GuildConsumableKey,
     GuildRewardKind,
     GuildRewardRarity,
@@ -41,6 +36,8 @@ import { GuildProfile } from "./entities/guild-profile.entity";
 import { GuildReward } from "./entities/guild-reward.entity";
 import { UserGuildReward } from "./entities/user-guild-reward.entity";
 import { GuildSealsService } from "./guild-seals.service";
+import type { GrantedTier } from "../achievements/achievements-progress.service";
+import type { GuildChestKind, GuildChestTierKey } from "./guild.constants";
 
 export type GuildRewardFulfillment = {
     /** Extra Guild/global XP from duplicates and chest contents; contract XP is added by the caller. */

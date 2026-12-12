@@ -1,11 +1,7 @@
-import {
-    CanActivate,
-    ExecutionContext,
-    ForbiddenException,
-    Injectable,
-} from "@nestjs/common";
+import { ForbiddenException, Injectable } from "@nestjs/common";
 import { BillingService } from "./billing.service";
-import { SessionContainer } from "../auth/session.decorator";
+import type { SessionContainer } from "../auth/session.decorator";
+import type { CanActivate, ExecutionContext } from "@nestjs/common";
 
 /** Guards run before Multer, so a non-supporter never writes an upload to disk. */
 @Injectable()

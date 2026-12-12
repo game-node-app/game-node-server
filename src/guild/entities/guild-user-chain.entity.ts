@@ -6,6 +6,7 @@ import {
     PrimaryColumn,
     Unique,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Game } from "../../game/game-repository/entities/game.entity";
 import { Profile } from "../../profile/entities/profile.entity";
 import { GuildChainStatus } from "../guild.constants";
@@ -23,7 +24,7 @@ export class GuildUserChain {
         referencedColumnName: "userId",
         foreignKeyConstraintName: "FK_guild_user_chain_profile",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
 
     @Column({ type: "varchar", length: 36 })
     profileUserId: string;
@@ -46,7 +47,7 @@ export class GuildUserChain {
         name: "boundTargetGameId",
         foreignKeyConstraintName: "FK_guild_user_chain_game",
     })
-    boundTargetGame: Game | null;
+    boundTargetGame: Relation<Game> | null;
 
     @Column({ type: "bigint", nullable: true, default: null })
     boundTargetGameId: number | null;

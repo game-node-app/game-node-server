@@ -6,10 +6,12 @@ import {
     ACHIEVEMENTS_QUEUE_NAME,
     ACHIEVEMENTS_QUEUE_TRACKING_JOB_NAME,
     ACHIEVEMENTS_TRACKING_DELAY_MS,
+} from "./achievements-queue.constants";
+import { Queue } from "bullmq";
+import type {
     AchievementsBackfillJob,
     AchievementsQueueJob,
 } from "./achievements-queue.constants";
-import { Queue } from "bullmq";
 
 @Injectable()
 export class AchievementsQueueService {

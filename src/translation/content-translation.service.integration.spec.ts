@@ -6,17 +6,14 @@ import { ContentTranslationService } from "./content-translation.service";
 import { TranslationReadService } from "./translation-read.service";
 import { ContentTranslationSourceType } from "./translation.registry";
 import { sha256Hex } from "./translation.text";
-import {
-    DETECT_MODEL,
-    runWorkersAi,
-    TRANSLATE_MODEL,
-    WorkersAiResult,
-} from "./workers-ai";
+import { DETECT_MODEL, runWorkersAi, TRANSLATE_MODEL } from "./workers-ai";
+import type { WorkersAiResult } from "./workers-ai";
 
-jest.mock("./workers-ai", () => {
-    const actual = jest.requireActual("./workers-ai");
-    return { ...actual, runWorkersAi: jest.fn() };
-});
+// Model ids come from an unmocked module; Bun has no jest.requireActual for the rest.
+jest.mock("./workers-ai", () => ({
+    ...require("./workers-ai.models"),
+    runWorkersAi: jest.fn(),
+}));
 
 const mockedRunWorkersAi = runWorkersAi as jest.MockedFunction<
     typeof runWorkersAi

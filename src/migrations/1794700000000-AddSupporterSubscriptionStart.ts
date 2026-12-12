@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner } from "typeorm";
+import type { MigrationInterface, QueryRunner } from "typeorm";
 
 /** Stores the start of the Stripe subscription that currently grants entitlement (design: supporterSince). */
 export class AddSupporterSubscriptionStart1794700000000

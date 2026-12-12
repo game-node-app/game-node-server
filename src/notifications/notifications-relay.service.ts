@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnModuleInit } from "@nestjs/common";
+import { Injectable, Logger } from "@nestjs/common";
 import { InjectQueue } from "@nestjs/bullmq";
 import { Queue } from "bullmq";
 import { DataSource, Repository } from "typeorm";
@@ -19,6 +19,7 @@ import {
     OUTBOX_MAX_ATTEMPTS,
     OUTBOX_MAX_BACKOFF_MS,
 } from "./notifications.constants";
+import type { OnModuleInit } from "@nestjs/common";
 
 export interface OutboxProcessJobData {
     eventId: string;

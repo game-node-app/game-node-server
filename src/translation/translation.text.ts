@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { SUPPORTED_LOCALES, SupportedLocale } from "./translation.registry";
+import { SUPPORTED_LOCALES } from "./translation.registry";
+import type { SupportedLocale } from "./translation.registry";
 
 // A tag ends at the first `>` outside a quoted attribute value.
 const TAG = /<\/?[A-Za-z](?:[^>"']|"[^"]*"|'[^']*')*>/g;

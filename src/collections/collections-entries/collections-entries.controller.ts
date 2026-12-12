@@ -15,7 +15,7 @@ import {
 } from "@nestjs/common";
 import { CollectionsEntriesService } from "./collections-entries.service";
 import { ApiBadRequestResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
-import { Session, SessionContainer } from "../../auth/session.decorator";
+import { Session } from "../../auth/session.decorator";
 import { CreateUpdateCollectionEntryDto } from "./dto/create-update-collection-entry.dto";
 import { AuthGuard } from "../../auth/auth.guard";
 import { FindCollectionEntriesDto } from "./dto/find-collection-entries.dto";
@@ -29,6 +29,7 @@ import { FindCollectionEntriesForCollectionIdDto } from "./dto/find-collection-e
 import { CollectionEntryVisibilityDto } from "./dto/collection-entry-visibility.dto";
 import { FindOwnCollectionEntriesByGameIdsDto } from "./dto/find-own-collection-entries-by-game-ids.dto";
 import { CollectionEntryListItemDto } from "./dto/collection-entry-list-item.dto";
+import type { SessionContainer } from "../../auth/session.decorator";
 
 @Controller("collections-entries")
 @ApiTags("collections-entries")

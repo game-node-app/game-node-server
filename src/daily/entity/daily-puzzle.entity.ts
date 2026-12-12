@@ -8,8 +8,10 @@ import {
     PrimaryGeneratedColumn,
     Unique,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Game } from "../../game/game-repository/entities/game.entity";
-import { DailyMode, DailyPuzzleKind } from "../daily.constants";
+import { DailyMode } from "../daily.constants";
+import type { DailyPuzzleKind } from "../daily.constants";
 
 export interface DailyPuzzleMeta {
     artworkId?: number;
@@ -39,7 +41,7 @@ export class DailyPuzzle {
         name: "gameId",
         foreignKeyConstraintName: "FK_daily_puzzle_game",
     })
-    game: Game;
+    game: Relation<Game>;
     @Column({ type: "bigint" })
     gameId: number;
     @Column({ type: "json" })

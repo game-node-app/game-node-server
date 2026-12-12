@@ -1,4 +1,5 @@
 import { Column, Entity, JoinColumn, OneToOne, PrimaryColumn } from "typeorm";
+import type { Relation } from "typeorm";
 import { Profile } from "../../profile/entities/profile.entity";
 import { BASE_LEVEL_UP_COST } from "../level.constants";
 
@@ -14,7 +15,7 @@ export class UserLevel {
         onDelete: "CASCADE",
     })
     @JoinColumn()
-    profile: Profile;
+    profile: Relation<Profile>;
     @Column({
         nullable: false,
         default: 1,

@@ -41,7 +41,9 @@ describe("external game lookup validation", () => {
     it("leaves plain listings untouched", async () => {
         const { dto, errors } = await parse({ limit: "5", offset: "10" });
         expect(errors).toEqual([]);
-        expect(dto).toMatchObject({ limit: 5, offset: 10, uids: undefined });
+        expect(dto).toMatchObject({ limit: 5, offset: 10 });
+        // Bun's toMatchObject does not ignore an explicit `undefined` expectation.
+        expect(dto.uids).toBeUndefined();
     });
 
     it.each([

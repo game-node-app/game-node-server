@@ -7,7 +7,10 @@ import {
 import { randomUUID } from "node:crypto";
 import { DataSource, EntityManager } from "typeorm";
 import { StatisticsSourceType } from "./statistics.constants";
-import { ReactionRequestDto, ReactionResponseDto } from "./dto/reaction-request.dto";
+import {
+    ReactionRequestDto,
+    ReactionResponseDto,
+} from "./dto/reaction-request.dto";
 import {
     StatisticsBatchSummaryRequestDto,
     StatisticsGranularity,
@@ -19,8 +22,6 @@ import {
 import {
     lockNotificationComment,
     lockNotificationRoot,
-    NotificationRootAccess,
-    NotificationRootType,
 } from "../notifications/notifications-lifecycle.service";
 import { LibraryAccessService } from "../libraries/library-access.service";
 import {
@@ -33,6 +34,10 @@ import {
     parseStatisticsInstant,
     statisticsInstantAtMicros,
 } from "./statistics-time";
+import type {
+    NotificationRootAccess,
+    NotificationRootType,
+} from "../notifications/notifications-lifecycle.service";
 
 type SourceContext = {
     targetId: number;
@@ -46,28 +51,46 @@ type ReadableSource = {
     targetId: number | null;
 };
 
-const sourceTables: Record<StatisticsSourceType, { table: string; id: string }> = {
+const sourceTables: Record<
+    StatisticsSourceType,
+    { table: string; id: string }
+> = {
     [StatisticsSourceType.GAME]: { table: "game", id: "id" },
     [StatisticsSourceType.REVIEW]: { table: "review", id: "id" },
     [StatisticsSourceType.ACTIVITY]: { table: "activity", id: "id" },
     [StatisticsSourceType.POST]: { table: "post", id: "id" },
-    [StatisticsSourceType.REVIEW_COMMENT]: { table: "review_comment", id: "id" },
-    [StatisticsSourceType.ACTIVITY_COMMENT]: { table: "activity_comment", id: "id" },
+    [StatisticsSourceType.REVIEW_COMMENT]: {
+        table: "review_comment",
+        id: "id",
+    },
+    [StatisticsSourceType.ACTIVITY_COMMENT]: {
+        table: "activity_comment",
+        id: "id",
+    },
     [StatisticsSourceType.POST_COMMENT]: { table: "post_comment", id: "id" },
 };
 
-function validateSourceId(sourceType: StatisticsSourceType, sourceId: string | number) {
+function validateSourceId(
+    sourceType: StatisticsSourceType,
+    sourceId: string | number,
+) {
     if (sourceType === StatisticsSourceType.GAME) {
         if (
             (typeof sourceId !== "number" &&
-                (typeof sourceId !== "string" || !/^[1-9]\d*$/.test(sourceId))) ||
+                (typeof sourceId !== "string" ||
+                    !/^[1-9]\d*$/.test(sourceId))) ||
             !Number.isSafeInteger(Number(sourceId)) ||
             Number(sourceId) < 1
         )
             throw new BadRequestException("Invalid source identity");
         return;
     }
-    if (typeof sourceId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(sourceId))
+    if (
+        typeof sourceId !== "string" ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+            sourceId,
+        )
+    )
         throw new BadRequestException("Invalid source identity");
 }
 
@@ -90,7 +113,12 @@ function floorUtc(value: Date, granularity: StatisticsGranularity) {
 }
 
 function addBucket(value: Date, granularity: StatisticsGranularity) {
-    return new Date(value.getTime() + (granularity === StatisticsGranularity.HOUR ? 3_600_000 : 86_400_000));
+    return new Date(
+        value.getTime() +
+            (granularity === StatisticsGranularity.HOUR
+                ? 3_600_000
+                : 86_400_000),
+    );
 }
 
 @Injectable()
@@ -105,7 +133,11 @@ export class StatisticsService {
         dto: ReactionRequestDto,
         isLike: boolean,
     ): Promise<ReactionResponseDto> {
-        if (Object.keys(dto).some((key) => !["sourceType", "sourceId"].includes(key)))
+        if (
+            Object.keys(dto).some(
+                (key) => !["sourceType", "sourceId"].includes(key),
+            )
+        )
             throw new BadRequestException("Unknown property");
         if (!Object.values(StatisticsSourceType).includes(dto.sourceType))
             throw new BadRequestException("Unsupported source type");
@@ -114,10 +146,15 @@ export class StatisticsService {
         for (let retries = 0; ; retries++) {
             try {
                 return await this.dataSource.transaction(async (manager) => {
-                    const context = await this.resolveSource(manager, dto, true, {
-                        viewerId: userId,
-                        libraryAccess: this.libraryAccessService,
-                    });
+                    const context = await this.resolveSource(
+                        manager,
+                        dto,
+                        true,
+                        {
+                            viewerId: userId,
+                            libraryAccess: this.libraryAccessService,
+                        },
+                    );
                     const states = await manager.query(
                         "SELECT likedAt, firstLikedAt FROM engagement_state WHERE targetId = ? AND profileUserId = ? FOR UPDATE",
                         [context.targetId, userId],
@@ -131,9 +168,14 @@ export class StatisticsService {
                     if (!gauge) throw new Error("Missing active-like gauge");
                     const currentCount = assertSafeCount(gauge.metricValue);
                     if (currentlyLiked === isLike)
-                        return { isLiked: currentlyLiked, likesCount: currentCount };
+                        return {
+                            isLiked: currentlyLiked,
+                            likesCount: currentCount,
+                        };
                     if (!isLike && currentCount < 1)
-                        throw new Error("Active-like gauge is inconsistent with engagement state");
+                        throw new Error(
+                            "Active-like gauge is inconsistent with engagement state",
+                        );
 
                     const occurredAt = new Date();
                     const transitionId = randomUUID();
@@ -162,13 +204,28 @@ export class StatisticsService {
                         `INSERT INTO statistics_event
                             (eventKey, eventVersion, eventKind, targetId, actorUserId, occurredAt, firstLikeCredit, projectionState, attempts, nextAttemptAt)
                         VALUES (?, 1, ?, ?, ?, ?, ?, 'pending', 0, CURRENT_TIMESTAMP(6))`,
-                        [`${isLike ? "like" : "unlike"}:${transitionId}`, eventKind, context.targetId, userId, occurredAt, firstLikeCredit ? 1 : 0],
+                        [
+                            `${isLike ? "like" : "unlike"}:${transitionId}`,
+                            eventKind,
+                            context.targetId,
+                            userId,
+                            occurredAt,
+                            firstLikeCredit ? 1 : 0,
+                        ],
                     );
                     const eventId = assertSafeCount(inserted.insertId);
-                    if (isLike && context.ownerUserId && context.ownerUserId !== userId) {
+                    if (
+                        isLike &&
+                        context.ownerUserId &&
+                        context.ownerUserId !== userId
+                    ) {
                         const subjectType = dto.sourceType.endsWith("_comment")
                             ? "comment"
-                            : dto.sourceType as "post" | "review" | "activity" | "game";
+                            : (dto.sourceType as
+                                  | "post"
+                                  | "review"
+                                  | "activity"
+                                  | "game");
                         await appendNotificationIntent(manager, {
                             id: transitionId,
                             eventType: "content.liked",
@@ -188,27 +245,48 @@ export class StatisticsService {
                     return { isLiked: isLike, likesCount };
                 });
             } catch (error: any) {
-                const deadlock = error?.code === "ER_LOCK_DEADLOCK" || error?.errno === 1213 || error?.message?.includes("Deadlock");
+                const deadlock =
+                    error?.code === "ER_LOCK_DEADLOCK" ||
+                    error?.errno === 1213 ||
+                    error?.message?.includes("Deadlock");
                 if (!deadlock || retries >= 3) throw error;
-                await new Promise((resolve) => setTimeout(resolve, 20 * (retries + 1)));
+                await new Promise((resolve) =>
+                    setTimeout(resolve, 20 * (retries + 1)),
+                );
             }
         }
     }
 
-    async recordView(userId: string | undefined, dto: StatisticsViewRequestDto) {
-        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(dto.viewId))
+    async recordView(
+        userId: string | undefined,
+        dto: StatisticsViewRequestDto,
+    ) {
+        if (
+            !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+                dto.viewId,
+            )
+        )
             throw new BadRequestException("Invalid view identity");
         for (let retries = 0; ; retries++) {
             try {
                 return await this.dataSource.transaction(async (manager) => {
-                    const context = await this.resolveSource(manager, dto, true);
+                    const context = await this.resolveSource(
+                        manager,
+                        dto,
+                        true,
+                    );
                     const eventKey = `view:${dto.viewId.toLowerCase()}`;
                     const occurredAt = new Date();
                     await manager.query(
                         `INSERT IGNORE INTO statistics_event
                             (eventKey, eventVersion, eventKind, targetId, actorUserId, occurredAt, firstLikeCredit, projectionState, attempts, nextAttemptAt)
                         VALUES (?, 1, 'view.recorded', ?, ?, ?, 0, 'pending', 0, CURRENT_TIMESTAMP(6))`,
-                        [eventKey, context.targetId, userId ?? null, occurredAt],
+                        [
+                            eventKey,
+                            context.targetId,
+                            userId ?? null,
+                            occurredAt,
+                        ],
                     );
                     const [event] = await manager.query(
                         "SELECT id, targetId, actorUserId, occurredAt, eventKind FROM statistics_event WHERE eventKey = ? FOR UPDATE",
@@ -232,18 +310,30 @@ export class StatisticsService {
                     return { accepted: true, viewId: dto.viewId };
                 });
             } catch (error: any) {
-                const deadlock = error?.code === "ER_LOCK_DEADLOCK" || error?.errno === 1213 || error?.message?.includes("Deadlock");
+                const deadlock =
+                    error?.code === "ER_LOCK_DEADLOCK" ||
+                    error?.errno === 1213 ||
+                    error?.message?.includes("Deadlock");
                 if (!deadlock || retries >= 3) throw error;
-                await new Promise((resolve) => setTimeout(resolve, 20 * (retries + 1)));
+                await new Promise((resolve) =>
+                    setTimeout(resolve, 20 * (retries + 1)),
+                );
             }
         }
     }
 
     async getStatus(dto: StatisticsSourceRequestDto, userId?: string) {
         const manager = this.dataSource.manager;
-        const { targetId } = await this.readReadableSource(manager, dto, userId);
-        if (!userId || targetId === null) return { isLiked: false, isViewed: false };
-        return (await this.readViewerStates(manager, [targetId], userId)).get(targetId)!;
+        const { targetId } = await this.readReadableSource(
+            manager,
+            dto,
+            userId,
+        );
+        if (!userId || targetId === null)
+            return { isLiked: false, isViewed: false };
+        return (await this.readViewerStates(manager, [targetId], userId)).get(
+            targetId,
+        )!;
     }
 
     async findSummary(dto: StatisticsSourceRequestDto, userId?: string) {
@@ -252,11 +342,15 @@ export class StatisticsService {
         const totals =
             source.targetId === null
                 ? undefined
-                : (await this.readMetricTotals(manager, [source.targetId])).get(source.targetId);
+                : (await this.readMetricTotals(manager, [source.targetId])).get(
+                      source.targetId,
+                  );
         const commentsCount =
-            (await this.readCommentCounts(manager, dto.sourceType, [dto.sourceId])).get(
-                this.sourceKey(dto.sourceId),
-            ) ?? 0;
+            (
+                await this.readCommentCounts(manager, dto.sourceType, [
+                    dto.sourceId,
+                ])
+            ).get(this.sourceKey(dto.sourceId)) ?? 0;
         return {
             sourceType: dto.sourceType,
             sourceId: dto.sourceId,
@@ -267,7 +361,10 @@ export class StatisticsService {
         };
     }
 
-    async findBatchSummary(dto: StatisticsBatchSummaryRequestDto, userId?: string) {
+    async findBatchSummary(
+        dto: StatisticsBatchSummaryRequestDto,
+        userId?: string,
+    ) {
         const sourceIds: Array<string | number> = [];
         const seen = new Set<string>();
         for (const sourceId of dto.sourceIds) {
@@ -276,25 +373,46 @@ export class StatisticsService {
             seen.add(key);
             sourceIds.push(sourceId);
         }
-        for (const sourceId of sourceIds) validateSourceId(dto.sourceType, sourceId);
+        for (const sourceId of sourceIds)
+            validateSourceId(dto.sourceType, sourceId);
         const manager = this.dataSource.manager;
-        const sources = await this.readReadableSources(manager, dto.sourceType, sourceIds, userId);
-        const readableIds = sourceIds.filter((sourceId) => sources.has(this.sourceKey(sourceId)));
-        const comments = await this.readCommentCounts(manager, dto.sourceType, readableIds);
+        const sources = await this.readReadableSources(
+            manager,
+            dto.sourceType,
+            sourceIds,
+            userId,
+        );
+        const readableIds = sourceIds.filter((sourceId) =>
+            sources.has(this.sourceKey(sourceId)),
+        );
+        const comments = await this.readCommentCounts(
+            manager,
+            dto.sourceType,
+            readableIds,
+        );
         const targetIds = [
             ...new Set(
                 readableIds
-                    .map((sourceId) => sources.get(this.sourceKey(sourceId))!.targetId)
-                    .filter((targetId): targetId is number => targetId !== null),
+                    .map(
+                        (sourceId) =>
+                            sources.get(this.sourceKey(sourceId))!.targetId,
+                    )
+                    .filter(
+                        (targetId): targetId is number => targetId !== null,
+                    ),
             ),
         ];
         const totals = await this.readMetricTotals(manager, targetIds);
         const states = await this.readViewerStates(manager, targetIds, userId);
         return {
             items: readableIds.map((sourceId) => {
-                const targetId = sources.get(this.sourceKey(sourceId))!.targetId;
-                const total = targetId === null ? undefined : totals.get(targetId);
-                const state = targetId === null ? undefined : states.get(targetId);
+                const targetId = sources.get(
+                    this.sourceKey(sourceId),
+                )!.targetId;
+                const total =
+                    targetId === null ? undefined : totals.get(targetId);
+                const state =
+                    targetId === null ? undefined : states.get(targetId);
                 return {
                     sourceType: dto.sourceType,
                     sourceId,
@@ -316,42 +434,87 @@ export class StatisticsService {
             fromInstant = parseStatisticsInstant(dto.from);
             toInstant = parseStatisticsInstant(dto.to);
         } catch {
-            throw new BadRequestException("Statistics interval must be positive and at most 366 days");
+            throw new BadRequestException(
+                "Statistics interval must be positive and at most 366 days",
+            );
         }
         const from = fromInstant.date;
         const to = toInstant.date;
-        if (fromInstant.epochMicros >= toInstant.epochMicros || toInstant.epochMicros - fromInstant.epochMicros > 366n * 86_400_000_000n)
-            throw new BadRequestException("Statistics interval must be positive and at most 366 days");
-        if (!Object.values(StatisticsMetricCode).includes(dto.metric) || !Object.values(StatisticsGranularity).includes(dto.granularity))
-            throw new BadRequestException("Unsupported statistics metric or granularity");
+        if (
+            fromInstant.epochMicros >= toInstant.epochMicros ||
+            toInstant.epochMicros - fromInstant.epochMicros >
+                366n * 86_400_000_000n
+        )
+            throw new BadRequestException(
+                "Statistics interval must be positive and at most 366 days",
+            );
+        if (
+            !Object.values(StatisticsMetricCode).includes(dto.metric) ||
+            !Object.values(StatisticsGranularity).includes(dto.granularity)
+        )
+            throw new BadRequestException(
+                "Unsupported statistics metric or granularity",
+            );
 
         const manager = this.dataSource.manager;
-        const { targetId } = await this.readReadableSource(manager, dto, userId);
+        const { targetId } = await this.readReadableSource(
+            manager,
+            dto,
+            userId,
+        );
         const first = floorUtc(from, dto.granularity);
-        const last = floorUtc(statisticsInstantAtMicros(toInstant.epochMicros - 1n).date, dto.granularity);
+        const last = floorUtc(
+            statisticsInstantAtMicros(toInstant.epochMicros - 1n).date,
+            dto.granularity,
+        );
         const starts: Date[] = [];
-        for (let bucket = first; bucket <= last; bucket = addBucket(bucket, dto.granularity)) starts.push(bucket);
-        const values = new Map(starts.map((bucket) => [bucket.toISOString(), 0]));
-        const bucketStartMicros = (bucket: Date) => BigInt(bucket.getTime()) * 1_000n;
-        const interior = starts.filter((bucket) =>
-            bucketStartMicros(bucket) >= fromInstant.epochMicros &&
-            bucketStartMicros(addBucket(bucket, dto.granularity)) <= toInstant.epochMicros,
+        for (
+            let bucket = first;
+            bucket <= last;
+            bucket = addBucket(bucket, dto.granularity)
+        )
+            starts.push(bucket);
+        const values = new Map(
+            starts.map((bucket) => [bucket.toISOString(), 0]),
+        );
+        const bucketStartMicros = (bucket: Date) =>
+            BigInt(bucket.getTime()) * 1_000n;
+        const interior = starts.filter(
+            (bucket) =>
+                bucketStartMicros(bucket) >= fromInstant.epochMicros &&
+                bucketStartMicros(addBucket(bucket, dto.granularity)) <=
+                    toInstant.epochMicros,
         );
         let edgeRanges: Array<[string, string]>;
-        if (!interior.length) edgeRanges = [[fromInstant.mysql, toInstant.mysql]];
+        if (!interior.length)
+            edgeRanges = [[fromInstant.mysql, toInstant.mysql]];
         else {
             edgeRanges = [];
             const interiorStartMicros = bucketStartMicros(interior[0]);
-            const interiorEndMicros = bucketStartMicros(addBucket(interior[interior.length - 1], dto.granularity));
+            const interiorEndMicros = bucketStartMicros(
+                addBucket(interior[interior.length - 1], dto.granularity),
+            );
             if (fromInstant.epochMicros < interiorStartMicros)
-                edgeRanges.push([fromInstant.mysql, statisticsInstantAtMicros(interiorStartMicros).mysql]);
+                edgeRanges.push([
+                    fromInstant.mysql,
+                    statisticsInstantAtMicros(interiorStartMicros).mysql,
+                ]);
             if (interiorEndMicros < toInstant.epochMicros)
-                edgeRanges.push([statisticsInstantAtMicros(interiorEndMicros).mysql, toInstant.mysql]);
+                edgeRanges.push([
+                    statisticsInstantAtMicros(interiorEndMicros).mysql,
+                    toInstant.mysql,
+                ]);
         }
 
         if (targetId !== null && interior.length) {
-            const hourFrom = statisticsInstantAtMicros(bucketStartMicros(interior[0])).mysql;
-            const hourTo = statisticsInstantAtMicros(bucketStartMicros(addBucket(interior[interior.length - 1], dto.granularity))).mysql;
+            const hourFrom = statisticsInstantAtMicros(
+                bucketStartMicros(interior[0]),
+            ).mysql;
+            const hourTo = statisticsInstantAtMicros(
+                bucketStartMicros(
+                    addBucket(interior[interior.length - 1], dto.granularity),
+                ),
+            ).mysql;
             const rows = await manager.query(
                 `SELECT bucketStart, SUM(metricValue) AS metricValue FROM metric_hour
                 WHERE targetId = ? AND metricCode = ? AND bucketStart >= ? AND bucketStart < ?
@@ -359,15 +522,24 @@ export class StatisticsService {
                 [targetId, dto.metric, hourFrom, hourTo],
             );
             for (const row of rows) {
-                const bucket = floorUtc(new Date(row.bucketStart), dto.granularity).toISOString();
-                values.set(bucket, (values.get(bucket) ?? 0) + assertSafeCount(row.metricValue));
+                const bucket = floorUtc(
+                    new Date(row.bucketStart),
+                    dto.granularity,
+                ).toISOString();
+                values.set(
+                    bucket,
+                    (values.get(bucket) ?? 0) +
+                        assertSafeCount(row.metricValue),
+                );
             }
         }
         for (const [edgeFrom, edgeTo] of targetId === null ? [] : edgeRanges) {
             const rows = await manager.query(
-                `SELECT ${dto.granularity === StatisticsGranularity.HOUR
-                    ? "DATE_FORMAT(occurredAt, '%Y-%m-%d %H:00:00')"
-                    : "DATE_FORMAT(occurredAt, '%Y-%m-%d 00:00:00')"} AS bucketStart,
+                `SELECT ${
+                    dto.granularity === StatisticsGranularity.HOUR
+                        ? "DATE_FORMAT(occurredAt, '%Y-%m-%d %H:00:00')"
+                        : "DATE_FORMAT(occurredAt, '%Y-%m-%d 00:00:00')"
+                } AS bucketStart,
                     SUM(${this.metricExpression(dto.metric)}) AS metricValue
                 FROM statistics_event WHERE targetId = ? AND projectionState = 'done' AND occurredAt >= ? AND occurredAt < ?
                   AND (eventKind = 'view.recorded' OR eventKind IN ('like.added', 'like.removed'))
@@ -375,7 +547,10 @@ export class StatisticsService {
                 [targetId, edgeFrom, edgeTo],
             );
             for (const row of rows) {
-                const bucket = floorUtc(new Date(`${row.bucketStart}Z`), dto.granularity).toISOString();
+                const bucket = floorUtc(
+                    new Date(`${row.bucketStart}Z`),
+                    dto.granularity,
+                ).toISOString();
                 values.set(bucket, assertSafeCount(row.metricValue));
             }
         }
@@ -386,17 +561,24 @@ export class StatisticsService {
             from: fromInstant.iso,
             to: toInstant.iso,
             granularity: dto.granularity,
-            buckets: starts.map((bucket) => ({ start: isoUtc(bucket), value: values.get(bucket.toISOString())! })),
+            buckets: starts.map((bucket) => ({
+                start: isoUtc(bucket),
+                value: values.get(bucket.toISOString())!,
+            })),
             ...(await this.freshness(manager, targetId ?? undefined)),
         };
     }
 
     private metricExpression(metric: StatisticsMetricCode) {
         switch (metric) {
-            case StatisticsMetricCode.VIEWS: return "eventKind = 'view.recorded'";
-            case StatisticsMetricCode.LIKES_ADDED: return "eventKind = 'like.added'";
-            case StatisticsMetricCode.LIKES_REMOVED: return "eventKind = 'like.removed'";
-            case StatisticsMetricCode.LIKE_CREDIT: return "eventKind = 'like.added' AND firstLikeCredit = 1";
+            case StatisticsMetricCode.VIEWS:
+                return "eventKind = 'view.recorded'";
+            case StatisticsMetricCode.LIKES_ADDED:
+                return "eventKind = 'like.added'";
+            case StatisticsMetricCode.LIKES_REMOVED:
+                return "eventKind = 'like.removed'";
+            case StatisticsMetricCode.LIKE_CREDIT:
+                return "eventKind = 'like.added' AND firstLikeCredit = 1";
         }
     }
 
@@ -411,9 +593,15 @@ export class StatisticsService {
         viewerId?: string,
     ): Promise<ReadableSource> {
         validateSourceId(dto.sourceType, dto.sourceId);
-        const sources = await this.readReadableSources(manager, dto.sourceType, [dto.sourceId], viewerId);
+        const sources = await this.readReadableSources(
+            manager,
+            dto.sourceType,
+            [dto.sourceId],
+            viewerId,
+        );
         const source = sources.get(this.sourceKey(dto.sourceId));
-        if (!source) throw new NotFoundException("Source not found or inaccessible");
+        if (!source)
+            throw new NotFoundException("Source not found or inaccessible");
         return source;
     }
 
@@ -433,12 +621,21 @@ export class StatisticsService {
         const queryIds = [...sourceIds];
         const add = (row: any) => {
             const targetId =
-                row.statisticsTargetId === null || row.statisticsTargetId === undefined
+                row.statisticsTargetId === null ||
+                row.statisticsTargetId === undefined
                     ? null
                     : Number(row.statisticsTargetId);
-            if (targetId !== null && (!Number.isSafeInteger(targetId) || targetId < 1))
-                throw new Error("Statistics target id is outside the safe numeric range");
-            readable.set(this.sourceKey(row.id), { sourceId: row.id, targetId });
+            if (
+                targetId !== null &&
+                (!Number.isSafeInteger(targetId) || targetId < 1)
+            )
+                throw new Error(
+                    "Statistics target id is outside the safe numeric range",
+                );
+            readable.set(this.sourceKey(row.id), {
+                sourceId: row.id,
+                targetId,
+            });
         };
 
         if (sourceType === StatisticsSourceType.GAME) {
@@ -465,9 +662,17 @@ export class StatisticsService {
                 FROM activity WHERE id IN (?)`,
                 [queryIds],
             );
-            for (const row of await this.filterAccessibleActivities(manager, rows, viewerId)) add(row);
+            for (const row of await this.filterAccessibleActivities(
+                manager,
+                rows,
+                viewerId,
+            ))
+                add(row);
         } else {
-            const rootType = sourceType.replace("_comment", "") as NotificationRootType;
+            const rootType = sourceType.replace(
+                "_comment",
+                "",
+            ) as NotificationRootType;
             if (!["post", "review", "activity"].includes(rootType))
                 throw new BadRequestException("Unsupported source type");
             const rows = await manager.query(
@@ -507,10 +712,28 @@ export class StatisticsService {
         const achievementActivityIds = distinct(
             rows.map((row) => row.obtainedGameAchievementActivityId),
         );
-        const posts = await this.readAccessibleContentIds(manager, "post", postIds, viewerId);
-        const reviews = await this.readAccessibleContentIds(manager, "review", reviewIds, viewerId);
-        const collections = await this.readAccessibleCollectionIds(manager, collectionIds, viewerId);
-        const entries = await this.readAccessibleCollectionEntryIds(manager, entryIds, viewerId);
+        const posts = await this.readAccessibleContentIds(
+            manager,
+            "post",
+            postIds,
+            viewerId,
+        );
+        const reviews = await this.readAccessibleContentIds(
+            manager,
+            "review",
+            reviewIds,
+            viewerId,
+        );
+        const collections = await this.readAccessibleCollectionIds(
+            manager,
+            collectionIds,
+            viewerId,
+        );
+        const entries = await this.readAccessibleCollectionEntryIds(
+            manager,
+            entryIds,
+            viewerId,
+        );
         const achievementActivities =
             await this.readAccessibleObtainedGameAchievementActivityIds(
                 manager,
@@ -521,8 +744,10 @@ export class StatisticsService {
             (row) =>
                 (!row.postId || posts.has(String(row.postId))) &&
                 (!row.reviewId || reviews.has(String(row.reviewId))) &&
-                (!row.collectionId || collections.has(String(row.collectionId))) &&
-                (!row.collectionEntryId || entries.has(String(row.collectionEntryId))) &&
+                (!row.collectionId ||
+                    collections.has(String(row.collectionId))) &&
+                (!row.collectionEntryId ||
+                    entries.has(String(row.collectionEntryId))) &&
                 (!row.obtainedGameAchievementActivityId ||
                     achievementActivities.has(
                         String(row.obtainedGameAchievementActivityId),
@@ -545,7 +770,10 @@ export class StatisticsService {
             return new Set(rows.map((row: any) => String(row.id)));
         }
         if (contentType === "review") {
-            const rows = await manager.query("SELECT id FROM review WHERE id IN (?)", [ids]);
+            const rows = await manager.query(
+                "SELECT id FROM review WHERE id IN (?)",
+                [ids],
+            );
             return new Set(rows.map((row: any) => String(row.id)));
         }
         const rows = await manager.query(
@@ -553,7 +781,11 @@ export class StatisticsService {
             FROM activity WHERE id IN (?)`,
             [ids],
         );
-        const accessible = await this.filterAccessibleActivities(manager, rows, viewerId);
+        const accessible = await this.filterAccessibleActivities(
+            manager,
+            rows,
+            viewerId,
+        );
         return new Set(accessible.map((row: any) => String(row.id)));
     }
 
@@ -618,7 +850,8 @@ export class StatisticsService {
         sourceIds: ReadonlyArray<string | number>,
     ): Promise<Map<string, number>> {
         const counts = new Map<string, number>();
-        for (const sourceId of sourceIds) counts.set(this.sourceKey(sourceId), 0);
+        for (const sourceId of sourceIds)
+            counts.set(this.sourceKey(sourceId), 0);
         if (
             !sourceIds.length ||
             ![
@@ -637,13 +870,20 @@ export class StatisticsService {
         );
         for (const row of rows) {
             const key = this.sourceKey(row.sourceId);
-            if (counts.has(key)) counts.set(key, assertSafeCount(row.commentsCount));
+            if (counts.has(key))
+                counts.set(key, assertSafeCount(row.commentsCount));
         }
         return counts;
     }
 
-    private async readMetricTotals(manager: EntityManager, targetIds: number[]) {
-        const totals = new Map<number, { viewsCount: number; likesCount: number }>();
+    private async readMetricTotals(
+        manager: EntityManager,
+        targetIds: number[],
+    ) {
+        const totals = new Map<
+            number,
+            { viewsCount: number; likesCount: number }
+        >();
         for (const targetId of targetIds)
             totals.set(targetId, { viewsCount: 0, likesCount: 0 });
         if (!targetIds.length) return totals;
@@ -668,7 +908,10 @@ export class StatisticsService {
         targetIds: number[],
         userId?: string,
     ) {
-        const states = new Map<number, { isLiked: boolean; isViewed: boolean }>();
+        const states = new Map<
+            number,
+            { isLiked: boolean; isViewed: boolean }
+        >();
         for (const targetId of targetIds)
             states.set(targetId, { isLiked: false, isViewed: false });
         if (!userId || !targetIds.length) return states;
@@ -695,10 +938,13 @@ export class StatisticsService {
             FROM statistics_event WHERE projectionState IN ('pending', 'failed')${targetFilter}`,
             parameters,
         );
-        const oldest = row.oldestPendingAt ? new Date(row.oldestPendingAt).getTime() : null;
+        const oldest = row.oldestPendingAt
+            ? new Date(row.oldestPendingAt).getTime()
+            : null;
         return {
             asOf: new Date().toISOString(),
-            projectionLagSeconds: oldest === null ? 0 : Math.max(0, (Date.now() - oldest) / 1000),
+            projectionLagSeconds:
+                oldest === null ? 0 : Math.max(0, (Date.now() - oldest) / 1000),
             hasFailedEvents: Number(row.failedCount || 0) > 0,
             historyComplete: true,
             completeSince: null,
@@ -716,28 +962,64 @@ export class StatisticsService {
         let rootType = String(dto.sourceType);
         let rootId = String(dto.sourceId);
         if (dto.sourceType === StatisticsSourceType.GAME) {
-            const [game] = await manager.query("SELECT id FROM game WHERE id = ? FOR UPDATE", [dto.sourceId]);
-            if (!game) throw new NotFoundException("Source not found or inaccessible");
-        } else if ([StatisticsSourceType.POST, StatisticsSourceType.REVIEW, StatisticsSourceType.ACTIVITY].includes(dto.sourceType)) {
-            const root = await lockNotificationRoot(manager, dto.sourceType as NotificationRootType, String(dto.sourceId), access);
-            if (!root) throw new NotFoundException("Source not found or inaccessible");
+            const [game] = await manager.query(
+                "SELECT id FROM game WHERE id = ? FOR UPDATE",
+                [dto.sourceId],
+            );
+            if (!game)
+                throw new NotFoundException("Source not found or inaccessible");
+        } else if (
+            [
+                StatisticsSourceType.POST,
+                StatisticsSourceType.REVIEW,
+                StatisticsSourceType.ACTIVITY,
+            ].includes(dto.sourceType)
+        ) {
+            const root = await lockNotificationRoot(
+                manager,
+                dto.sourceType as NotificationRootType,
+                String(dto.sourceId),
+                access,
+            );
+            if (!root)
+                throw new NotFoundException("Source not found or inaccessible");
             ownerUserId = root.profileUserId;
         } else {
-            const rootTypeValue = dto.sourceType.replace("_comment", "") as NotificationRootType;
-            if (!["post", "review", "activity"].includes(rootTypeValue)) throw new BadRequestException("Unsupported source type");
+            const rootTypeValue = dto.sourceType.replace(
+                "_comment",
+                "",
+            ) as NotificationRootType;
+            if (!["post", "review", "activity"].includes(rootTypeValue))
+                throw new BadRequestException("Unsupported source type");
             const table = sourceTables[dto.sourceType].table;
-            const [comment] = await manager.query(`SELECT ${rootTypeValue}Id AS rootId FROM ${table} WHERE id = ?`, [dto.sourceId]);
-            if (!comment) throw new NotFoundException("Source not found or inaccessible");
+            const [comment] = await manager.query(
+                `SELECT ${rootTypeValue}Id AS rootId FROM ${table} WHERE id = ?`,
+                [dto.sourceId],
+            );
+            if (!comment)
+                throw new NotFoundException("Source not found or inaccessible");
             rootId = comment.rootId;
             rootType = rootTypeValue;
-            const locked = await lockNotificationComment(manager, rootTypeValue, rootId, String(dto.sourceId), access);
-            if (!locked) throw new NotFoundException("Source not found or inaccessible");
+            const locked = await lockNotificationComment(
+                manager,
+                rootTypeValue,
+                rootId,
+                String(dto.sourceId),
+                access,
+            );
+            if (!locked)
+                throw new NotFoundException("Source not found or inaccessible");
             ownerUserId = locked.profileUserId;
         }
         const targetId = initialize
-            ? await ensureStatisticsTarget(manager, dto.sourceType, dto.sourceId)
+            ? await ensureStatisticsTarget(
+                  manager,
+                  dto.sourceType,
+                  dto.sourceId,
+              )
             : null;
-        if (!targetId) throw new NotFoundException("Source not found or inaccessible");
+        if (!targetId)
+            throw new NotFoundException("Source not found or inaccessible");
         return { targetId, ownerUserId, rootType, rootId };
     }
 }

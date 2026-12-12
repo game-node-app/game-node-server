@@ -5,7 +5,7 @@ import { AppModule } from "./app.module";
 import { ValidationPipe, VersioningType } from "@nestjs/common";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import { Cache } from "@nestjs/cache-manager";
-import { NestExpressApplication } from "@nestjs/platform-express";
+import type { NestExpressApplication } from "@nestjs/platform-express";
 import duration from "dayjs/plugin/duration";
 import dayjs from "dayjs";
 import { publicImagesDir } from "./utils/constants";

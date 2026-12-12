@@ -6,6 +6,7 @@ import {
     OneToMany,
     PrimaryGeneratedColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { BaseEntity } from "../../utils/db/base.entity";
 import { Profile } from "../../profile/entities/profile.entity";
 import { YearRecapPlayedGame } from "./year-recap-played-game.entity";
@@ -40,7 +41,7 @@ export class YearRecap extends BaseEntity {
     @ManyToOne(() => Profile, {
         onDelete: "CASCADE",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
     @Column({
         nullable: false,
     })
@@ -112,21 +113,21 @@ export class YearRecap extends BaseEntity {
             cascade: true,
         },
     )
-    playedGames: YearRecapPlayedGame[];
+    playedGames: Relation<YearRecapPlayedGame[]>;
     @OneToMany(() => YearRecapGenre, (genre) => genre.recap, {
         cascade: true,
     })
-    genres: YearRecapGenre[];
+    genres: Relation<YearRecapGenre[]>;
     @OneToMany(() => YearRecapTheme, (theme) => theme.recap, {
         cascade: true,
     })
-    themes: YearRecapTheme[];
+    themes: Relation<YearRecapTheme[]>;
     @OneToMany(() => YearRecapMode, (mode) => mode.recap, {
         cascade: true,
     })
-    modes: YearRecapMode[];
+    modes: Relation<YearRecapMode[]>;
     @OneToMany(() => YearRecapPlatform, (platform) => platform.recap, {
         cascade: true,
     })
-    platforms: YearRecapPlatform[];
+    platforms: Relation<YearRecapPlatform[]>;
 }

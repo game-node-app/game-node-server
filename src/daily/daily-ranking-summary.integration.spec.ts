@@ -1,10 +1,6 @@
 import "reflect-metadata";
 import { randomUUID } from "node:crypto";
-import {
-    INestApplication,
-    ValidationPipe,
-    VersioningType,
-} from "@nestjs/common";
+import { ValidationPipe, VersioningType } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { seconds, ThrottlerModule } from "@nestjs/throttler";
 import request from "supertest";
@@ -22,10 +18,11 @@ import {
     addDays,
     dailyToday,
     DailyMode,
-    DailyPuzzleKind,
     DailyStatus,
     mondayOf,
 } from "./daily.constants";
+import type { INestApplication } from "@nestjs/common";
+import type { DailyPuzzleKind } from "./daily.constants";
 
 // Its own fixture range: below the ranking spec's 950000, above the controller spec's 900000.
 const FIXTURE_NUMBER = 940_000;

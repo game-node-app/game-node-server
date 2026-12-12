@@ -13,11 +13,12 @@ import {
 } from "@nestjs/common";
 import { ApiTags } from "@nestjs/swagger";
 import { AuthGuard } from "../auth/auth.guard";
-import { Session, SessionContainer } from "../auth/session.decorator";
+import { Session } from "../auth/session.decorator";
 import { LibraryViewsService } from "./library-views.service";
 import { CreateLibraryViewDto } from "./dto/create-library-view.dto";
 import { UpdateLibraryViewDto } from "./dto/update-library-view.dto";
 import { UpdateLibraryViewOrderDto } from "./dto/update-library-view-order.dto";
+import type { SessionContainer } from "../auth/session.decorator";
 
 @Controller("libraries/views")
 @ApiTags("library-views")

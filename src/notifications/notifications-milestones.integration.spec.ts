@@ -12,10 +12,8 @@ import { NotificationOutbox } from "./entity/notification-outbox.entity";
 import { NotificationInbox } from "./entity/notification-inbox.entity";
 import { Profile } from "../profile/entities/profile.entity";
 import { validateNotificationIntent } from "./notifications-outbox.service";
-import {
-    AWARDS_MILESTONES,
-    NotificationEventIntent,
-} from "./notifications.types";
+import { AWARDS_MILESTONES } from "./notifications.types";
+import type { NotificationEventIntent } from "./notifications.types";
 
 describe("Awards, Recap and goal notifications (integration)", () => {
     let dataSource: DataSource;

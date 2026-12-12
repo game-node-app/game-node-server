@@ -4,7 +4,7 @@ import { of } from "rxjs";
 import { setCacheManager } from "../../../utils/cacheable";
 import { IgdbAuthService } from "../auth/igdb-auth.service";
 import { IgdbOutboundBudgetService } from "../catalog/igdb-outbound-budget.service";
-import { IGDBTimeToBeatPlaytime } from "../igdb.types";
+import type { IGDBTimeToBeatPlaytime } from "../igdb.types";
 import { IgdbPlaytimeSyncService } from "./igdb-playtime-sync.service";
 
 const ttbRow = (gameId: number): IGDBTimeToBeatPlaytime => ({

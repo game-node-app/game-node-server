@@ -7,13 +7,14 @@ import {
     PrimaryColumn,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import {
     AchievementCategory,
-    AchievementIcon,
     AchievementStatus,
 } from "../achievements.constants";
 import { AchievementEvent } from "./achievement-event.entity";
 import { AchievementTier } from "./achievement-tier.entity";
+import type { AchievementIcon } from "../achievements.constants";
 
 /**
  * An achievement, as edited by admins/editors. Its id is the stable slug.
@@ -40,7 +41,7 @@ export class AchievementDefinition {
     @Column({ type: "datetime", nullable: true })
     endsAt: Date | null;
     @ManyToOne(() => AchievementEvent, { nullable: true })
-    event: AchievementEvent | null;
+    event: Relation<AchievementEvent> | null;
     @Column({ type: "varchar", length: 36, nullable: true })
     eventId: string | null;
     @Column({ type: "json" })
@@ -54,7 +55,7 @@ export class AchievementDefinition {
     @OneToMany(() => AchievementTier, (tier) => tier.definition, {
         cascade: ["insert"],
     })
-    tiers: AchievementTier[];
+    tiers: Relation<AchievementTier[]>;
     @CreateDateColumn()
     createdAt: Date;
     @UpdateDateColumn()

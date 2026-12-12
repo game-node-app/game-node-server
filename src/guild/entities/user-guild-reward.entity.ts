@@ -6,6 +6,7 @@ import {
     PrimaryGeneratedColumn,
     Unique,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Profile } from "../../profile/entities/profile.entity";
 import { GuildReward } from "./guild-reward.entity";
 
@@ -22,7 +23,7 @@ export class UserGuildReward {
         referencedColumnName: "userId",
         foreignKeyConstraintName: "FK_user_guild_reward_profile",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
 
     @Column({ type: "varchar", length: 36 })
     profileUserId: string;
@@ -32,7 +33,7 @@ export class UserGuildReward {
         name: "rewardId",
         foreignKeyConstraintName: "FK_user_guild_reward_reward",
     })
-    reward: GuildReward;
+    reward: Relation<GuildReward>;
 
     @Column({ type: "varchar", length: 36 })
     rewardId: string;

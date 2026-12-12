@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner } from "typeorm";
+import type { MigrationInterface, QueryRunner } from "typeorm";
 
 /** Covers period totals for callers that filter only by profile user. */
 export class AddPlaytimeHistoryProfilePeriod1795200000000

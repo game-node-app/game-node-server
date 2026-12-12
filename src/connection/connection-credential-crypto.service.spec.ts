@@ -6,7 +6,8 @@ import { UserConnectionCredential } from "./entity/user-connection-credential.en
 import * as crypto from "node:crypto";
 
 describe("ConnectionCredentialCryptoService & ConnectionCredentialService", () => {
-    const validHexKey = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const validHexKey =
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     const validBase64Key = Buffer.from(
         "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
         "hex",
@@ -38,7 +39,10 @@ describe("ConnectionCredentialCryptoService & ConnectionCredentialService", () =
             } as unknown as ConfigService);
             service.onModuleInit();
 
-            const message = JSON.stringify({ token: "xsts-token", uhs: "12345" });
+            const message = JSON.stringify({
+                token: "xsts-token",
+                uhs: "12345",
+            });
             const encrypted = service.encrypt(message);
             const decrypted = service.decrypt(encrypted);
             expect(decrypted).toEqual(message);
@@ -108,7 +112,8 @@ describe("ConnectionCredentialCryptoService & ConnectionCredentialService", () =
             );
 
             const badHexService = new ConnectionCredentialCryptoService({
-                get: () => "0123456789abcdefzzzzzzzz0123456789abcdef0123456789abcdef0123456789",
+                get: () =>
+                    "0123456789abcdefzzzzzzzz0123456789abcdef0123456789abcdef0123456789",
             } as unknown as ConfigService);
             expect(() => badHexService.onModuleInit()).toThrow(
                 /must resolve to 32 bytes/,
@@ -140,7 +145,9 @@ describe("ConnectionCredentialCryptoService & ConnectionCredentialService", () =
         });
 
         it("should save encrypted credentials and handle metadata", async () => {
-            credentialRepo.save.mockImplementation(async (entity: any) => entity);
+            credentialRepo.save.mockImplementation(
+                async (entity: any) => entity,
+            );
 
             const expires = new Date();
             await service.saveCredentials(42, {
@@ -156,17 +163,19 @@ describe("ConnectionCredentialCryptoService & ConnectionCredentialService", () =
             expect(savedArg.accessTokenEncrypted).toBeDefined();
             expect(savedArg.accessTokenEncrypted).not.toBe("access-token-123");
             expect(savedArg.refreshTokenEncrypted).toBeDefined();
-            expect(savedArg.refreshTokenEncrypted).not.toBe("refresh-token-456");
+            expect(savedArg.refreshTokenEncrypted).not.toBe(
+                "refresh-token-456",
+            );
             expect(savedArg.expiresAt).toEqual(expires);
             expect(savedArg.providerMetadataEncrypted).toBeDefined();
 
             // Decrypting the saved fields should match
-            expect(
-                cryptoService.decrypt(savedArg.accessTokenEncrypted),
-            ).toBe("access-token-123");
-            expect(
-                cryptoService.decrypt(savedArg.refreshTokenEncrypted),
-            ).toBe("refresh-token-456");
+            expect(cryptoService.decrypt(savedArg.accessTokenEncrypted)).toBe(
+                "access-token-123",
+            );
+            expect(cryptoService.decrypt(savedArg.refreshTokenEncrypted)).toBe(
+                "refresh-token-456",
+            );
             expect(
                 JSON.parse(
                     cryptoService.decrypt(savedArg.providerMetadataEncrypted),
@@ -181,7 +190,9 @@ describe("ConnectionCredentialCryptoService & ConnectionCredentialService", () =
 
             const encAccess = cryptoService.encrypt("access-abc");
             const encRefresh = cryptoService.encrypt("refresh-def");
-            const encMeta = cryptoService.encrypt(JSON.stringify({ uhs: "uhs-1" }));
+            const encMeta = cryptoService.encrypt(
+                JSON.stringify({ uhs: "uhs-1" }),
+            );
             const date = new Date();
 
             credentialRepo.findOne.mockResolvedValueOnce({
@@ -206,7 +217,9 @@ describe("ConnectionCredentialCryptoService & ConnectionCredentialService", () =
 
         it("should delete credentials by connectionId", async () => {
             await service.deleteCredentials(42);
-            expect(credentialRepo.delete).toHaveBeenCalledWith({ connectionId: 42 });
+            expect(credentialRepo.delete).toHaveBeenCalledWith({
+                connectionId: 42,
+            });
         });
     });
 });

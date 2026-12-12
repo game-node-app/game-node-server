@@ -3,7 +3,7 @@ import { GogConnectionAuthProvider } from "../sync/gog/gog-connection-auth.provi
 import { AmazonSyncModule } from "../sync/amazon/amazon-sync.module";
 import { AmazonConnectionAuthProvider } from "../sync/amazon/amazon-connection-auth.provider";
 import { PlayerDataModule } from "../sync/player-data/player-data.module";
-import { forwardRef, Module, OnModuleInit } from "@nestjs/common";
+import { forwardRef, Module } from "@nestjs/common";
 import { ConnectionsService } from "./connections.service";
 import { ConnectionsController } from "./connections.controller";
 import { TypeOrmModule } from "@nestjs/typeorm";
@@ -34,6 +34,7 @@ import { CollectionEntry } from "../collections/collections-entries/entities/col
 import { PlayerConnectionSync } from "../sync/player-data/entity/player-connection-sync.entity";
 import { ImporterProcessedEntry } from "../importer/entity/importer-processed-entry.entity";
 import { ImporterIgnoredEntry } from "../importer/entity/importer-ignored-entry.entity";
+import type { OnModuleInit } from "@nestjs/common";
 
 @Module({
     imports: [

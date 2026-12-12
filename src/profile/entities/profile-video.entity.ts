@@ -6,6 +6,7 @@ import {
     PrimaryGeneratedColumn,
     Unique,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import type { ProfileImageIdentifier } from "../dto/update-profile-image.dto";
 import { Profile } from "./profile.entity";
 
@@ -33,7 +34,7 @@ export class ProfileVideo {
         referencedColumnName: "userId",
         foreignKeyConstraintName: "FK_profile_video_profile",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
 
     @Column({ type: "varchar", length: 16 })
     type: ProfileImageIdentifier;

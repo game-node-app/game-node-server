@@ -1,5 +1,6 @@
-import { Request, Response, NextFunction } from "express";
-import { Injectable, NestMiddleware, Logger } from "@nestjs/common";
+import type { Request, Response, NextFunction } from "express";
+import { Injectable, Logger } from "@nestjs/common";
+import type { NestMiddleware } from "@nestjs/common";
 
 @Injectable()
 export class LoggerMiddleware implements NestMiddleware {

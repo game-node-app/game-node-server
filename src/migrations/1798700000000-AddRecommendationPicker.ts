@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner } from "typeorm";
+import type { MigrationInterface, QueryRunner } from "typeorm";
 
 /** Persisted "not now" of the "What to play?" picker: hides a library game from it for 30 days. */
 export class AddRecommendationPicker1798700000000

@@ -14,7 +14,7 @@ import {
 } from "@nestjs/common";
 import { AuthGuard } from "../../auth/auth.guard";
 import { parseRoles } from "../../auth/auth.service";
-import { Session, SessionContainer } from "../../auth/session.decorator";
+import { Session } from "../../auth/session.decorator";
 import { ExternalGameService } from "./external-game.service";
 import { Roles } from "../../auth/roles.decorator";
 import { EUserRoles } from "../../utils/constants";
@@ -33,6 +33,7 @@ import {
     EPIC_NAMESPACE_FILL_JOB,
     EXTERNAL_GAME_MAPPING_QUEUE,
 } from "./external-game-mapping.constants";
+import type { SessionContainer } from "../../auth/session.decorator";
 
 @Controller("game/external")
 @UseGuards(AuthGuard)

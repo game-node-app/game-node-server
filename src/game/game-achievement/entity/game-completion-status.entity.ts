@@ -1,4 +1,5 @@
 import { Column, Entity, ManyToOne, PrimaryColumn } from "typeorm";
+import type { Relation } from "typeorm";
 import { Game } from "../../game-repository/entities/game.entity";
 import { Profile } from "../../../profile/entities/profile.entity";
 import { GameExternalGame } from "../../external-game/entity/game-external-game.entity";
@@ -18,12 +19,12 @@ export class GameCompletionStatus extends BaseEntity {
     @ManyToOne(() => GameExternalGame, {
         nullable: false,
     })
-    externalGame: GameExternalGame;
+    externalGame: Relation<GameExternalGame>;
     @ManyToOne(() => Profile, {
         onDelete: "CASCADE",
         nullable: false,
     })
-    profile: Profile;
+    profile: Relation<Profile>;
     @Column({ nullable: false, default: false })
     isCompleted: boolean;
     /**

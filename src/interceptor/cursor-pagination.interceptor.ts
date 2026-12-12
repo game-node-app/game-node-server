@@ -1,11 +1,13 @@
-import { CallHandler, ExecutionContext, NestInterceptor } from "@nestjs/common";
+import type {
+    CallHandler,
+    ExecutionContext,
+    NestInterceptor,
+} from "@nestjs/common";
 import { map, Observable } from "rxjs";
 import { buildCursorPaginationResponse } from "../utils/pagination/buildPaginationResponse";
-import {
-    PaginationResponseDto,
-    TPaginationData,
-} from "../utils/pagination/pagination-response.dto";
+import { PaginationResponseDto } from "../utils/pagination/pagination-response.dto";
 import { BaseCursorFindDto } from "../utils/base-cursor-find.dto";
+import type { TPaginationData } from "../utils/pagination/pagination-response.dto";
 
 /**
  * Cursor based implementation of {@link PaginationInterceptor} to handle cursor-based queries

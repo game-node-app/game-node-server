@@ -8,6 +8,7 @@ import {
     PrimaryGeneratedColumn,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Library } from "./library.entity";
 
 /**
@@ -26,7 +27,7 @@ export class LibraryView {
     @JoinColumn({
         foreignKeyConstraintName: "FK_library_view_library",
     })
-    library: Library;
+    library: Relation<Library>;
     @Column({
         nullable: false,
         type: "varchar",

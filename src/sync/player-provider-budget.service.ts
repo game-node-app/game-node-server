@@ -1,9 +1,10 @@
-import { Injectable, OnModuleInit } from "@nestjs/common";
+import { Injectable } from "@nestjs/common";
 import { InjectQueue } from "@nestjs/bullmq";
 import { Queue } from "bullmq";
 import { randomUUID } from "node:crypto";
 import { ProviderSyncError } from "./provider-sync.error";
 import { ConnectionProviderRegistry } from "../connection/connection-provider.registry";
+import type { OnModuleInit } from "@nestjs/common";
 
 export const PLAYER_PROVIDER_BUDGET_QUEUE = "player-provider-budget";
 const LEASE_MS = 90_000;

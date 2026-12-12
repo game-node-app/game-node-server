@@ -8,10 +8,7 @@ import {
 } from "@nestjs/common";
 import { createHash, randomUUID } from "node:crypto";
 import { DataSource, EntityManager, In } from "typeorm";
-import {
-    AchievementsProgressService,
-    GrantedTier,
-} from "../achievements/achievements-progress.service";
+import { AchievementsProgressService } from "../achievements/achievements-progress.service";
 import { AchievementStatus } from "../achievements/achievements.constants";
 import { AchievementDefinition } from "../achievements/entities/achievement-definition.entity";
 import { ObtainedAchievement } from "../achievements/entities/obtained-achievement.entity";
@@ -48,6 +45,7 @@ import {
 } from "./guild.constants";
 import { GuildRewardsService } from "./guild-rewards.service";
 import { GuildSealsService } from "./guild-seals.service";
+import type { GrantedTier } from "../achievements/achievements-progress.service";
 
 /** How many of the rotating pool are shown each São Paulo month. */
 const ROTATING_SHOWCASE_SIZE = 6;

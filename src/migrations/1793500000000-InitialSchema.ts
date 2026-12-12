@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner } from "typeorm";
+import type { MigrationInterface, QueryRunner } from "typeorm";
 
 // Consolidated schema for fresh installs, captured from MySQL 8.4. Later migrations go in this directory.
 const TABLES = [

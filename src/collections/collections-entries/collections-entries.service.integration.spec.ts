@@ -42,8 +42,8 @@ import { FindLibrarySummaryDto } from "./summary/dto/find-library-summary.dto";
 import {
     applyCollectionEntriesSort,
     buildCollectionEntriesQuery,
-    CollectionEntriesQueryParams,
 } from "./collection-entries-query.builder";
+import type { CollectionEntriesQueryParams } from "./collection-entries-query.builder";
 
 describe("CollectionsEntriesService permissions (MySQL)", () => {
     let source: DataSource;
@@ -1073,9 +1073,9 @@ describe("CollectionsEntriesService permissions (MySQL)", () => {
         });
 
         it("keeps startedAt optional and stores an ISO date-time", async () => {
-            await expect(transform(body)).resolves.toMatchObject({
-                startedAt: undefined,
-            });
+            // Bun's toMatchObject does not ignore an explicit `undefined` expectation.
+            const withoutStart = await transform(body);
+            expect(withoutStart.startedAt).toBeUndefined();
             await expect(
                 transform({ ...body, startedAt: null }),
             ).resolves.toMatchObject({ startedAt: null });

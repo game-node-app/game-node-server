@@ -2,12 +2,10 @@ import { EntityManager } from "typeorm";
 import { AsyncLeafLimiter } from "../../../sync/igdb/catalog/async-leaf-limiter";
 import { ConfigService } from "@nestjs/config";
 import { GameRepositoryCreateService } from "./game-repository-create.service";
-import { IGDBPartialGame } from "../game-repository.types";
+import type { IGDBPartialGame } from "../game-repository.types";
 import { Game } from "../entities/game.entity";
-import {
-    GameImportContext,
-    InvalidGameEntryError,
-} from "./game-import-context";
+import { InvalidGameEntryError } from "./game-import-context";
+import type { GameImportContext } from "./game-import-context";
 
 jest.mock("../../../statistics/statistics-target.repository", () => ({
     createStatisticsTarget: jest.fn().mockResolvedValue(1),
@@ -342,7 +340,9 @@ describe("IGDB source recency", () => {
             findOne: jest.fn().mockResolvedValue({ id: 1, checksum: "same" }),
             find: jest
                 .fn()
-                .mockResolvedValue([{ id: 1, gameLocalizations: localizations }]),
+                .mockResolvedValue([
+                    { id: 1, gameLocalizations: localizations },
+                ]),
             upsert: jest.fn(),
         };
         const service = new GameRepositoryCreateService({

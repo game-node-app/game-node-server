@@ -17,9 +17,9 @@ import { getGameCategoryName } from "../../game/game-repository/game-repository.
 import { CollectionEntryStatus } from "../../collections/collections-entries/collections-entries.constants";
 import {
     LIBRARY_VISIBILITY_LEVELS,
-    LibraryAccess,
     LibraryVisibility,
 } from "../../libraries/library-visibility.constants";
+import type { LibraryAccess } from "../../libraries/library-visibility.constants";
 
 interface YearRow {
     year: number | string;

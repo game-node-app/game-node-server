@@ -7,7 +7,7 @@ import {
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { Collection } from "./entities/collection.entity";
-import { FindOptionsRelations, In, Repository } from "typeorm";
+import { In, Repository } from "typeorm";
 import { CreateCollectionDto } from "./dto/create-collection.dto";
 import { UpdateCollectionDto } from "./dto/update-collection.dto";
 import { NotificationsLifecycleService } from "../notifications/notifications-lifecycle.service";
@@ -17,6 +17,7 @@ import { LibraryAccessService } from "../libraries/library-access.service";
 import { GuildQueueService } from "../guild/guild-queue/guild-queue.service";
 import { ContentTranslationQueueService } from "../translation/content-translation-queue.service";
 import { ContentTranslationSourceType } from "../translation/translation.registry";
+import type { FindOptionsRelations } from "typeorm";
 
 const FREE_COLLECTION_LIMIT = 5;
 

@@ -1,12 +1,12 @@
 import axios from "axios";
 import { BadRequestException, Injectable } from "@nestjs/common";
-import {
+import type {
     ConnectionProviderAuthStrategy,
     RedirectAuthCallbackResult,
     RedirectAuthInitParams,
     RedirectAuthInitResult,
 } from "../../connection/connection-provider.registry";
-import { ConnectionAuthState } from "../../connection/connection-auth-state.service";
+import type { ConnectionAuthState } from "../../connection/connection-auth-state.service";
 import {
     AMAZON_DEVICE_TYPE,
     AMAZON_REGISTER_URL,
@@ -17,7 +17,7 @@ import {
     parseAmazonCallbackUrl,
     parseAmazonRegisterResponse,
 } from "./amazon-protocol";
-import { AmazonRegistration } from "./amazon-sync.types";
+import type { AmazonRegistration } from "./amazon-sync.types";
 
 const REGISTER_TIMEOUT_MS = 15_000;
 const DEVICE_SERIAL_PATTERN = /^[0-9A-F]{32}$/;

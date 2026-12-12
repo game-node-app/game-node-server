@@ -299,7 +299,7 @@ still reject bodies over 1 MB with 413.
 
 1. Run the database migration before starting the API:
    ```bash
-   pnpm migration:run
+   bun run migration:run
    ```
    It applies `1796400000000-AddMcpAuditLog` (table `mcp_audit_log` and its
    index). Rollback drops the table; it is additive and does not touch existing

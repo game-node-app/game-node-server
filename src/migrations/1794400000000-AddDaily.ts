@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner } from "typeorm";
+import type { MigrationInterface, QueryRunner } from "typeorm";
 
 export class AddDaily1794400000000 implements MigrationInterface {
     async up(runner: QueryRunner): Promise<void> {

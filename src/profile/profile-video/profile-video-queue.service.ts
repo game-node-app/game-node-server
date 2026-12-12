@@ -2,10 +2,10 @@ import { InjectQueue } from "@nestjs/bullmq";
 import { Injectable } from "@nestjs/common";
 import { Queue } from "bullmq";
 import {
-    ProfileVideoJobData,
     PROFILE_VIDEO_JOB_NAME,
     PROFILE_VIDEO_QUEUE_NAME,
 } from "./profile-video.constants";
+import type { ProfileVideoJobData } from "./profile-video.constants";
 
 @Injectable()
 export class ProfileVideoQueueService {

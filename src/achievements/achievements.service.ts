@@ -7,14 +7,14 @@ import {
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { CACHE_MANAGER } from "@nestjs/cache-manager";
-import { Cache } from "cache-manager";
-import { FindOptionsOrder, In, Not, Repository } from "typeorm";
+import type { Cache } from "cache-manager";
+import { In, Not, Repository } from "typeorm";
 import { ObtainedAchievement } from "./entities/obtained-achievement.entity";
 import { AchievementDefinition } from "./entities/achievement-definition.entity";
 import { AchievementEvent } from "./entities/achievement-event.entity";
 import { AchievementProgress } from "./entities/achievement-progress.entity";
 import { Profile } from "../profile/entities/profile.entity";
-import { TPaginationData } from "../utils/pagination/pagination-response.dto";
+import type { TPaginationData } from "../utils/pagination/pagination-response.dto";
 import { listToPaginationData } from "../utils/pagination/listToPaginationData";
 import {
     GetAchievementsRequestDto,
@@ -42,6 +42,7 @@ import {
     effectiveWindow,
 } from "./achievements-progress.service";
 import { LibraryAccessService } from "../libraries/library-access.service";
+import type { FindOptionsOrder } from "typeorm";
 
 /** Metrics counted from library entries: their exact values describe the library itself. */
 const LIBRARY_METRICS = new Set(["library_games", "games_finished"]);

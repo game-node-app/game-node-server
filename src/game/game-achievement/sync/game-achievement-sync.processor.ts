@@ -21,7 +21,6 @@ import {
     GAME_ACHIEVEMENT_STEAM_JOB_NAME,
     GAME_ACHIEVEMENT_SYNC_QUEUE_NAME,
     GAME_ACHIEVEMENT_XBOX_JOB_NAME,
-    GameAchievementObtainedUpdateJob,
 } from "./game-achievement-sync.constants";
 import { GameObtainedAchievementService } from "../game-obtained-achievement.service";
 import { Processor } from "@nestjs/bullmq";
@@ -38,6 +37,7 @@ import { GameAchievementStatusService } from "../game-achievement-status.service
 import { UnsupportedGameAchievementSourceError } from "../game-achievement.errors";
 import { DataSource, EntityManager } from "typeorm";
 import { GuildQueueService } from "../../../guild/guild-queue/guild-queue.service";
+import type { GameAchievementObtainedUpdateJob } from "./game-achievement-sync.constants";
 
 @Processor(GAME_ACHIEVEMENT_SYNC_QUEUE_NAME)
 export class GameAchievementSyncProcessor extends WorkerHostProcessor {

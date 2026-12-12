@@ -20,14 +20,8 @@ test("the application module graph resolves without new forward-reference cycles
     expect(
         execFileSync(
             process.execPath,
-            [
-                "-r",
-                "ts-node/register/transpile-only",
-                "-r",
-                "tsconfig-paths/register",
-                "-e",
-                script,
-            ],
+            // Bun transpiles the required TypeScript itself; no register hooks needed.
+            ["-e", script],
             {
                 cwd: resolve(__dirname, "../../.."),
                 encoding: "utf8",

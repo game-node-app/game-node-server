@@ -11,7 +11,10 @@ import {
     unique: true,
 })
 @Index("IDX_notification_event_group", ["groupKey"])
-@Index("IDX_notification_event_recipient_group", ["recipientUserId", "groupKey"])
+@Index("IDX_notification_event_recipient_group", [
+    "recipientUserId",
+    "groupKey",
+])
 @Index("IDX_notification_event_group_actor", ["groupKey", "actorUserId"])
 @Index("IDX_notification_event_subject", ["subjectType", "subjectId"])
 @Index("IDX_notification_event_root", ["rootType", "rootId"])

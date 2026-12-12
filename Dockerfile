@@ -1,26 +1,32 @@
-FROM node:24
+# Bun only: tsc compiles, Bun runs. No Node binary anywhere in the image.
+FROM oven/bun:1-debian AS build
 WORKDIR /app
 
-# ffmpeg converts supporter profile videos; prlimit and nice come from util-linux/coreutils.
+COPY package.json bun.lock ./
+RUN bun install --frozen-lockfile
+
+COPY . .
+RUN rm -f .env && bun run build
+
+FROM oven/bun:1-debian
+WORKDIR /app
+
+# ffmpeg converts supporter profile videos; prlimit comes from util-linux, nice from coreutils.
+# curl backs Coolify's HTTP healthcheck, which runs inside the container.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg \
+    && apt-get install -y --no-install-recommends ffmpeg util-linux coreutils curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Keep dependencies inside the image instead of linking to the global worktree store.
-RUN corepack enable
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
-RUN pnpm install --frozen-lockfile --config.enable-global-virtual-store=false --store-dir=/tmp/pnpm-store \
-    && rm -rf /tmp/pnpm-store
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
+COPY --from=build /app/public ./public
+# Migrations run from source (`bun scripts/migrate.ts`), so the TS sources and the
+# tsconfig that enables decorator metadata ship with the image.
+COPY --from=build /app/src ./src
+COPY --from=build /app/scripts ./scripts
+COPY --from=build /app/data-source.ts ./data-source.ts
+COPY --from=build /app/tsconfig.json ./tsconfig.json
+COPY --from=build /app/package.json ./package.json
+COPY --from=build /app/bun.lock ./bun.lock
 
-# Copy source code
-COPY . .
-
-# Removes local .env to avoid conflict with docker-compose.yml
-RUN rm -f .env
-
-# Build app
-RUN pnpm build
-
-# Run node directly: a pnpm parent costs ~100 MB per container and sits between Docker's SIGTERM and Nest's shutdown hooks.
-# Heap cap comes from NODE_OPTIONS per Coolify resource so API cluster workers and the worker container stay within their cgroup limits.
-CMD ["node", "dist/src/main"]
+CMD ["bun", "dist/src/main.js"]

@@ -11,15 +11,12 @@ import {
     recordPlayerSyncStats,
 } from "../player-sync-attempt";
 import { providerFailure } from "../provider-sync.error";
-import {
-    PLAYER_DATA_JOB,
-    PLAYER_DATA_QUEUE,
-    PlayerDataJob,
-} from "./player-data.constants";
+import { PLAYER_DATA_JOB, PLAYER_DATA_QUEUE } from "./player-data.constants";
 import {
     PlayerSyncOwnershipLost,
     PlayerSyncStateService,
 } from "./player-sync-state.service";
+import type { PlayerDataJob } from "./player-data.constants";
 
 @Processor(PLAYER_DATA_QUEUE, { concurrency: 1 })
 export class PlayerDataProcessor extends WorkerHostProcessor {

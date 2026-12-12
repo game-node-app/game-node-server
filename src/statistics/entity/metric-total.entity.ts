@@ -1,12 +1,16 @@
 import { Column, Entity, JoinColumn, ManyToOne, Unique } from "typeorm";
+import type { Relation } from "typeorm";
 import { StatisticsTarget } from "./statistics-target.entity";
 
 @Entity("metric_total")
 @Unique("UQ_metric_total_target_metric", ["targetId", "metricCode"])
 export class MetricTotal {
-    @ManyToOne(() => StatisticsTarget, { nullable: false, onDelete: "RESTRICT" })
+    @ManyToOne(() => StatisticsTarget, {
+        nullable: false,
+        onDelete: "RESTRICT",
+    })
     @JoinColumn({ name: "targetId" })
-    target: StatisticsTarget;
+    target: Relation<StatisticsTarget>;
 
     @Column({ type: "bigint", unsigned: true, primary: true })
     targetId: number;

@@ -3,7 +3,7 @@ import { InjectRepository } from "@nestjs/typeorm";
 import { Cache } from "@nestjs/cache-manager";
 import { hours } from "@nestjs/throttler";
 import { DataSource, Repository } from "typeorm";
-import { TPaginationData } from "../../../utils/pagination/pagination-response.dto";
+import type { TPaginationData } from "../../../utils/pagination/pagination-response.dto";
 import { Game } from "../entities/game.entity";
 import { GameCompany } from "../entities/game-company.entity";
 import { GameCompanyLogo } from "../entities/game-company-logo.entity";

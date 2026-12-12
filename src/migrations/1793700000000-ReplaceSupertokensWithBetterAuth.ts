@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner } from "typeorm";
+import type { MigrationInterface, QueryRunner } from "typeorm";
 
 /**
  * Creates the Better Auth tables (with the admin plugin columns) and drops SuperTokens, linked_provider

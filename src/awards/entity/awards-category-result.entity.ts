@@ -7,6 +7,7 @@ import {
     OneToOne,
     PrimaryGeneratedColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { AwardsCategory } from "./awards-category.entity";
 import { Game } from "../../game/game-repository/entities/game.entity";
 import { AwardsCategoryResultWinner } from "./awards-category-winner.entity";
@@ -44,7 +45,7 @@ export class AwardsCategoryResult {
     categoryId: number;
     @OneToOne(() => AwardsCategory)
     @JoinColumn()
-    category: AwardsCategory;
+    category: Relation<AwardsCategory>;
     @OneToMany(() => AwardsCategoryResultWinner, (winner) => winner.result)
-    winners: AwardsCategoryResultWinner[];
+    winners: Relation<AwardsCategoryResultWinner[]>;
 }

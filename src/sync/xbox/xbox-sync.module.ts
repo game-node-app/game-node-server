@@ -18,10 +18,6 @@ import { ConnectionsModule } from "../../connection/connections.module";
         XboxSyncAuthService,
         XboxConnectionAuthProvider,
     ],
-    exports: [
-        XboxSyncService,
-        XboxSyncAuthService,
-        XboxConnectionAuthProvider,
-    ],
+    exports: [XboxSyncService, XboxSyncAuthService, XboxConnectionAuthProvider],
 })
 export class XboxSyncModule {}

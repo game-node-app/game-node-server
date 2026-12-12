@@ -1,8 +1,8 @@
 import axios, { AxiosError } from "axios";
 import { z } from "zod";
-import { PlaintextConnectionCredentials } from "../../connection/connection-credential.service";
+import type { PlaintextConnectionCredentials } from "../../connection/connection-credential.service";
 import { providerFailure, ProviderSyncError } from "../provider-sync.error";
-import { GogProfile, GogTokenResponse } from "./gog-sync.types";
+import type { GogProfile, GogTokenResponse } from "./gog-sync.types";
 
 // Galaxy launcher protocol constants, pinned in contract-evidence.md; these are public client values.
 export const GOG_CLIENT_ID = "46899977096215655";

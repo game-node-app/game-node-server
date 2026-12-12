@@ -1,4 +1,5 @@
 import { Column, Entity, JoinColumn, ManyToOne, PrimaryColumn } from "typeorm";
+import type { Relation } from "typeorm";
 import { GameExternalGame } from "../../external-game/entity/game-external-game.entity";
 import { GameAchievementDto } from "../dto/game-achievement.dto";
 
@@ -12,7 +13,7 @@ export class GameAchievementCatalog {
     externalGameId: number;
     @ManyToOne(() => GameExternalGame, { onDelete: "CASCADE" })
     @JoinColumn({ name: "externalGameId" })
-    externalGame?: GameExternalGame;
+    externalGame?: Relation<GameExternalGame>;
     @Column({ type: "json" })
     achievements: GameAchievementDto[];
     @Column({ type: "datetime", precision: 6 })

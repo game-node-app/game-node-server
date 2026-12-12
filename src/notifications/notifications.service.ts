@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, Logger } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { DataSource, In, Repository } from "typeorm";
 import { NOTIFICATION_ELIGIBILITY_SQL } from "./notifications-lifecycle.service";
-import { NotificationTarget } from "./notifications.types";
+import type { NotificationTarget } from "./notifications.types";
 import { NotificationInbox } from "./entity/notification-inbox.entity";
 import { Profile } from "../profile/entities/profile.entity";
 import { UserFollow } from "../follow/entity/user-follow.entity";

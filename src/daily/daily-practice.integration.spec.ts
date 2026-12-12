@@ -1,10 +1,6 @@
 import "reflect-metadata";
 import { randomUUID } from "node:crypto";
-import {
-    INestApplication,
-    ValidationPipe,
-    VersioningType,
-} from "@nestjs/common";
+import { ValidationPipe, VersioningType } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { seconds, ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
 import { APP_GUARD } from "@nestjs/core";
@@ -23,6 +19,7 @@ import { DailyResult } from "./entity/daily-result.entity";
 import { DailyPracticeRound } from "./entity/daily-practice-round.entity";
 import { addDays, dailyToday, DailyMode, DailyStatus } from "./daily.constants";
 import { signDailyImageToken } from "./daily-image-token";
+import type { INestApplication } from "@nestjs/common";
 
 // Its own ranges, clear of every other daily suite.
 const GAME_ID = 985_000_001;

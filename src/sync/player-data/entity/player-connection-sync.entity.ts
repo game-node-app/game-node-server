@@ -6,6 +6,7 @@ import {
     OneToOne,
     PrimaryColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { UserConnection } from "../../../connection/entity/user-connection.entity";
 import type { ProviderFailureOutcome } from "../../provider-sync.error";
 
@@ -32,7 +33,7 @@ export class PlayerConnectionSync {
         name: "connectionId",
         foreignKeyConstraintName: "FK_player_connection_sync",
     })
-    connection: UserConnection;
+    connection: Relation<UserConnection>;
 
     @Column({ type: "varchar", length: 255 })
     sourceUserId: string;
