@@ -1,6 +1,5 @@
 import { Injectable, Logger } from "@nestjs/common";
-import { In } from "typeorm";
-import type { DataSource } from "typeorm";
+import { DataSource, In } from "typeorm";
 import {
     normalizeGameSearchQuery,
     SearchService,
