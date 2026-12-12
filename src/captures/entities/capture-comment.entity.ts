@@ -8,6 +8,7 @@ import {
     PrimaryGeneratedColumn,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Profile } from "../../profile/entities/profile.entity";
 import { Capture } from "./capture.entity";
 
@@ -22,7 +23,7 @@ export class CaptureComment {
         name: "captureId",
         foreignKeyConstraintName: "FK_capture_comment_capture",
     })
-    capture: Capture;
+    capture: Relation<Capture>;
 
     @Column({ type: "varchar", length: 36 })
     captureId: string;
@@ -32,7 +33,7 @@ export class CaptureComment {
         name: "profileUserId",
         foreignKeyConstraintName: "FK_capture_comment_profile",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
 
     @Column({ type: "varchar", length: 36 })
     profileUserId: string;

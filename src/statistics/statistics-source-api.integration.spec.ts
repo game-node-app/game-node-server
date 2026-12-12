@@ -5,7 +5,10 @@ import {
     createLibraryAccessService,
     createNotificationTestDataSource,
 } from "../../test/notifications/notification-test-harness";
-import { StatisticsGranularity, StatisticsMetricCode } from "./dto/statistics-api.dto";
+import {
+    StatisticsGranularity,
+    StatisticsMetricCode,
+} from "./dto/statistics-api.dto";
 import { StatisticsSourceType } from "./statistics.constants";
 import { ensureStatisticsTarget } from "./statistics-target.repository";
 import { StatisticsService } from "./statistics.service";
@@ -45,7 +48,10 @@ describe("statistics source API coverage", () => {
             "INSERT INTO game (id, name, slug) VALUES (?, 'Source API fixture', ?)",
             [gameId, `source-api-${gameId}`],
         );
-        await dataSource.query("INSERT IGNORE INTO library (userId) VALUES (?)", [owner]);
+        await dataSource.query(
+            "INSERT IGNORE INTO library (userId) VALUES (?)",
+            [owner],
+        );
         await dataSource.query(
             "INSERT INTO collection_entry (id, gameId, libraryUserId, status) VALUES (?, ?, ?, 'planned')",
             [entryId, gameId, owner],
@@ -79,14 +85,27 @@ describe("statistics source API coverage", () => {
             { sourceType: StatisticsSourceType.REVIEW, sourceId: reviewId },
             { sourceType: StatisticsSourceType.ACTIVITY, sourceId: activityId },
             { sourceType: StatisticsSourceType.POST, sourceId: postId },
-            { sourceType: StatisticsSourceType.REVIEW_COMMENT, sourceId: reviewCommentId },
-            { sourceType: StatisticsSourceType.ACTIVITY_COMMENT, sourceId: activityCommentId },
-            { sourceType: StatisticsSourceType.POST_COMMENT, sourceId: postCommentId },
+            {
+                sourceType: StatisticsSourceType.REVIEW_COMMENT,
+                sourceId: reviewCommentId,
+            },
+            {
+                sourceType: StatisticsSourceType.ACTIVITY_COMMENT,
+                sourceId: activityCommentId,
+            },
+            {
+                sourceType: StatisticsSourceType.POST_COMMENT,
+                sourceId: postCommentId,
+            },
         ] as const;
 
         for (const source of sources) {
             await dataSource.transaction((manager) =>
-                ensureStatisticsTarget(manager, source.sourceType, source.sourceId),
+                ensureStatisticsTarget(
+                    manager,
+                    source.sourceType,
+                    source.sourceId,
+                ),
             );
         }
 
@@ -98,14 +117,19 @@ describe("statistics source API coverage", () => {
                 historyComplete: true,
                 completeSince: null,
             });
-            await expect(service.getStatus(source)).resolves.toEqual({ isLiked: false, isViewed: false });
-            await expect(service.findSeries({
-                ...source,
-                metric: StatisticsMetricCode.VIEWS,
-                granularity: StatisticsGranularity.HOUR,
-                from: "2024-05-01T10:00:00Z",
-                to: "2024-05-01T11:00:00Z",
-            })).resolves.toMatchObject({
+            await expect(service.getStatus(source)).resolves.toEqual({
+                isLiked: false,
+                isViewed: false,
+            });
+            await expect(
+                service.findSeries({
+                    ...source,
+                    metric: StatisticsMetricCode.VIEWS,
+                    granularity: StatisticsGranularity.HOUR,
+                    from: "2024-05-01T10:00:00Z",
+                    to: "2024-05-01T11:00:00Z",
+                }),
+            ).resolves.toMatchObject({
                 sourceType: source.sourceType,
                 sourceId: source.sourceId,
                 buckets: [{ start: "2024-05-01T10:00:00.000Z", value: 0 }],
@@ -130,15 +154,26 @@ describe("statistics source API coverage", () => {
             gameId,
             authorId: owner,
         } as any;
-        expect((await rankings.findRankings(owner, rankingRequest)).items).toHaveLength(1);
+        expect(
+            (await rankings.findRankings(owner, rankingRequest)).items,
+        ).toHaveLength(1);
 
         const runner = dataSource.createQueryRunner();
         await runner.connect();
         await runner.startTransaction();
         try {
-            await runner.query("SELECT id FROM collection WHERE id = ? FOR UPDATE", [collectionId]);
-            const pendingRead = service.findSummary({ sourceType: StatisticsSourceType.REVIEW, sourceId: reviewId });
-            await runner.query("UPDATE collection SET isPublic = 0 WHERE id = ?", [collectionId]);
+            await runner.query(
+                "SELECT id FROM collection WHERE id = ? FOR UPDATE",
+                [collectionId],
+            );
+            const pendingRead = service.findSummary({
+                sourceType: StatisticsSourceType.REVIEW,
+                sourceId: reviewId,
+            });
+            await runner.query(
+                "UPDATE collection SET isPublic = 0 WHERE id = ?",
+                [collectionId],
+            );
             await runner.commitTransaction();
             // Reviews are public: collection privacy no longer hides the review or its statistics.
             await expect(pendingRead).resolves.toMatchObject({
@@ -152,9 +187,16 @@ describe("statistics source API coverage", () => {
             await runner.release();
         }
         const privatePage = await rankings.findRankings(owner, rankingRequest);
-        expect(privatePage.items.map((item: any) => item.sourceId)).toEqual([reviewId]);
-        await dataSource.query("UPDATE collection SET isPublic = 1 WHERE id = ?", [collectionId]);
-        expect((await rankings.findRankings(owner, rankingRequest)).items).toHaveLength(1);
+        expect(privatePage.items.map((item: any) => item.sourceId)).toEqual([
+            reviewId,
+        ]);
+        await dataSource.query(
+            "UPDATE collection SET isPublic = 1 WHERE id = ?",
+            [collectionId],
+        );
+        expect(
+            (await rankings.findRankings(owner, rankingRequest)).items,
+        ).toHaveLength(1);
     });
 
     it("reads status and series without locking the source or creating its target", async () => {
@@ -163,33 +205,49 @@ describe("statistics source API coverage", () => {
             "INSERT INTO game (id, name, slug) VALUES (?, 'Lock-free read fixture', ?)",
             [gameId, `lock-free-read-${gameId}`],
         );
-        const source = { sourceType: StatisticsSourceType.GAME, sourceId: gameId };
+        const source = {
+            sourceType: StatisticsSourceType.GAME,
+            sourceId: gameId,
+        };
         const runner = dataSource.createQueryRunner();
         await runner.connect();
         await runner.startTransaction();
         try {
             // Another writer holds the game row; reads must not queue behind it.
-            await runner.query("SELECT id FROM game WHERE id = ? FOR UPDATE", [gameId]);
-            await expect(service.getStatus(source, randomUUID())).resolves.toEqual({
+            await runner.query("SELECT id FROM game WHERE id = ? FOR UPDATE", [
+                gameId,
+            ]);
+            await expect(
+                service.getStatus(source, randomUUID()),
+            ).resolves.toEqual({
                 isLiked: false,
                 isViewed: false,
             });
-            await expect(service.findSeries({
-                ...source,
-                metric: StatisticsMetricCode.VIEWS,
-                granularity: StatisticsGranularity.HOUR,
-                from: "2024-05-01T10:00:00Z",
-                to: "2024-05-01T11:00:00Z",
-            })).resolves.toMatchObject({
+            await expect(
+                service.findSeries({
+                    ...source,
+                    metric: StatisticsMetricCode.VIEWS,
+                    granularity: StatisticsGranularity.HOUR,
+                    from: "2024-05-01T10:00:00Z",
+                    to: "2024-05-01T11:00:00Z",
+                }),
+            ).resolves.toMatchObject({
                 buckets: [{ start: "2024-05-01T10:00:00.000Z", value: 0 }],
             });
         } finally {
             if (runner.isTransactionActive) await runner.rollbackTransaction();
             await runner.release();
         }
-        const [game] = await dataSource.query("SELECT statisticsTargetId FROM game WHERE id = ?", [gameId]);
+        const [game] = await dataSource.query(
+            "SELECT statisticsTargetId FROM game WHERE id = ?",
+            [gameId],
+        );
         expect(game.statisticsTargetId).toBeNull();
-        await expect(service.getStatus({ sourceType: StatisticsSourceType.GAME, sourceId: gameId + 1_000_000 }))
-            .rejects.toThrow("Source not found or inaccessible");
+        await expect(
+            service.getStatus({
+                sourceType: StatisticsSourceType.GAME,
+                sourceId: gameId + 1_000_000,
+            }),
+        ).rejects.toThrow("Source not found or inaccessible");
     });
 });

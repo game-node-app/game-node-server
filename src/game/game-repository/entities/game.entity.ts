@@ -12,6 +12,7 @@ import {
     PrimaryColumn,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { GameAlternativeName } from "./game-alternative-name.entity";
 import { GameArtwork } from "./game-artwork.entity";
 import {
@@ -144,7 +145,7 @@ export class Game {
 
     @OneToOne(() => StatisticsTarget, { nullable: true, onDelete: "RESTRICT" })
     @JoinColumn({ name: "statisticsTargetId" })
-    statisticsTarget: StatisticsTarget | null;
+    statisticsTarget: Relation<StatisticsTarget> | null;
     @Column({ type: "bigint", unsigned: true, nullable: true })
     statisticsTargetId: number | null;
 
@@ -161,7 +162,7 @@ export class Game {
         name: "versionParentId",
         foreignKeyConstraintName: "FK_game_version_parent",
     })
-    versionParent: Game | null;
+    versionParent: Relation<Game> | null;
     @Column({ type: "varchar", nullable: true })
     versionTitle: string | null;
 
@@ -169,52 +170,52 @@ export class Game {
         nullable: true,
     })
     @JoinTable()
-    dlcs: Game[];
+    dlcs: Relation<Game[]>;
     @ManyToMany(() => Game, (game) => game.dlcs, {
         nullable: true,
     })
-    dlcOf: Game[];
+    dlcOf: Relation<Game[]>;
 
     @ManyToMany(() => Game, (game) => game.expansionOf, {
         nullable: true,
     })
     @JoinTable()
-    expansions: Game[];
+    expansions: Relation<Game[]>;
     @ManyToMany(() => Game, (game) => game.expansions, {
         nullable: true,
     })
-    expansionOf: Game[];
+    expansionOf: Relation<Game[]>;
 
     @ManyToMany(() => Game, (game) => game.expandedGameOf, {
         nullable: true,
     })
     @JoinTable()
-    expandedGames: Game[];
+    expandedGames: Relation<Game[]>;
     @ManyToMany(() => Game, (game) => game.expandedGames, {
         nullable: true,
     })
-    expandedGameOf: Game[];
+    expandedGameOf: Relation<Game[]>;
     @ManyToMany(() => Game, (game) => game.similarGameOf, {
         nullable: true,
     })
     @JoinTable()
-    similarGames: Game[];
+    similarGames: Relation<Game[]>;
     @ManyToMany(() => Game, (game) => game.similarGames, {
         nullable: true,
     })
-    similarGameOf: Game[];
+    similarGameOf: Relation<Game[]>;
     @ManyToMany(() => Game, (game) => game.remakeOf, {
         nullable: true,
     })
     @JoinTable()
-    remakes: Game[];
+    remakes: Relation<Game[]>;
     @ManyToMany(() => Game, (game) => game.remakes)
-    remakeOf: Game[];
+    remakeOf: Relation<Game[]>;
     @ManyToMany(() => Game, (game) => game.remasterOf)
     @JoinTable()
-    remasters: Game[];
+    remasters: Relation<Game[]>;
     @ManyToMany(() => Game, (game) => game.remasters)
-    remasterOf: Game[];
+    remasterOf: Relation<Game[]>;
     //
     // **Relationships**
     //
@@ -222,7 +223,7 @@ export class Game {
         nullable: true,
     })
     @ApiProperty({ type: () => GameCover, nullable: true })
-    cover: GameCover;
+    cover: Relation<GameCover>;
     @OneToMany(
         () => GameAlternativeName,
         (gameAlternativeName) => gameAlternativeName.game,
@@ -230,17 +231,17 @@ export class Game {
             nullable: true,
         },
     )
-    alternativeNames: GameAlternativeName[];
+    alternativeNames: Relation<GameAlternativeName[]>;
     @OneToMany(() => GameArtwork, (gameArtwork) => gameArtwork.game, {
         nullable: true,
     })
-    artworks: GameArtwork[];
+    artworks: Relation<GameArtwork[]>;
     @OneToMany(() => GameScreenshot, (gameScreenshot) => gameScreenshot.game, {
         nullable: true,
     })
-    screenshots: GameScreenshot[];
+    screenshots: Relation<GameScreenshot[]>;
     @OneToMany(() => GameVideo, (video) => video.game, { nullable: true })
-    videos: GameVideo[];
+    videos: Relation<GameVideo[]>;
 
     @OneToMany(
         () => GameLocalization,
@@ -249,42 +250,42 @@ export class Game {
             nullable: true,
         },
     )
-    gameLocalizations: GameLocalization[];
+    gameLocalizations: Relation<GameLocalization[]>;
     @ManyToMany(() => GameMode, (gameMode) => gameMode.game, {
         nullable: true,
     })
     @JoinTable()
-    gameModes: GameMode[];
+    gameModes: Relation<GameMode[]>;
     @ManyToMany(() => GameGenre, (gameGenre) => gameGenre.games, {
         nullable: true,
     })
     @JoinTable()
-    genres: GameGenre[];
+    genres: Relation<GameGenre[]>;
     @ManyToMany(() => GameTheme, (gameTheme) => gameTheme.games)
     @JoinTable()
-    themes: GameTheme[];
+    themes: Relation<GameTheme[]>;
 
     @ManyToMany(() => GamePlayerPerspective, (perspective) => perspective.games)
     @JoinTable()
-    playerPerspectives: GamePlayerPerspective[];
+    playerPerspectives: Relation<GamePlayerPerspective[]>;
     @ManyToMany(() => GameEngine, (engine) => engine.games)
     @JoinTable()
-    gameEngines: GameEngine[];
+    gameEngines: Relation<GameEngine[]>;
 
     @ManyToMany(() => GameKeyword, (gameKeyword) => gameKeyword.game, {
         nullable: true,
     })
     @JoinTable()
-    keywords: GameKeyword[];
+    keywords: Relation<GameKeyword[]>;
     @ManyToMany(() => GameFranchise, (gameFranchise) => gameFranchise.games, {
         nullable: true,
     })
     @JoinTable()
-    franchises: GameFranchise[];
+    franchises: Relation<GameFranchise[]>;
     @ManyToMany(() => GamePlatform, (gamePlatform) => gamePlatform.games, {
         nullable: true,
     })
-    platforms: GamePlatform[];
+    platforms: Relation<GamePlatform[]>;
     @OneToMany(
         () => GameExternalGame,
         (gameExternalGame) => gameExternalGame.game,
@@ -292,13 +293,13 @@ export class Game {
             nullable: true,
         },
     )
-    externalGames: GameExternalGame[];
+    externalGames: Relation<GameExternalGame[]>;
     @ManyToMany(
         () => GameInvolvedCompany,
         (involvedCompany) => involvedCompany.games,
     )
     @JoinTable()
-    involvedCompanies: GameInvolvedCompany[];
+    involvedCompanies: Relation<GameInvolvedCompany[]>;
     /**
      * Oh dear maintainer, please forgive me for using transient fields.
      */

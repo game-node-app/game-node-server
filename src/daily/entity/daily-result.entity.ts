@@ -8,6 +8,7 @@ import {
     Unique,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Profile } from "../../profile/entities/profile.entity";
 import { DailyPuzzle } from "./daily-puzzle.entity";
 import { DailyStatus } from "../daily.constants";
@@ -24,7 +25,7 @@ export class DailyResult {
         name: "userId",
         foreignKeyConstraintName: "FK_daily_result_profile",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
     @Column({ type: "int" })
     puzzleId: number;
     @ManyToOne(() => DailyPuzzle, { onDelete: "CASCADE" })
@@ -32,7 +33,7 @@ export class DailyResult {
         name: "puzzleId",
         foreignKeyConstraintName: "FK_daily_result_puzzle",
     })
-    puzzle: DailyPuzzle;
+    puzzle: Relation<DailyPuzzle>;
     /** Guessed game ids in order, `null` for a skip. */
     @Column({ type: "json" })
     guesses: (number | null)[];

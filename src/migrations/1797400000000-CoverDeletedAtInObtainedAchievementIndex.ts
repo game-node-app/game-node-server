@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner } from "typeorm";
+import type { MigrationInterface, QueryRunner } from "typeorm";
 
 /**
  * Covers `deletedAt` in `IDX_obtained_game_achievement_profile_obtained` so soft-delete-filtered

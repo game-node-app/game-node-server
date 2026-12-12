@@ -2,10 +2,7 @@ import "reflect-metadata";
 import { randomUUID } from "node:crypto";
 import {
     BadRequestException,
-    CanActivate,
     ConflictException,
-    ExecutionContext,
-    INestApplication,
     Injectable,
     NotFoundException,
     VersioningType,
@@ -65,6 +62,11 @@ import { GuildRewardsService } from "./guild-rewards.service";
 import { GuildTimeToBeatService } from "./guild-time-to-beat.service";
 import { GuildController } from "./guild.controller";
 import { LinaReceptionService } from "./lina-reception.service";
+import type {
+    CanActivate,
+    ExecutionContext,
+    INestApplication,
+} from "@nestjs/common";
 
 const NOW = new Date("2026-06-17T12:00:00Z");
 const WEEK_START = "2026-06-15";

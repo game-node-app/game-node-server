@@ -21,10 +21,11 @@ import { PaginationInterceptor } from "../interceptor/pagination.interceptor";
 import { FindAllPlaytimeFiltersDto } from "./dto/find-all-playtime-filters.dto";
 import { HttpStatusCode } from "axios";
 import { SubmitUserPlaytimeDto } from "./dto/create-user-playtime.dto";
-import { Session, SessionContainer } from "../auth/session.decorator";
+import { Session } from "../auth/session.decorator";
 import { AuthGuard } from "../auth/auth.guard";
 import { Public } from "../auth/public.decorator";
 import { LibraryAccessService } from "../libraries/library-access.service";
+import type { SessionContainer } from "../auth/session.decorator";
 
 @Controller("playtime")
 @ApiTags("playtime")

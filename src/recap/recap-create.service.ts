@@ -1,24 +1,17 @@
 import { Injectable, Logger } from "@nestjs/common";
-import { DataSource, DeepPartial, Repository } from "typeorm";
-import {
-    RecapCommunityHighlight,
-    RecapCommunityHighlights,
-    YearRecap,
-} from "./entity/year-recap.entity";
+import { DataSource, Repository } from "typeorm";
+import { YearRecap } from "./entity/year-recap.entity";
 import { InjectRepository } from "@nestjs/typeorm";
 import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc";
-import {
-    DailyPlaytime,
-    PlaytimeHistoryService,
-} from "../playtime/playtime-history.service";
+import { PlaytimeHistoryService } from "../playtime/playtime-history.service";
 import { Transactional } from "typeorm-transactional";
 import { CollectionsEntriesService } from "../collections/collections-entries/collections-entries.service";
 import { CollectionsService } from "../collections/collections.service";
 import { ProfileMetricsDistributionService } from "../profile/profile-metrics/profile-metrics-distribution.service";
 import { ProfileMetricsTypeDistributionBy } from "../profile/profile-metrics/dto/profile-metrics-type-distribution.dto";
 import { CollectionEntry } from "../collections/collections-entries/entities/collection-entry.entity";
-import { PlaytimeInPeriod } from "../playtime/playtime.types";
+import type { PlaytimeInPeriod } from "../playtime/playtime.types";
 import { YearRecapPlayedGame } from "./entity/year-recap-played-game.entity";
 import { YearRecapGenre } from "./entity/year-recap-genre.entity";
 import { YearRecapMode } from "./entity/year-recap-mode.entity";
@@ -29,6 +22,12 @@ import { FollowService } from "../follow/follow.service";
 import { appendNotificationIntent } from "../notifications/notifications-outbox.service";
 import { SUPPORTED_EVENT_VERSION } from "../notifications/notifications.types";
 import { recapCacheId } from "./recap.utils";
+import type { DeepPartial } from "typeorm";
+import type {
+    RecapCommunityHighlight,
+    RecapCommunityHighlights,
+} from "./entity/year-recap.entity";
+import type { DailyPlaytime } from "../playtime/playtime-history.service";
 
 dayjs.extend(utc);
 

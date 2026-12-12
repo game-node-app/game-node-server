@@ -1,4 +1,4 @@
-import { EntityTarget, ObjectLiteral } from "typeorm";
+import type { EntityTarget, ObjectLiteral } from "typeorm";
 import { Game } from "../../../game/game-repository/entities/game.entity";
 import { GameCompany } from "../../../game/game-repository/entities/game-company.entity";
 import { GameCompanyLogo } from "../../../game/game-repository/entities/game-company-logo.entity";

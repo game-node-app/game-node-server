@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner } from "typeorm";
+import type { MigrationInterface, QueryRunner } from "typeorm";
 
 /** The MCP staff write audit log; additive, and rollback drops it. */
 export class AddMcpAuditLog1796400000000 implements MigrationInterface {

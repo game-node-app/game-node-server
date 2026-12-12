@@ -71,11 +71,9 @@ describe("ACHIEVEMENT_UNLOCKED activities (integration)", () => {
             await ds.getRepository(Activity).countBy({ profileUserId: owner }),
         ).toBe(1);
 
-        await new CommentService(
-            ds,
-            createLibraryAccessService(ds),
-            { enqueue: jest.fn() } as any,
-        ).create(commenter, {
+        await new CommentService(ds, createLibraryAccessService(ds), {
+            enqueue: jest.fn(),
+        } as any).create(commenter, {
             sourceType: CommentSourceType.ACTIVITY,
             sourceId: activity.id,
             content: "Congrats!",

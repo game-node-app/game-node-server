@@ -3,7 +3,6 @@ import {
     Inject,
     Injectable,
     Logger,
-    OnModuleDestroy,
     Optional,
 } from "@nestjs/common";
 import { CACHE_MANAGER, Cache } from "@nestjs/cache-manager";
@@ -26,6 +25,7 @@ import { UserInitService } from "../user/user-init/user-init.service";
 import { SupporterSubscriptionStartService } from "../billing/supporter-subscription-start.service";
 import { EUserRoles } from "../utils/constants";
 import { MCP_PATH, MCP_SCOPES } from "../mcp/mcp.constants";
+import type { OnModuleDestroy } from "@nestjs/common";
 
 const ac = createAccessControl(defaultStatements);
 

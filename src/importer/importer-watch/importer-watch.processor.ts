@@ -8,7 +8,6 @@ import { Processor } from "@nestjs/bullmq";
 import {
     IMPORTER_WATCH_JOB_NAME,
     IMPORTER_WATCH_QUEUE_NAME,
-    ImporterWatchJob,
 } from "./importer-watch.constants";
 import { seconds } from "@nestjs/throttler";
 import { WorkerHostProcessor } from "../../utils/WorkerHostProcessor";
@@ -28,6 +27,7 @@ import { appendNotificationIntent } from "../../notifications/notifications-outb
 import { Game } from "../../game/game-repository/entities/game.entity";
 import { PlayerConnectionSync } from "../../sync/player-data/entity/player-connection-sync.entity";
 import type { PlayerSyncOwner } from "../../sync/player-data/player-sync-state.service";
+import type { ImporterWatchJob } from "./importer-watch.constants";
 
 type Discovery = {
     games: ImporterResponseItemDto[];

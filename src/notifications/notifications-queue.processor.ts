@@ -29,9 +29,6 @@ export class NotificationsQueueProcessor extends WorkerHostProcessor {
                 job.data.eventId,
                 job.data.attemptToken,
             );
-        } else
-            throw new UnrecoverableError(
-                "Unsupported notification job",
-            );
+        } else throw new UnrecoverableError("Unsupported notification job");
     }
 }

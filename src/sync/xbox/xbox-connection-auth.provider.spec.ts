@@ -18,7 +18,8 @@ describe("XboxConnectionAuthProvider", () => {
         configService = {
             get: jest.fn((k: string) => {
                 if (k === "XBOX_OAUTH_CLIENT_ID") return "ms-client-id-123";
-                if (k === "XBOX_OAUTH_CLIENT_SECRET") return "ms-client-secret-456";
+                if (k === "XBOX_OAUTH_CLIENT_SECRET")
+                    return "ms-client-secret-456";
                 if (k === "XBOX_OAUTH_REDIRECT_URI")
                     return "https://gamenode.app/connections/callback/xbox";
                 return undefined;
@@ -45,7 +46,9 @@ describe("XboxConnectionAuthProvider", () => {
             );
 
             const parsed = new URL(result.authorizationUrl);
-            expect(parsed.searchParams.get("client_id")).toBe("ms-client-id-123");
+            expect(parsed.searchParams.get("client_id")).toBe(
+                "ms-client-id-123",
+            );
             expect(parsed.searchParams.get("response_type")).toBe("code");
             expect(parsed.searchParams.get("scope")).toBe(
                 "Xboxlive.signin Xboxlive.offline_access",
@@ -135,9 +138,7 @@ describe("XboxConnectionAuthProvider", () => {
                 ),
             ).rejects.toMatchObject({
                 status: HttpStatus.BAD_REQUEST,
-                message: expect.stringContaining(
-                    "active Xbox Live profile",
-                ),
+                message: expect.stringContaining("active Xbox Live profile"),
             });
         });
 
@@ -161,14 +162,19 @@ describe("XboxConnectionAuthProvider", () => {
                 ),
             ).rejects.toMatchObject({
                 status: HttpStatus.BAD_REQUEST,
-                message: expect.stringContaining("Child account requires family consent"),
+                message: expect.stringContaining(
+                    "Child account requires family consent",
+                ),
             });
         });
 
         it("should reject callbacks with Microsoft errors or missing code", async () => {
             await expect(
                 provider.completeRedirectAuth(
-                    { error: "access_denied", error_description: "User canceled" },
+                    {
+                        error: "access_denied",
+                        error_description: "User canceled",
+                    },
                     { userId: "user-1", type: EConnectionType.XBOX },
                 ),
             ).rejects.toMatchObject({

@@ -1,12 +1,4 @@
-const mockCommitCallbacks: Array<() => void> = [];
-jest.mock("typeorm-transactional", () => ({
-    Transactional:
-        () =>
-        (_target: object, _name: string, descriptor: PropertyDescriptor) =>
-            descriptor,
-    runOnTransactionCommit: (callback: () => void) =>
-        mockCommitCallbacks.push(callback),
-}));
+import { transactionCommitCallbacks as mockCommitCallbacks } from "../../test/mocks/typeorm-transactional";
 
 import { PlaytimeService } from "./playtime.service";
 import { PlaytimeFiterPeriod, UserPlaytimeSource } from "./playtime.constants";

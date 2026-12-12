@@ -15,7 +15,8 @@ import { AuthGuard } from "../../auth/auth.guard";
 import { Public } from "../../auth/public.decorator";
 import { ActivityResponseDto } from "./dto/activity-response.dto";
 import { ActivityType } from "../activities-queue/activities-queue.constants";
-import { Session, SessionContainer } from "../../auth/session.decorator";
+import { Session } from "../../auth/session.decorator";
+import type { SessionContainer } from "../../auth/session.decorator";
 
 @Controller("activities")
 @ApiTags("activities")

@@ -6,6 +6,7 @@ import {
     PrimaryColumn,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Profile } from "../../profile/entities/profile.entity";
 import { GuildConsumableKey } from "../guild.constants";
 
@@ -21,7 +22,7 @@ export class GuildConsumableInventory {
         referencedColumnName: "userId",
         foreignKeyConstraintName: "FK_guild_consumable_inventory_profile",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
 
     @PrimaryColumn({ type: "varchar", length: 32 })
     consumableKey: GuildConsumableKey;

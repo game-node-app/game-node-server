@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner } from "typeorm";
+import type { MigrationInterface, QueryRunner } from "typeorm";
 
 /** achievement_definition.category; mirrors AchievementCategory.COLLECTIONS without importing live code. */
 const COLLECTIONS_CATEGORY = 0;

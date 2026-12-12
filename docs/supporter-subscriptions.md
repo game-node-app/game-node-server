@@ -69,9 +69,9 @@ a merchant of record would be required for fully hands-off tax.
 
 ```bash
 docker compose up -d db redis
-pnpm migration:run
+bun run migration:run
 # add the four STRIPE_* values to .env
-pnpm start
+bun run start
 ```
 
 Signed webhook test without the Stripe CLI: build the event JSON, sign it with
@@ -79,7 +79,7 @@ Signed webhook test without the Stripe CLI: build the event JSON, sign it with
 `http://localhost:5000/v1/auth/stripe/webhook` with the `stripe-signature` header. Invalid and
 missing signatures return 400 and change no state.
 
-`pnpm test src/billing --runInBand` covers offer selection, entitlement, checkout guards and the
+`bun test src/billing` covers offer selection, entitlement, checkout guards and the
 cancel/restore errors.
 
 ## Production deployment order

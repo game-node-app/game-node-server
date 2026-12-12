@@ -9,10 +9,11 @@ import { ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { PostsFeedService } from "./posts-feed.service";
 import { AuthGuard } from "../../auth/auth.guard";
 import { Public } from "../../auth/public.decorator";
-import { Session, SessionContainer } from "../../auth/session.decorator";
+import { Session } from "../../auth/session.decorator";
 import { GetPostsFeedDto } from "./dto/get-posts-feed.dto";
 import { GetPostsPaginatedResponseDto } from "../dto/get-posts.dto";
 import { CursorPaginationInterceptor } from "../../interceptor/cursor-pagination.interceptor";
+import type { SessionContainer } from "../../auth/session.decorator";
 
 @Controller("posts/feed")
 @ApiTags("posts-feed")

@@ -1,13 +1,5 @@
 import { CollectionEntryStatus } from "./collections-entries.constants";
-const mockCommitCallbacks: Array<() => void> = [];
-jest.mock("typeorm-transactional", () => ({
-    Transactional:
-        () =>
-        (_target: object, _name: string, descriptor: PropertyDescriptor) =>
-            descriptor,
-    runOnTransactionCommit: (callback: () => void) =>
-        mockCommitCallbacks.push(callback),
-}));
+import { transactionCommitCallbacks as mockCommitCallbacks } from "../../../test/mocks/typeorm-transactional";
 import { CollectionsEntriesService } from "./collections-entries.service";
 import { Library } from "../../libraries/entities/library.entity";
 import { In, IsNull, Not } from "typeorm";
@@ -43,10 +35,7 @@ const FOLLOWER_ACCESS = {
     audience: LibraryAudience.Follower,
     libraryVisibility: LibraryVisibility.Public,
     canViewLibrary: true,
-    visibleEntryLevels: [
-        LibraryVisibility.Public,
-        LibraryVisibility.Followers,
-    ],
+    visibleEntryLevels: [LibraryVisibility.Public, LibraryVisibility.Followers],
 };
 const HIDDEN_ACCESS = {
     audience: LibraryAudience.Everyone,
@@ -192,7 +181,6 @@ function entryWithCollections(
     );
     return entry;
 }
-
 
 test("changes favorite status on the authenticated user's entry", async () => {
     const { service, repository } = fixture({ id: "entry" });
@@ -613,9 +601,9 @@ describe("custom cover filter", () => {
         expect(
             where.every((condition) => condition.libraryUserId === "owner"),
         ).toBe(true);
-        expect(
-            where.every((condition) => !("updatedAt" in condition)),
-        ).toBe(true);
+        expect(where.every((condition) => !("updatedAt" in condition))).toBe(
+            true,
+        );
     });
 });
 
@@ -1245,8 +1233,9 @@ describe("single-entry reads for a viewer", () => {
 
         const entry = await service.findOneByIdForViewer("viewer", "entry");
 
-        expect(entry.collections.map((collection) => collection.isPublic))
-            .toEqual([true]);
+        expect(
+            entry.collections.map((collection) => collection.isPublic),
+        ).toEqual([true]);
     });
 });
 
@@ -1256,9 +1245,9 @@ describe("own entries by game ids", () => {
         const entries = [{ id: "entry", gameId: 8 }];
         repository.find.mockResolvedValue(entries);
 
-        await expect(
-            service.findOwnByGameIds("owner", [7, 8]),
-        ).resolves.toBe(entries);
+        await expect(service.findOwnByGameIds("owner", [7, 8])).resolves.toBe(
+            entries,
+        );
         expect(repository.find).toHaveBeenCalledWith({
             where: {
                 libraryUserId: "owner",
@@ -1288,9 +1277,9 @@ describe("own entries by game ids", () => {
         const { service, repository } = fixture();
         repository.find.mockResolvedValue([]);
 
-        await expect(service.findOwnByGameIds("owner", [7, 8])).resolves.toEqual(
-            [],
-        );
+        await expect(
+            service.findOwnByGameIds("owner", [7, 8]),
+        ).resolves.toEqual([]);
     });
 });
 

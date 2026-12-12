@@ -2,7 +2,7 @@ import { HttpException, HttpStatus, Logger, Optional } from "@nestjs/common";
 import { CreateReviewDto } from "./dto/create-review.dto";
 import { InjectRepository } from "@nestjs/typeorm";
 import { Review } from "./entities/review.entity";
-import { FindOptionsRelations, In, MoreThan, Repository } from "typeorm";
+import { In, MoreThan, Repository } from "typeorm";
 import { ActivitiesQueueService } from "../activities/activities-queue/activities-queue.service";
 import { ActivityType } from "../activities/activities-queue/activities-queue.constants";
 import { FindReviewDto } from "./dto/find-review.dto";
@@ -24,6 +24,7 @@ import { NotificationsLifecycleService } from "../notifications/notifications-li
 import { GuildQueueService } from "../guild/guild-queue/guild-queue.service";
 import { ContentTranslationQueueService } from "../translation/content-translation-queue.service";
 import { ContentTranslationSourceType } from "../translation/translation.registry";
+import type { FindOptionsRelations } from "typeorm";
 
 export class ReviewsService {
     private readonly logger = new Logger(ReviewsService.name);
@@ -229,8 +230,13 @@ export class ReviewsService {
 
         const insertedEntry = await this.reviewsRepository.manager.transaction(
             async (manager) => {
-                reviewEntity.statisticsTargetId = await createStatisticsTarget(manager, StatisticsSourceType.REVIEW);
-                const review = await manager.getRepository(Review).save(reviewEntity);
+                reviewEntity.statisticsTargetId = await createStatisticsTarget(
+                    manager,
+                    StatisticsSourceType.REVIEW,
+                );
+                const review = await manager
+                    .getRepository(Review)
+                    .save(reviewEntity);
                 return review;
             },
         );

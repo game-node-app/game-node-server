@@ -13,7 +13,7 @@ import { ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import type { Request } from "express";
 import { AuthGuard } from "../auth/auth.guard";
 import { Public } from "../auth/public.decorator";
-import { Session, SessionContainer } from "../auth/session.decorator";
+import { Session } from "../auth/session.decorator";
 import { BillingService } from "./billing.service";
 import {
     CheckoutRequestDto,
@@ -26,6 +26,7 @@ import {
     BillingPortalResponseDto,
     BillingSubscriptionActionResponseDto,
 } from "./dto/billing-response.dto";
+import type { SessionContainer } from "../auth/session.decorator";
 
 @Controller("billing")
 @ApiTags("billing")

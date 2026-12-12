@@ -1,9 +1,4 @@
-import {
-    INestApplication,
-    Module,
-    ValidationPipe,
-    VersioningType,
-} from "@nestjs/common";
+import { Module, ValidationPipe, VersioningType } from "@nestjs/common";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import { Test, TestingModule } from "@nestjs/testing";
 import { json } from "express";
@@ -17,6 +12,7 @@ import {
     GameSearchResponseDto,
 } from "./dto/game-search-response.dto";
 import { UserSearchResponseDto } from "./dto/user-search-response.dto";
+import type { INestApplication } from "@nestjs/common";
 
 @Module({
     controllers: [SearchController],
@@ -55,7 +51,6 @@ describe("SearchController (routes, versioning, CORS, OpenAPI, and strict valida
     let searchService: jest.Mocked<SearchService>;
 
     beforeAll(async () => {
-
         const moduleFixture: TestingModule = await Test.createTestingModule({
             imports: [TestSearchAppModule],
         }).compile();
@@ -107,55 +102,56 @@ describe("SearchController (routes, versioning, CORS, OpenAPI, and strict valida
         ["/search/games", { query: "zelda" }, "searchGames"],
         ["/v1/search/games", { query: "zelda" }, "searchGames"],
         ["/search/games/autocomplete", { query: "zel" }, "autocompleteGames"],
-        ["/v1/search/games/autocomplete", { query: "zel" }, "autocompleteGames"],
+        [
+            "/v1/search/games/autocomplete",
+            { query: "zel" },
+            "autocompleteGames",
+        ],
         ["/search/users", { query: "cassi" }, "searchUsers"],
         ["/v1/search/users", { query: "cassi" }, "searchUsers"],
-    ] as const)(
-        "POST %s",
-        (path, payload, serviceMethod) => {
-            it("returns 200 JSON without authentication", async () => {
-                const response = await request(app.getHttpServer())
-                    .post(path)
-                    .send(payload)
-                    .expect(200)
-                    .expect("Content-Type", /application\/json/);
+    ] as const)("POST %s", (path, payload, serviceMethod) => {
+        it("returns 200 JSON without authentication", async () => {
+            const response = await request(app.getHttpServer())
+                .post(path)
+                .send(payload)
+                .expect(200)
+                .expect("Content-Type", /application\/json/);
 
-                expect(searchService[serviceMethod]).toHaveBeenCalledTimes(1);
-                expect(response.body).toBeDefined();
-            });
+            expect(searchService[serviceMethod]).toHaveBeenCalledTimes(1);
+            expect(response.body).toBeDefined();
+        });
 
-            it("supports unauthenticated browser CORS preflight OPTIONS and cross-origin POST", async () => {
-                const origin = "https://gamenode.app";
+        it("supports unauthenticated browser CORS preflight OPTIONS and cross-origin POST", async () => {
+            const origin = "https://gamenode.app";
 
-                const preflight = await request(app.getHttpServer())
-                    .options(path)
-                    .set("Origin", origin)
-                    .set("Access-Control-Request-Method", "POST")
-                    .set(
-                        "Access-Control-Request-Headers",
-                        "content-type,authorization",
-                    )
-                    .expect(204);
+            const preflight = await request(app.getHttpServer())
+                .options(path)
+                .set("Origin", origin)
+                .set("Access-Control-Request-Method", "POST")
+                .set(
+                    "Access-Control-Request-Headers",
+                    "content-type,authorization",
+                )
+                .expect(204);
 
-                expect(preflight.headers["access-control-allow-origin"]).toBe(
-                    origin,
-                );
-                expect(
-                    preflight.headers["access-control-allow-credentials"],
-                ).toBe("true");
+            expect(preflight.headers["access-control-allow-origin"]).toBe(
+                origin,
+            );
+            expect(preflight.headers["access-control-allow-credentials"]).toBe(
+                "true",
+            );
 
-                const postResponse = await request(app.getHttpServer())
-                    .post(path)
-                    .set("Origin", origin)
-                    .send(payload)
-                    .expect(200);
+            const postResponse = await request(app.getHttpServer())
+                .post(path)
+                .set("Origin", origin)
+                .send(payload)
+                .expect(200);
 
-                expect(
-                    postResponse.headers["access-control-allow-origin"],
-                ).toBe(origin);
-            });
-        },
-    );
+            expect(postResponse.headers["access-control-allow-origin"]).toBe(
+                origin,
+            );
+        });
+    });
 
     describe("OpenAPI / Swagger contract", () => {
         it("registers all six paths with distinct operationIds and legacy request/response schemas", () => {
@@ -449,7 +445,10 @@ describe("SearchController (routes, versioning, CORS, OpenAPI, and strict valida
             ["themes array length 101", { themes: Array(101).fill("Fantasy") }],
             ["non-string in platforms", { platforms: [{}] }],
             ["platforms element length 257", { platforms: ["p".repeat(257)] }],
-            ["platforms array length 101", { platforms: Array(101).fill("PC") }],
+            [
+                "platforms array length 101",
+                { platforms: Array(101).fill("PC") },
+            ],
             ["string limit despite implicit conversion", { limit: "20" }],
             ["boolean limit", { limit: true }],
             ["fractional limit", { limit: 10.5 }],
@@ -461,8 +460,14 @@ describe("SearchController (routes, versioning, CORS, OpenAPI, and strict valida
             ["fractional page", { page: 1.5 }],
             ["negative page", { page: -1 }],
             ["null page", { page: null }],
-            ["offset 10100 (> 10000) with limit 100, page 102", { limit: 100, page: 102 }],
-            ["offset 10020 (> 10000) with default limit 20, page 502", { page: 502 }],
+            [
+                "offset 10100 (> 10000) with limit 100, page 102",
+                { limit: 100, page: 102 },
+            ],
+            [
+                "offset 10020 (> 10000) with default limit 20, page 502",
+                { page: 502 },
+            ],
             ["unsafe integer page", { page: Number.MAX_SAFE_INTEGER }],
             ["string profile despite implicit conversion", { profile: "true" }],
             ["numeric profile", { profile: 1 }],

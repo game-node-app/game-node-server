@@ -7,9 +7,8 @@ import { NotificationsRelayService } from "./notifications-relay.service";
 import {
     lockNotificationRoot,
     lockNotificationComment,
-    NotificationRootType,
 } from "./notifications-lifecycle.service";
-import {
+import type {
     AwardsMilestone,
     NotificationAwardsPhase,
     NotificationEventIntent,
@@ -21,6 +20,7 @@ import {
     NotificationIntentValidationError,
     validateNotificationIntent,
 } from "./notifications-outbox.service";
+import type { NotificationRootType } from "./notifications-lifecycle.service";
 
 // shortcut: generic summary for HTML-only content without an external parser dependency, upgrade when a trusted parser is added
 export function extractSafePlainText(

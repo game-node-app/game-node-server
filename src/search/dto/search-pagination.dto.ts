@@ -3,7 +3,8 @@ import { ApiProperty } from "@nestjs/swagger";
 export class SearchPaginationInfoDto {
     @ApiProperty({
         type: Number,
-        description: "Total number of items matching the search query and filters.",
+        description:
+            "Total number of items matching the search query and filters.",
     })
     totalItems: number;
 

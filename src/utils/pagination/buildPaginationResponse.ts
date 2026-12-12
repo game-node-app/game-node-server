@@ -3,12 +3,14 @@ import {
     CursorPaginationResponseDto,
     PaginationInfo,
     PaginationResponseDto,
-    TPaginationData,
 } from "./pagination-response.dto";
-import { mixin, Type } from "@nestjs/common";
-import { ObjectLiteral } from "typeorm";
-import { ApiProperty, ApiPropertyOptions } from "@nestjs/swagger";
+import { mixin } from "@nestjs/common";
+import type { ObjectLiteral } from "typeorm";
+import { ApiProperty } from "@nestjs/swagger";
 import { BaseCursorFindDto } from "../base-cursor-find.dto";
+import type { TPaginationData } from "./pagination-response.dto";
+import type { Type } from "@nestjs/common";
+import type { ApiPropertyOptions } from "@nestjs/swagger";
 
 /**
  * Builds pagination data from a 'paginable' data array and a DTO.

@@ -6,9 +6,7 @@ import { StatisticsProjectionProcessor } from "./statistics-projection.processor
 import { STATISTICS_PROJECTION_QUEUE } from "./statistics-projection.constants";
 
 @Module({
-    imports: [
-        BullModule.registerQueue({ name: STATISTICS_PROJECTION_QUEUE }),
-    ],
+    imports: [BullModule.registerQueue({ name: STATISTICS_PROJECTION_QUEUE })],
     providers: [
         StatisticsProjectionService,
         StatisticsProjectionScheduler,

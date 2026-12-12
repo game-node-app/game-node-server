@@ -3,9 +3,11 @@ import { DataSource, EntityManager } from "typeorm";
 import { appendNotificationIntent } from "./notifications-outbox.service";
 import {
     AWARDS_MILESTONES,
+    SUPPORTED_EVENT_VERSION,
+} from "./notifications.types";
+import type {
     AwardsMilestonePayload,
     NotificationEventIntent,
-    SUPPORTED_EVENT_VERSION,
 } from "./notifications.types";
 
 export const NOTIFICATION_CAMPAIGN_BATCH_SIZE = 1000;

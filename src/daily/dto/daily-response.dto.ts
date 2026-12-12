@@ -7,7 +7,10 @@ import {
     DailyMode,
     DailyStatus,
 } from "../daily.constants";
-import { DailyRankingPeriod, DailyRankingScope } from "../daily-ranking.utils";
+import type {
+    DailyRankingPeriod,
+    DailyRankingScope,
+} from "../daily-ranking.utils";
 
 export class DailyPuzzleResultSummaryDto {
     status: DailyStatus;

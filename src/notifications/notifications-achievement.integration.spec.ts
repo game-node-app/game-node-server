@@ -117,16 +117,14 @@ describe("achievement.unlocked notifications (integration)", () => {
         expect(outbox).toHaveLength(2);
         for (const [index, row] of outbox.entries()) {
             const token = `ach-${index}-${row.id.slice(0, 8)}`;
-            await ds
-                .getRepository(NotificationOutbox)
-                .update(
-                    { id: row.id },
-                    {
-                        state: "processing",
-                        ownerToken: token,
-                        ownerExpiresAt: new Date(Date.now() + 60000),
-                    },
-                );
+            await ds.getRepository(NotificationOutbox).update(
+                { id: row.id },
+                {
+                    state: "processing",
+                    ownerToken: token,
+                    ownerExpiresAt: new Date(Date.now() + 60000),
+                },
+            );
             expect(await projector.projectEvent(row.id, token)).toBe(true);
         }
 

@@ -1,4 +1,4 @@
-import { RecapPhase } from "./recap-window.dto";
+import type { RecapPhase } from "./recap-window.dto";
 
 export class RecapStatusDto {
     /**

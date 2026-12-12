@@ -1,8 +1,4 @@
-import {
-    ExecutionContext,
-    INestApplication,
-    UnauthorizedException,
-} from "@nestjs/common";
+import { UnauthorizedException } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
 import { APP_GUARD } from "@nestjs/core";
@@ -13,6 +9,7 @@ import { StatisticsController } from "./statistics.controller";
 import { StatisticsService } from "./statistics.service";
 import { StatisticsRankingService } from "./statistics-ranking.service";
 import { AuthGuard } from "../auth/auth.guard";
+import type { ExecutionContext, INestApplication } from "@nestjs/common";
 
 describe("reaction write guards", () => {
     let app: INestApplication;
@@ -41,10 +38,14 @@ describe("reaction write guards", () => {
             .mockReset()
             .mockResolvedValue({ isLiked: true, likesCount: 1 });
         statisticsService.findSummary.mockReset();
-        statisticsService.findBatchSummary.mockReset().mockResolvedValue({ items: [] });
+        statisticsService.findBatchSummary
+            .mockReset()
+            .mockResolvedValue({ items: [] });
         statisticsService.getStatus.mockReset();
         statisticsService.findSeries.mockReset();
-        statisticsService.recordView.mockReset().mockResolvedValue({ accepted: true, viewId: body.sourceId });
+        statisticsService.recordView
+            .mockReset()
+            .mockResolvedValue({ accepted: true, viewId: body.sourceId });
         findRankings.mockReset();
         const module = await Test.createTestingModule({
             imports: [
@@ -56,7 +57,10 @@ describe("reaction write guards", () => {
             providers: [
                 { provide: APP_GUARD, useClass: ThrottlerGuard },
                 { provide: StatisticsService, useValue: statisticsService },
-                { provide: StatisticsRankingService, useValue: { findRankings } },
+                {
+                    provide: StatisticsRankingService,
+                    useValue: { findRankings },
+                },
             ],
         })
             .overrideGuard(AuthGuard)
@@ -124,7 +128,10 @@ describe("reaction write guards", () => {
     it("documents the source API and preserves the reaction paths", () => {
         const document = SwaggerModule.createDocument(
             app,
-            new DocumentBuilder().setTitle("GameNode API").setVersion("1.0").build(),
+            new DocumentBuilder()
+                .setTitle("GameNode API")
+                .setVersion("1.0")
+                .build(),
         );
         for (const [path, method, status] of [
             ["/statistics", "post", "200"],
@@ -136,21 +143,45 @@ describe("reaction write guards", () => {
             ["/statistics/like", "put", "200"],
             ["/statistics/like", "delete", "200"],
         ] as const) {
-            expect(document.paths[path]?.[method]?.responses?.[status]).toBeDefined();
+            expect(
+                document.paths[path]?.[method]?.responses?.[status],
+            ).toBeDefined();
         }
         const schemas = document.components?.schemas as Record<string, any>;
         expect(schemas.ReactionRequestDto.properties.sourceId.oneOf).toEqual([
-            { type: "string", format: "uuid" }, { type: "integer", minimum: 1 },
+            { type: "string", format: "uuid" },
+            { type: "integer", minimum: 1 },
         ]);
-        expect(schemas.StatisticsRankingsRequestDto.properties.limit.type).toBe("number");
-        expect(schemas.StatisticsRankingsRequestDto.properties.offset.type).toBe("number");
-        expect(schemas.StatisticsViewResponseDto.properties.viewId.format).toBe("uuid");
-        expect(schemas.StatisticsSeriesDto.properties.completeSince.nullable).toBe(true);
-        expect(schemas.StatisticsRankingResponseDto.properties.definitionVersion.type).toBe("string");
-        expect(schemas.StatisticsSourceRequestDto.properties.sourceType.enum).toEqual([
-            "game", "review", "activity", "post", "review_comment", "activity_comment", "post_comment",
+        expect(schemas.StatisticsRankingsRequestDto.properties.limit.type).toBe(
+            "number",
+        );
+        expect(
+            schemas.StatisticsRankingsRequestDto.properties.offset.type,
+        ).toBe("number");
+        expect(schemas.StatisticsViewResponseDto.properties.viewId.format).toBe(
+            "uuid",
+        );
+        expect(
+            schemas.StatisticsSeriesDto.properties.completeSince.nullable,
+        ).toBe(true);
+        expect(
+            schemas.StatisticsRankingResponseDto.properties.definitionVersion
+                .type,
+        ).toBe("string");
+        expect(
+            schemas.StatisticsSourceRequestDto.properties.sourceType.enum,
+        ).toEqual([
+            "game",
+            "review",
+            "activity",
+            "post",
+            "review_comment",
+            "activity_comment",
+            "post_comment",
         ]);
-        expect(schemas.StatisticsRankingResponseDto.properties.pagination.$ref).toContain("StatisticsRankingPaginationDto");
+        expect(
+            schemas.StatisticsRankingResponseDto.properties.pagination.$ref,
+        ).toContain("StatisticsRankingPaginationDto");
     });
 
     it("acknowledges a retry-stable view only with the strict source DTO", async () => {
@@ -160,7 +191,10 @@ describe("reaction write guards", () => {
             .send({ ...body, viewId })
             .expect(202)
             .expect({ accepted: true, viewId });
-        expect(statisticsService.recordView).toHaveBeenCalledWith("session-actor", { ...body, viewId });
+        expect(statisticsService.recordView).toHaveBeenCalledWith(
+            "session-actor",
+            { ...body, viewId },
+        );
 
         await request(app.getHttpServer())
             .post("/statistics/view")
@@ -186,7 +220,11 @@ describe("reaction write guards", () => {
             { sourceType: "review", sourceIds: [] },
             { sourceType: "game", sourceIds: [sourceId] },
             { sourceType: "review", sourceIds: [1] },
-            { sourceType: "review", sourceIds: [sourceId], targetUserId: "forged" },
+            {
+                sourceType: "review",
+                sourceIds: [sourceId],
+                targetUserId: "forged",
+            },
         ]) {
             await request(app.getHttpServer())
                 .post("/statistics/batch")
@@ -197,14 +235,39 @@ describe("reaction write guards", () => {
     });
 
     it("rejects obsolete routes and raw ranking inputs", async () => {
-        for (const route of ["trending/games", "trending/reviews", "queue/view", "queue/like"])
-            await request(app.getHttpServer()).post(`/statistics/${route}`).send(body).expect(404);
-        await request(app.getHttpServer()).get("/statistics/status").query({ statisticsId: 1 }).expect(400);
-        for (const extra of [{ formula: "views * 100" }, { limit: 101 }, { offset: -1 }, { criteria: { orderBy: "score DESC" } }])
-            await request(app.getHttpServer()).post("/statistics/rankings").send({ sourceType: "game", ...extra }).expect(400);
+        for (const route of [
+            "trending/games",
+            "trending/reviews",
+            "queue/view",
+            "queue/like",
+        ])
+            await request(app.getHttpServer())
+                .post(`/statistics/${route}`)
+                .send(body)
+                .expect(404);
+        await request(app.getHttpServer())
+            .get("/statistics/status")
+            .query({ statisticsId: 1 })
+            .expect(400);
+        for (const extra of [
+            { formula: "views * 100" },
+            { limit: 101 },
+            { offset: -1 },
+            { criteria: { orderBy: "score DESC" } },
+        ])
+            await request(app.getHttpServer())
+                .post("/statistics/rankings")
+                .send({ sourceType: "game", ...extra })
+                .expect(400);
         expect(findRankings).not.toHaveBeenCalled();
-        await request(app.getHttpServer()).post("/statistics/rankings").send({ sourceType: "game" }).expect(200);
-        expect(findRankings).toHaveBeenCalledWith("session-actor", expect.objectContaining({ mode: "popular" }));
+        await request(app.getHttpServer())
+            .post("/statistics/rankings")
+            .send({ sourceType: "game" })
+            .expect(200);
+        expect(findRankings).toHaveBeenCalledWith(
+            "session-actor",
+            expect.objectContaining({ mode: "popular" }),
+        );
     });
 
     it.each([

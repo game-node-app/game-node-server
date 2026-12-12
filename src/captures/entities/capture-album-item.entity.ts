@@ -8,6 +8,7 @@ import {
     PrimaryGeneratedColumn,
     Unique,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Capture } from "./capture.entity";
 import { CaptureAlbum } from "./capture-album.entity";
 
@@ -23,7 +24,7 @@ export class CaptureAlbumItem {
         name: "albumId",
         foreignKeyConstraintName: "FK_capture_album_item_album",
     })
-    album: CaptureAlbum;
+    album: Relation<CaptureAlbum>;
 
     @Column({ type: "varchar", length: 36 })
     albumId: string;
@@ -33,7 +34,7 @@ export class CaptureAlbumItem {
         name: "captureId",
         foreignKeyConstraintName: "FK_capture_album_item_capture",
     })
-    capture: Capture;
+    capture: Relation<Capture>;
 
     @Column({ type: "varchar", length: 36 })
     captureId: string;

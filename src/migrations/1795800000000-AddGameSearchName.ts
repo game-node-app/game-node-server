@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner } from "typeorm";
+import type { MigrationInterface, QueryRunner } from "typeorm";
 
 // Matches `searchName` on Game and GameAlternativeName. MySQL recomputes it on every write.
 const EXPRESSION =

@@ -1,4 +1,4 @@
-import { INestApplication, ValidationPipe } from "@nestjs/common";
+import { ValidationPipe } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { randomUUID } from "node:crypto";
 import request from "supertest";
@@ -8,6 +8,7 @@ import { LibrariesModule } from "./libraries.module";
 import { LibrariesService } from "./libraries.service";
 import { LibraryViewsController } from "./library-views.controller";
 import { LibraryViewsService } from "./library-views.service";
+import type { INestApplication } from "@nestjs/common";
 
 describe("LibraryViewsController", () => {
     let app: INestApplication;

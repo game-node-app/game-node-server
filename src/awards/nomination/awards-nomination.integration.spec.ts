@@ -1,10 +1,5 @@
 import "reflect-metadata";
-import {
-    HttpException,
-    INestApplication,
-    ValidationPipe,
-    VersioningType,
-} from "@nestjs/common";
+import { HttpException, ValidationPipe, VersioningType } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { getRepositoryToken } from "@nestjs/typeorm";
 import { DataSource, In, Repository } from "typeorm";
@@ -20,6 +15,7 @@ import { AwardsCategory } from "../entity/awards-category.entity";
 import { AwardsCategorySuggestion } from "../entity/awards-category-suggestion.entity";
 import { Game } from "../../game/game-repository/entities/game.entity";
 import { AuthService } from "../../auth/auth.service";
+import type { INestApplication } from "@nestjs/common";
 
 const DATABASE = "awards_nomination_test";
 const USER_A = "11111111-1111-1111-1111-111111111111";

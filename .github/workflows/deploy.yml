@@ -45,7 +45,7 @@ jobs:
           context: .
           push: true
           tags: ${{ env.IMAGE }}:${{ github.sha }}
-          # Layer cache in the GitHub Actions cache: unchanged pnpm-lock.yaml skips the install layer.
+          # Layer cache in the GitHub Actions cache: unchanged bun.lock skips the install layer.
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -101,7 +101,7 @@ jobs:
           push: true
           tags: ${{ env.MANTICORE_IMAGE }}:${{ steps.tag.outputs.tag }}
 
-  # Runs the image that was just pushed through `pnpm migration:run` on an empty MySQL,
+  # Runs the image that was just pushed through `bun run migration:run` on an empty MySQL,
   # so a broken migration step fails here before anything touches production.
   migrations:
     name: Check migrations on an empty database
@@ -128,7 +128,7 @@ jobs:
           docker run --rm --network host \
             -e DB_HOST=127.0.0.1 -e DB_PORT=3306 -e DB_DATABASE=gamenode \
             -e DB_USER=root -e DB_PASS=ci \
-            "$IMAGE:${{ github.sha }}" pnpm migration:run
+            "$IMAGE:${{ github.sha }}" bun run migration:run
 
   deploy:
     name: Rolling deploy to Coolify

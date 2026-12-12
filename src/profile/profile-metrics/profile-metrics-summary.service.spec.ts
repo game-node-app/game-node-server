@@ -6,7 +6,7 @@ import {
     LIBRARY_VISIBILITY_LEVELS,
     LibraryVisibility,
 } from "../../libraries/library-visibility.constants";
-import { LibraryAudienceKey } from "./library-audience-key";
+import type { LibraryAudienceKey } from "./library-audience-key";
 
 const OWNER_AUDIENCE: LibraryAudienceKey = {
     audience: LibraryAudience.Owner,

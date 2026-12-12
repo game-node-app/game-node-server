@@ -2,12 +2,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { ConnectionProviderRegistry } from "../../connection/connection-provider.registry";
 import dayjs from "dayjs";
 import { Test } from "@nestjs/testing";
-import {
-    INestApplication,
-    StreamableFile,
-    ValidationPipe,
-    VersioningType,
-} from "@nestjs/common";
+import { StreamableFile, ValidationPipe, VersioningType } from "@nestjs/common";
 import request from "supertest";
 import { AuthGuard } from "../../auth/auth.guard";
 import { GameAchievementController } from "./game-achievement.controller";
@@ -23,6 +18,7 @@ import { JournalController } from "../../journal/journal.controller";
 import { LibraryAccessService } from "../../libraries/library-access.service";
 import { LibraryVisibility } from "../../libraries/library-visibility.constants";
 import { JournalPlaylogItemType } from "../../journal/journal.constants";
+import type { INestApplication } from "@nestjs/common";
 
 const date = new Date("2026-10-25T00:00:00Z");
 const externalGame = {

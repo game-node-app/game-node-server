@@ -8,9 +8,13 @@ import {
 } from "typeorm";
 
 @Entity("notification_inbox")
-@Index("UQ_notification_inbox_recipient_group", ["recipientUserId", "groupKey"], {
-    unique: true,
-})
+@Index(
+    "UQ_notification_inbox_recipient_group",
+    ["recipientUserId", "groupKey"],
+    {
+        unique: true,
+    },
+)
 @Index("IDX_notification_inbox_pagination", [
     "recipientUserId",
     "lastEventAt",

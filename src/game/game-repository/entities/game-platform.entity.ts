@@ -7,6 +7,7 @@ import {
     PrimaryColumn,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { EGamePlatformCategory } from "../game-repository.constants";
 import { Game } from "./game.entity";
 import { CollectionEntry } from "../../../collections/collections-entries/entities/collection-entry.entity";
@@ -47,7 +48,7 @@ export class GamePlatform {
         nullable: true,
     })
     @JoinTable()
-    games: Game[];
+    games: Relation<Game[]>;
     @ManyToMany(
         () => CollectionEntry,
         (collectionEntry) => collectionEntry.ownedPlatforms,
@@ -55,5 +56,5 @@ export class GamePlatform {
             nullable: true,
         },
     )
-    collectionEntries: CollectionEntry[];
+    collectionEntries: Relation<CollectionEntry[]>;
 }

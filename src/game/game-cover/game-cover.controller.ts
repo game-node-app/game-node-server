@@ -11,13 +11,14 @@ import {
 import { ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { AuthGuard } from "../../auth/auth.guard";
 import { Public } from "../../auth/public.decorator";
-import { Session, SessionContainer } from "../../auth/session.decorator";
+import { Session } from "../../auth/session.decorator";
 import { GameCoverService } from "./game-cover.service";
 import { GameCoverOptionResponseDto } from "./dto/game-cover-option-response.dto";
 import {
     GameCoverChoiceResponseDto,
     SetGameCoverChoiceDto,
 } from "./dto/game-cover-choice.dto";
+import type { SessionContainer } from "../../auth/session.decorator";
 
 @Controller("game/cover")
 @ApiTags("game-cover")

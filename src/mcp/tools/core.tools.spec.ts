@@ -335,7 +335,7 @@ describe("CoreTools", () => {
         });
     });
 
-    it.each([undefined, ["b", "c"]])(
+    it.each([undefined, ["b", "c"]].map((collection_ids) => [collection_ids]))(
         "keeps platforms and unions existing collections with %j",
         async (collection_ids) => {
             entries.findOneByUserIdAndGameId.mockResolvedValue(entry);

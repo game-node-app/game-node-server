@@ -352,7 +352,10 @@ describe("GameRepositoryService.findGamesByCollectionType", () => {
     });
 
     it("pages and counts without joins, then hydrates the page in page order", async () => {
-        const { service, query } = collectionFixture([[game(2), game(1), game(3)], 7]);
+        const { service, query } = collectionFixture([
+            [game(2), game(1), game(3)],
+            7,
+        ]);
         query.getMany.mockResolvedValueOnce([game(1), game(2)]);
 
         const [items, count] = await service.findGamesByCollectionType(

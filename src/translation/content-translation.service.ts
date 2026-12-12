@@ -2,13 +2,9 @@ import { Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { DataSource } from "typeorm";
 import { MAX_USER_HTML_LENGTH } from "../utils/request-bounds";
-import { ContentTranslationJobData } from "./content-translation-queue.service";
+import type { ContentTranslationJobData } from "./content-translation-queue.service";
 import { ContentTranslation } from "./entity/content-translation.entity";
-import {
-    SupportedLocale,
-    TRANSLATION_SOURCES,
-    TranslationSource,
-} from "./translation.registry";
+import { TRANSLATION_SOURCES } from "./translation.registry";
 import {
     hasVisibleText,
     normalizeLanguage,
@@ -17,12 +13,12 @@ import {
     tagSignature,
     targetLocalesFor,
 } from "./translation.text";
-import {
-    DETECT_MODEL,
-    runWorkersAi,
-    TRANSLATE_MODEL,
-    WorkersAiCredentials,
-} from "./workers-ai";
+import { DETECT_MODEL, runWorkersAi, TRANSLATE_MODEL } from "./workers-ai";
+import type {
+    SupportedLocale,
+    TranslationSource,
+} from "./translation.registry";
+import type { WorkersAiCredentials } from "./workers-ai";
 
 const MAX_TRANSLATION_TOKENS = 8192;
 

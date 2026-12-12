@@ -52,9 +52,9 @@ describe("notification relay scheduler on disposable Redis", () => {
             ]);
             await Promise.all([relayA.onModuleInit(), relayB.onModuleInit()]);
 
-            const schedules = (
-                await queueA.getJobSchedulers()
-            ).filter(({ key }) => key === NOTIFICATIONS_RELAY_SCHEDULER_ID);
+            const schedules = (await queueA.getJobSchedulers()).filter(
+                ({ key }) => key === NOTIFICATIONS_RELAY_SCHEDULER_ID,
+            );
             expect(schedules).toHaveLength(1);
             expect(schedules[0]).toMatchObject({
                 key: NOTIFICATIONS_RELAY_SCHEDULER_ID,
@@ -67,9 +67,9 @@ describe("notification relay scheduler on disposable Redis", () => {
                 removeOnFail: { count: 1000 },
             });
 
-            const tickJob = (
-                await queueA.getJobs(["delayed", "waiting"])
-            ).find(({ name }) => name === NOTIFICATIONS_RELAY_TICK_JOB_NAME);
+            const tickJob = (await queueA.getJobs(["delayed", "waiting"])).find(
+                ({ name }) => name === NOTIFICATIONS_RELAY_TICK_JOB_NAME,
+            );
             expect(tickJob).toBeDefined();
             const processor = new NotificationsQueueProcessor(
                 { projectEvent } as any,

@@ -15,9 +15,13 @@ export class StatisticsRankingScheduler {
         this.running = true;
         try {
             // Month-or-longer keys only in the 00:00 UTC run.
-            await this.rankingService.refreshCommonScores(new Date().getUTCHours() === 0);
+            await this.rankingService.refreshCommonScores(
+                new Date().getUTCHours() === 0,
+            );
         } catch {
-            this.logger.warn("Statistics ranking refresh failed; previous complete keys remain available");
+            this.logger.warn(
+                "Statistics ranking refresh failed; previous complete keys remain available",
+            );
         } finally {
             this.running = false;
         }

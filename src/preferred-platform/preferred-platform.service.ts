@@ -1,5 +1,5 @@
 import { HttpException, Injectable } from "@nestjs/common";
-import { FindOptionsRelations, Repository } from "typeorm";
+import { Repository } from "typeorm";
 import { PreferredPlatform } from "./entity/preferred-platform.entity";
 import { PreferredPlatformDto } from "./dto/preferred-platform.dto";
 import { InjectRepository } from "@nestjs/typeorm";
@@ -7,6 +7,7 @@ import { CreatePreferredPlatformDto } from "./dto/create-preferred-platform.dto"
 import { getIconNameForPlatformAbbreviation } from "../game/game-repository/game-repository.utils";
 import { Cacheable } from "../utils/cacheable";
 import { minutes } from "@nestjs/throttler";
+import type { FindOptionsRelations } from "typeorm";
 
 const toDto = (entity: PreferredPlatform): PreferredPlatformDto => {
     return {

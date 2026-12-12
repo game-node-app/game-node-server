@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner } from "typeorm";
+import type { MigrationInterface, QueryRunner } from "typeorm";
 
 /** Chest-pool cosmetics that bring the starter pool to ten (designs 16 and spec: rewards). */
 const CHEST_POOL_REWARDS: Array<{

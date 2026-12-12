@@ -28,7 +28,7 @@ import {
 } from "./importer.constants";
 import { EGameExternalGameCategory } from "../game/game-repository/game-repository.constants";
 import { ImporterUnprocessedRequestDto } from "./dto/importer-unprocessed-request.dto";
-import { TPaginationData } from "../utils/pagination/pagination-response.dto";
+import type { TPaginationData } from "../utils/pagination/pagination-response.dto";
 import { ImporterEntry } from "./entity/importer-entry.entity";
 import { PsnSyncService } from "../sync/psn/psn-sync.service";
 import { ImporterResponseItemDto } from "./dto/importer-response-item.dto";

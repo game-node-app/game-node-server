@@ -1,15 +1,22 @@
-import { HttpException, HttpStatus, Injectable, Logger, Optional } from "@nestjs/common";
+import {
+    HttpException,
+    HttpStatus,
+    Injectable,
+    Logger,
+    Optional,
+} from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { UserFollow } from "./entity/user-follow.entity";
-import { DataSource, EntityManager, FindOptionsWhere, Repository } from "typeorm";
+import { DataSource, EntityManager, Repository } from "typeorm";
 import { FollowStatusDto } from "./dto/follow-status.dto";
 import { FollowInfoRequestDto } from "./dto/follow-info-request.dto";
 import { buildBaseFindOptions } from "../utils/buildBaseFindOptions";
-import { TPaginationData } from "../utils/pagination/pagination-response.dto";
+import type { TPaginationData } from "../utils/pagination/pagination-response.dto";
 import { ActivitiesQueueService } from "../activities/activities-queue/activities-queue.service";
-import { PeriodRange } from "../utils/period";
+import type { PeriodRange } from "../utils/period";
 import { appendNotificationIntent } from "../notifications/notifications-outbox.service";
 import { AchievementsQueueService } from "../achievements/achievements-queue/achievements-queue.service";
+import type { FindOptionsWhere } from "typeorm";
 
 @Injectable()
 export class FollowService {

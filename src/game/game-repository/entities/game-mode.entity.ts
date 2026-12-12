@@ -1,4 +1,5 @@
 import { Entity, ManyToMany } from "typeorm";
+import type { Relation } from "typeorm";
 import { GameResource } from "./base/game-resource.entity";
 import { Game } from "./game.entity";
 
@@ -7,5 +8,5 @@ export class GameMode extends GameResource {
     @ManyToMany(() => Game, (game) => game.gameModes, {
         nullable: false,
     })
-    game: Game;
+    game: Relation<Game>;
 }

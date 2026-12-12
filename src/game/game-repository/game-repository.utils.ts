@@ -1,4 +1,4 @@
-import { FindOptionsRelations } from "typeorm";
+import type { FindOptionsRelations } from "typeorm";
 import { EGameCategory, PlatformToIconMap } from "./game-repository.constants";
 
 /**

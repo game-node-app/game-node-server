@@ -6,13 +6,14 @@ import {
     UseInterceptors,
 } from "@nestjs/common";
 import { RecommendationService } from "./recommendation.service";
-import { Session, SessionContainer } from "src/auth/session.decorator";
+import { Session } from "../auth/session.decorator";
 import { GetRecommendationsRequestDto } from "./dto/get-recommendations.dto";
 import { ApiTags } from "@nestjs/swagger";
-import { AuthGuard } from "src/auth/auth.guard";
+import { AuthGuard } from "../auth/auth.guard";
 import { CacheTTL } from "@nestjs/cache-manager";
 import { hours, seconds, Throttle } from "@nestjs/throttler";
 import { SessionAwareCacheInterceptor } from "../interceptor/session-aware-cache/session-aware-cache.interceptor";
+import type { SessionContainer } from "../auth/session.decorator";
 
 @Controller("recommendation")
 @ApiTags("recommendation")

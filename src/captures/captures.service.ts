@@ -40,7 +40,7 @@ import {
 } from "../search/search.service";
 import { UploadService } from "../upload/upload.service";
 import { SteamSyncService } from "../sync/steam/steam-sync.service";
-import { SteamPublishedFilesResponse } from "../sync/steam/steam-sync.types";
+import type { SteamPublishedFilesResponse } from "../sync/steam/steam-sync.types";
 import { ContentTranslationQueueService } from "../translation/content-translation-queue.service";
 import { ContentTranslationSourceType } from "../translation/translation.registry";
 import {
@@ -60,9 +60,7 @@ import {
     CAPTURE_STEAM_IMPORT_PAGE_SIZE,
     CAPTURE_SUPPORTER_QUOTA_BYTES,
     CaptureBulkAction,
-    CaptureDetectionMethod,
     CaptureMoment,
-    CaptureProcessingError,
     CaptureProcessingStatus,
     CaptureSort,
     CaptureSource,
@@ -74,8 +72,6 @@ import {
     CAPTURE_PREVIEW_EXTENSION,
     CAPTURE_PREVIEW_MIME_TYPE,
     CapturesImageService,
-    ParsedCaptureFilename,
-    ProcessedCaptureImage,
 } from "./captures-image.service";
 import { isCaptureVisibleToViewer } from "./captures-hydration.util";
 import {
@@ -112,7 +108,7 @@ import {
     UploadCaptureBodyDto,
     UserCapturesSummaryResponseDto,
 } from "./dto/capture.dto";
-import { CaptureProcessingJobData } from "./capture-processing.constants";
+import type { CaptureProcessingJobData } from "./capture-processing.constants";
 import { CaptureProcessingQueueService } from "./capture-processing-queue.service";
 import {
     CaptureCommentRemovedResponseDto,
@@ -128,11 +124,17 @@ import { CaptureLike } from "./entities/capture-like.entity";
 import { CaptureReport } from "./entities/capture-report.entity";
 import { CaptureSave } from "./entities/capture-save.entity";
 import { Capture } from "./entities/capture.entity";
-import {
-    CaptureShowcase,
-    ShowcaseSlotData,
-} from "./entities/capture-showcase.entity";
+import { CaptureShowcase } from "./entities/capture-showcase.entity";
 import { CaptureSpoilerVote } from "./entities/capture-spoiler-vote.entity";
+import type {
+    CaptureDetectionMethod,
+    CaptureProcessingError,
+} from "./captures.constants";
+import type {
+    ParsedCaptureFilename,
+    ProcessedCaptureImage,
+} from "./captures-image.service";
+import type { ShowcaseSlotData } from "./entities/capture-showcase.entity";
 
 /** Feed groups only merge shot bursts taken inside this window. */
 const CAPTURE_FEED_GROUP_WINDOW_MS = 2 * 60 * 60 * 1000;

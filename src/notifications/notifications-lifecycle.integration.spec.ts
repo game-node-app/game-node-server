@@ -3,7 +3,10 @@ import {
     createLibraryAccessService,
     createNotificationTestDataSource,
 } from "../../test/notifications/notification-test-harness";
-import { NotificationsLifecycleService, lockNotificationRoot } from "./notifications-lifecycle.service";
+import {
+    NotificationsLifecycleService,
+    lockNotificationRoot,
+} from "./notifications-lifecycle.service";
 import { NotificationsProjectorService } from "./notifications-projector.service";
 import { NotificationsRelayService } from "./notifications-relay.service";
 import { NotificationInbox } from "./entity/notification-inbox.entity";
@@ -750,9 +753,10 @@ describe("Notifications lifecycle and access protection (Section 6)", () => {
         const follower = randomUUID();
         await createMockProfile(owner);
         await createMockProfile(follower);
-        await dataSource.query("INSERT IGNORE INTO library (userId) VALUES (?)", [
-            owner,
-        ]);
+        await dataSource.query(
+            "INSERT IGNORE INTO library (userId) VALUES (?)",
+            [owner],
+        );
         await dataSource.query(
             "INSERT INTO user_follow (followerUserId, followedUserId) VALUES (?, ?)",
             [follower, owner],
@@ -803,9 +807,7 @@ describe("Notifications lifecycle and access protection (Section 6)", () => {
         expect(await inboxRepo.findOneByOrFail({ id: item.id })).toMatchObject({
             isVisible: false,
         });
-        expect(
-            (await inbox.findAll(follower, { limit: 10 })).data,
-        ).toEqual([]);
+        expect((await inbox.findAll(follower, { limit: 10 })).data).toEqual([]);
     });
 
     it("invalidates every entry activity of the owner when no entry id is given", async () => {
@@ -813,9 +815,10 @@ describe("Notifications lifecycle and access protection (Section 6)", () => {
         const follower = randomUUID();
         await createMockProfile(owner);
         await createMockProfile(follower);
-        await dataSource.query("INSERT IGNORE INTO library (userId) VALUES (?)", [
-            owner,
-        ]);
+        await dataSource.query(
+            "INSERT IGNORE INTO library (userId) VALUES (?)",
+            [owner],
+        );
         await dataSource.query(
             "INSERT IGNORE INTO game (id, name, slug) VALUES (2, 'Notification fixture 2', 'notification-fixture-2')",
         );
@@ -862,9 +865,10 @@ describe("Notifications lifecycle and access protection (Section 6)", () => {
     it("keeps reviews eligible and visible when a collection becomes private", async () => {
         const owner = randomUUID();
         await createMockProfile(owner);
-        await dataSource.query("INSERT IGNORE INTO library (userId) VALUES (?)", [
-            owner,
-        ]);
+        await dataSource.query(
+            "INSERT IGNORE INTO library (userId) VALUES (?)",
+            [owner],
+        );
         const collectionId = randomUUID();
         const entryId = randomUUID();
         const reviewId = randomUUID();
@@ -904,7 +908,11 @@ describe("Notifications lifecycle and access protection (Section 6)", () => {
         ).resolves.toMatchObject({ id: reviewId });
         await lifecycleService.invalidateCollection(collectionId);
 
-        expect(await dataSource.getRepository(NotificationInbox).findOneByOrFail({ id: item.id })).toMatchObject({
+        expect(
+            await dataSource
+                .getRepository(NotificationInbox)
+                .findOneByOrFail({ id: item.id }),
+        ).toMatchObject({
             isVisible: true,
         });
     });

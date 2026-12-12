@@ -15,16 +15,16 @@ import { seconds, Throttle } from "@nestjs/throttler";
 import { ApiBody, ApiConsumes, ApiResponse, ApiTags } from "@nestjs/swagger";
 import { rm } from "node:fs/promises";
 import { AuthGuard } from "../../auth/auth.guard";
-import { SessionContainer } from "../../auth/session.decorator";
+import type { SessionContainer } from "../../auth/session.decorator";
 import { SupporterGuard } from "../../billing/supporter.guard";
 import { UploadProfileVideoResponseDto } from "../dto/upload-profile-video.dto";
-import { ProfileImageIdentifier } from "../dto/update-profile-image.dto";
+import type { ProfileImageIdentifier } from "../dto/update-profile-image.dto";
 import {
     PROFILE_VIDEO_MAX_UPLOAD_BYTES,
-    PROFILE_VIDEO_TEMP_ROOT,
-    ProfileVideoUpload,
+    profileVideoTempRoot,
 } from "./profile-video.constants";
 import { ProfileVideoService } from "./profile-video.service";
+import type { ProfileVideoUpload } from "./profile-video.constants";
 
 const CROP_FIELDS = ["cropX", "cropY", "cropWidth", "cropHeight"] as const;
 
@@ -97,7 +97,7 @@ export class ProfileVideoController {
     @Throttle({ default: { limit: 5, ttl: seconds(60) } })
     @UseInterceptors(
         FileInterceptor("file", {
-            dest: PROFILE_VIDEO_TEMP_ROOT,
+            dest: profileVideoTempRoot(),
             limits: {
                 fileSize: PROFILE_VIDEO_MAX_UPLOAD_BYTES,
                 files: 1,

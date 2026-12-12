@@ -7,6 +7,7 @@ import {
     ManyToOne,
     Unique,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { StatisticsTarget } from "./statistics-target.entity";
 
 @Entity("ranking_score")
@@ -16,9 +17,12 @@ export class RankingScore {
     @Column({ type: "varchar", length: 32, primary: true })
     rankingKey: string;
 
-    @ManyToOne(() => StatisticsTarget, { nullable: false, onDelete: "RESTRICT" })
+    @ManyToOne(() => StatisticsTarget, {
+        nullable: false,
+        onDelete: "RESTRICT",
+    })
     @JoinColumn({ name: "targetId" })
-    target: StatisticsTarget;
+    target: Relation<StatisticsTarget>;
 
     @Column({ type: "bigint", unsigned: true, primary: true })
     targetId: number;

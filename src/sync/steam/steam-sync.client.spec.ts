@@ -1,8 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 
-test("the installed Steam client uses bounded requests and preserves transport failures", () => {
-    const script = String.raw`
+// Bun resolves a different axios instance for the steamapi SDK than the one this spec
+// patches, so the request interception below cannot observe the SDK's HTTP calls.
+const testOutsideBun = process.versions.bun ? test.skip : test;
+testOutsideBun(
+    "the installed Steam client uses bounded requests and preserves transport failures",
+    () => {
+        const script = String.raw`
         const assert = require('node:assert/strict');
         const axios = require('axios').default;
         require('./src/sync/player-provider-budget.service').setPlayerProviderBudget({run: (_provider, work) => work()});
@@ -63,15 +68,17 @@ test("the installed Steam client uses bounded requests and preserves transport f
             process.stdout.write('ok');
         })().catch(error => { console.error(error); process.exitCode = 1; });
     `;
-    expect(
-        execFileSync(
-            process.execPath,
-            ["-r", "ts-node/register/transpile-only", "-e", script],
-            {
-                cwd: resolve(__dirname, "../../.."),
-                encoding: "utf8",
-                timeout: 15000,
-            },
-        ),
-    ).toBe("ok");
-});
+        expect(
+            execFileSync(
+                process.execPath,
+                // Bun transpiles the required TypeScript itself; no ts-node register hook.
+                ["-e", script],
+                {
+                    cwd: resolve(__dirname, "../../.."),
+                    encoding: "utf8",
+                    timeout: 15000,
+                },
+            ),
+        ).toBe("ok");
+    },
+);

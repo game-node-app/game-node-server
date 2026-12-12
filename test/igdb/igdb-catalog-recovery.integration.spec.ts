@@ -74,7 +74,7 @@ describe("two-process durable catalog recovery", () => {
             });
             const launch = async (fault: string) => {
                 const child = fork("test/igdb/helpers/catalog-worker.ts", [], {
-                    execArgv: ["-r", "ts-node/register"],
+                    execArgv: [],
                     env: {
                         ...process.env,
                         IGDB_TEST_QUEUE_PREFIX: runtime.settings.prefix,
@@ -199,7 +199,7 @@ describe("two-process durable catalog recovery", () => {
             );
             if (fault === "invalid") runtime.setInvalidGame(48);
             const child = fork("test/igdb/helpers/catalog-worker.ts", [], {
-                execArgv: ["-r", "ts-node/register"],
+                execArgv: [],
                 env: {
                     ...process.env,
                     IGDB_TEST_QUEUE_PREFIX: runtime.settings.prefix,

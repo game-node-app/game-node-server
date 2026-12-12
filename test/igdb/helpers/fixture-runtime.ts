@@ -1,6 +1,6 @@
 import "reflect-metadata";
 import { createServer } from "node:http";
-import { AddressInfo } from "node:net";
+import type { AddressInfo } from "node:net";
 import { randomUUID } from "node:crypto";
 import axios from "axios";
 import { HttpService } from "@nestjs/axios";
@@ -10,7 +10,7 @@ import { DataSource } from "typeorm";
 import { Queue } from "bullmq";
 import { importEntities } from "./import-entities";
 import { testEnvironment } from "./test-environment";
-import { fixtureResponse, CatalogFixture } from "./generated-catalog";
+import { fixtureResponse } from "./generated-catalog";
 import { ResourceBounds } from "./resource-bounds";
 import { IgdbCatalogState } from "../../../src/sync/igdb/catalog/entities/igdb-catalog-state.entity";
 import { IgdbCatalogStateService } from "../../../src/sync/igdb/catalog/igdb-catalog-state.service";
@@ -30,6 +30,7 @@ import { IgdbDeltaState } from "../../../src/sync/igdb/catalog/entities/igdb-del
 import { IgdbDeltaStateService } from "../../../src/sync/igdb/catalog/igdb-delta-state.service";
 import { IgdbDeltaService } from "../../../src/sync/igdb/catalog/igdb-delta.service";
 import { GameRepositoryCreateService } from "../../../src/game/game-repository/create/game-repository-create.service";
+import type { CatalogFixture } from "./generated-catalog";
 
 export async function fixtureRuntime(
     fixture: CatalogFixture,

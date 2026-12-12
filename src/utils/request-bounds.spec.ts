@@ -1,5 +1,5 @@
 import "reflect-metadata";
-import { BadRequestException, Type, ValidationPipe } from "@nestjs/common";
+import { BadRequestException, ValidationPipe } from "@nestjs/common";
 import { BaseFindDto } from "./base-find.dto";
 import { BaseCursorFindDto } from "./base-cursor-find.dto";
 import { FindCollectionEntriesDto } from "../collections/collections-entries/dto/find-collection-entries.dto";
@@ -15,6 +15,7 @@ import { CreateCommentDto } from "../comment/dto/create-comment.dto";
 import { UpdateCommentDto } from "../comment/dto/update-comment.dto";
 import { CreatePostDto } from "../posts/dto/create-post.dto";
 import { MAX_USER_HTML_LENGTH } from "./request-bounds";
+import type { Type } from "@nestjs/common";
 
 // Mirrors main.ts: ValidationPipe({ transform, enableImplicitConversion }).
 const pipe = new ValidationPipe({

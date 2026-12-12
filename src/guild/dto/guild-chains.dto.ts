@@ -2,13 +2,12 @@ import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { Type } from "class-transformer";
 import { IsInt, IsOptional } from "class-validator";
 import {
-    GuildChainKey,
     GuildChainStatus,
-    GuildCriteria,
     GuildObjectiveType,
     GuildRank,
 } from "../guild.constants";
 import { GuildRewardDescriptorDto } from "./guild-rewards.dto";
+import type { GuildChainKey, GuildCriteria } from "../guild.constants";
 
 /** Listing state: `locked` and `available` exist only before the first stage. */
 export enum GuildChainListStatus {

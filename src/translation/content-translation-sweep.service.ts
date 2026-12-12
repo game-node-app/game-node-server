@@ -1,5 +1,5 @@
 import { InjectQueue } from "@nestjs/bullmq";
-import { Injectable, Logger, OnApplicationBootstrap } from "@nestjs/common";
+import { Injectable, Logger } from "@nestjs/common";
 import { Cron } from "@nestjs/schedule";
 import { Queue } from "bullmq";
 import { DataSource } from "typeorm";
@@ -7,13 +7,14 @@ import { RUNS_BACKGROUND_WORK } from "../utils/app-role";
 import {
     CONTENT_TRANSLATION_JOB_NAME,
     CONTENT_TRANSLATION_QUEUE,
-    ContentTranslationJobData,
 } from "./content-translation-queue.service";
 import { ContentTranslation } from "./entity/content-translation.entity";
 import {
     ContentTranslationSourceType,
     TRANSLATION_SOURCES,
 } from "./translation.registry";
+import type { OnApplicationBootstrap } from "@nestjs/common";
+import type { ContentTranslationJobData } from "./content-translation-queue.service";
 
 const PAGE_SIZE = 500;
 

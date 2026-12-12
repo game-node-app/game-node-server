@@ -1,20 +1,10 @@
-import {
-    Inject,
-    Optional,
-    Injectable,
-    Logger,
-    OnModuleInit,
-    OnModuleDestroy,
-} from "@nestjs/common";
+import { Inject, Optional, Injectable, Logger } from "@nestjs/common";
 import { Interval } from "@nestjs/schedule";
 import { InjectQueue } from "@nestjs/bullmq";
 import { Queue } from "bullmq";
-import {
-    IgdbCatalogStateService,
-    CatalogOwner,
-} from "./igdb-catalog-state.service";
+import { IgdbCatalogStateService } from "./igdb-catalog-state.service";
 import { CATALOG_CONFIG } from "./igdb-catalog.client";
-import { IgdbCatalogConfig } from "./igdb-catalog.config";
+import type { IgdbCatalogConfig } from "./igdb-catalog.config";
 import {
     IGDB_CATALOG_QUEUE_NAME,
     IGDB_CATALOG_JOB_NAME,
@@ -24,6 +14,8 @@ import {
 
 import { IgdbDeltaService } from "./igdb-delta.service";
 import { RUNS_BACKGROUND_WORK } from "../../../utils/app-role";
+import type { OnModuleInit, OnModuleDestroy } from "@nestjs/common";
+import type { CatalogOwner } from "./igdb-catalog-state.service";
 
 @Injectable()
 export class IgdbCatalogSchedulerService

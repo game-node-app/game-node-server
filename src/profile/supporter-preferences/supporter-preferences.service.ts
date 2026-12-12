@@ -3,15 +3,13 @@ import { CACHE_MANAGER, Cache } from "@nestjs/cache-manager";
 import { InjectRepository } from "@nestjs/typeorm";
 import { Repository, In } from "typeorm";
 import { ProfileSupporterPreferences } from "../entities/profile-supporter-preferences.entity";
-import {
-    SUPPORTER_PREFERENCES_DEFAULTS,
-    SupporterPreferencesValues,
-} from "./supporter-preferences.defaults";
+import { SUPPORTER_PREFERENCES_DEFAULTS } from "./supporter-preferences.defaults";
 import {
     profilePresenceCacheKey,
     SUPPORTERS_WALL_CACHE_KEY,
 } from "./supporter-preferences.cache";
 import { UpdateSupporterPreferencesDto } from "./dto/update-supporter-preferences.dto";
+import type { SupporterPreferencesValues } from "./supporter-preferences.defaults";
 
 @Injectable()
 export class SupporterPreferencesService {

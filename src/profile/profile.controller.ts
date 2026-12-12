@@ -20,7 +20,7 @@ import { UpdateProfileDto } from "./dto/update-profile.dto";
 import { FileInterceptor } from "@nestjs/platform-express";
 import { ApiConsumes, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import sharp from "sharp";
-import { Session, SessionContainer } from "../auth/session.decorator";
+import { Session } from "../auth/session.decorator";
 import { AuthGuard } from "../auth/auth.guard";
 import { Public } from "../auth/public.decorator";
 import { UpdateProfileImageDto } from "./dto/update-profile-image.dto";
@@ -34,6 +34,7 @@ import { SupporterPreferencesService } from "./supporter-preferences/supporter-p
 import { LibraryAccessService } from "../libraries/library-access.service";
 import { BillingService } from "../billing/billing.service";
 import { CapturesShowcaseService } from "../captures/captures-showcase.service";
+import type { SessionContainer } from "../auth/session.decorator";
 
 const PROFILE_IMAGE_MAX_BYTES = 10 * 1024 * 1000;
 

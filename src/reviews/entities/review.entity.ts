@@ -9,6 +9,7 @@ import {
     PrimaryGeneratedColumn,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Profile } from "../../profile/entities/profile.entity";
 import { Game } from "../../game/game-repository/entities/game.entity";
 import { CollectionEntry } from "../../collections/collections-entries/entities/collection-entry.entity";
@@ -27,14 +28,14 @@ export class Review {
         nullable: false,
         onDelete: "CASCADE",
     })
-    game: Game;
+    game: Relation<Game>;
     @Column({ nullable: false })
     gameId: number;
     @ManyToOne(() => Profile, {
         nullable: false,
         onDelete: "CASCADE",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
     @Column({
         nullable: false,
         type: "varchar",
@@ -47,7 +48,7 @@ export class Review {
         onDelete: "CASCADE",
     })
     @JoinColumn()
-    collectionEntry: CollectionEntry;
+    collectionEntry: Relation<CollectionEntry>;
     @CreateDateColumn()
     createdAt: Date;
     @UpdateDateColumn()
@@ -55,7 +56,7 @@ export class Review {
 
     @OneToOne(() => StatisticsTarget, { nullable: true, onDelete: "RESTRICT" })
     @JoinColumn({ name: "statisticsTargetId" })
-    statisticsTarget: StatisticsTarget | null;
+    statisticsTarget: Relation<StatisticsTarget> | null;
     @Column({ type: "bigint", unsigned: true, nullable: true })
     statisticsTargetId: number | null;
 }

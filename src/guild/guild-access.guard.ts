@@ -1,13 +1,8 @@
-import {
-    CanActivate,
-    ExecutionContext,
-    ForbiddenException,
-    Injectable,
-    SetMetadata,
-} from "@nestjs/common";
+import { ForbiddenException, Injectable, SetMetadata } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
-import { SessionContainer } from "../auth/session.decorator";
+import type { SessionContainer } from "../auth/session.decorator";
 import { GuildAccessService } from "./guild-access.service";
+import type { CanActivate, ExecutionContext } from "@nestjs/common";
 
 export const BYPASS_GUILD_ACCESS_KEY = "bypassGuildAccess";
 

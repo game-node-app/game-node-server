@@ -8,6 +8,7 @@ import {
     PrimaryColumn,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { ApiProperty } from "@nestjs/swagger";
 import { ProfileAvatar } from "./profile-avatar.entity";
 import { ProfileBanner } from "./profile-banner.entity";
@@ -45,12 +46,12 @@ export class Profile {
         nullable: true,
     })
     @JoinColumn()
-    avatar: ProfileAvatar | null;
+    avatar: Relation<ProfileAvatar> | null;
     @OneToOne(() => ProfileBanner, {
         nullable: true,
     })
     @JoinColumn()
-    banner: ProfileBanner | null;
+    banner: Relation<ProfileBanner> | null;
 
     @Column({
         type: "timestamp",

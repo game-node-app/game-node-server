@@ -15,11 +15,14 @@ import {
 import { ApiResponse, ApiTags } from "@nestjs/swagger";
 import { AuthGuard } from "../auth/auth.guard";
 import { Public } from "../auth/public.decorator";
-import { Session, SessionContainer } from "../auth/session.decorator";
+import { Session } from "../auth/session.decorator";
 import { seconds, Throttle } from "@nestjs/throttler";
 import { StatisticsService } from "./statistics.service";
 import { StatisticsRankingService } from "./statistics-ranking.service";
-import { ReactionRequestDto, ReactionResponseDto } from "./dto/reaction-request.dto";
+import {
+    ReactionRequestDto,
+    ReactionResponseDto,
+} from "./dto/reaction-request.dto";
 import {
     StatisticsBatchSummaryRequestDto,
     StatisticsBatchSummaryResponseDto,
@@ -33,6 +36,7 @@ import {
     StatisticsViewRequestDto,
     StatisticsViewResponseDto,
 } from "./dto/statistics-api.dto";
+import type { SessionContainer } from "../auth/session.decorator";
 
 const strictValidation = new ValidationPipe({
     whitelist: true,
@@ -54,8 +58,15 @@ export class StatisticsController {
     @UsePipes(strictValidation)
     @HttpCode(HttpStatus.OK)
     @ApiResponse({ status: 200, type: ReactionResponseDto })
-    async addLike(@Session() session: SessionContainer, @Body() dto: ReactionRequestDto): Promise<ReactionResponseDto> {
-        return this.statisticsService.applyReaction(session.getUserId(), dto, true);
+    async addLike(
+        @Session() session: SessionContainer,
+        @Body() dto: ReactionRequestDto,
+    ): Promise<ReactionResponseDto> {
+        return this.statisticsService.applyReaction(
+            session.getUserId(),
+            dto,
+            true,
+        );
     }
 
     @Delete("like")
@@ -63,8 +74,15 @@ export class StatisticsController {
     @UsePipes(strictValidation)
     @HttpCode(HttpStatus.OK)
     @ApiResponse({ status: 200, type: ReactionResponseDto })
-    async removeLike(@Session() session: SessionContainer, @Body() dto: ReactionRequestDto): Promise<ReactionResponseDto> {
-        return this.statisticsService.applyReaction(session.getUserId(), dto, false);
+    async removeLike(
+        @Session() session: SessionContainer,
+        @Body() dto: ReactionRequestDto,
+    ): Promise<ReactionResponseDto> {
+        return this.statisticsService.applyReaction(
+            session.getUserId(),
+            dto,
+            false,
+        );
     }
 
     @Post()
@@ -88,14 +106,20 @@ export class StatisticsController {
         @Session() session: SessionContainer | undefined,
         @Body() dto: StatisticsBatchSummaryRequestDto,
     ) {
-        return this.statisticsService.findBatchSummary(dto, session?.getUserId());
+        return this.statisticsService.findBatchSummary(
+            dto,
+            session?.getUserId(),
+        );
     }
 
     @Get("status")
     @Public()
     @UsePipes(strictValidation)
     @ApiResponse({ status: 200, type: StatisticsStatusDto })
-    async getStatus(@Session() session: SessionContainer | undefined, @Query() dto: StatisticsSourceRequestDto) {
+    async getStatus(
+        @Session() session: SessionContainer | undefined,
+        @Query() dto: StatisticsSourceRequestDto,
+    ) {
         return this.statisticsService.getStatus(dto, session?.getUserId());
     }
 
@@ -104,7 +128,10 @@ export class StatisticsController {
     @UsePipes(strictValidation)
     @HttpCode(HttpStatus.OK)
     @ApiResponse({ status: 200, type: StatisticsSeriesDto })
-    async findSeries(@Session() session: SessionContainer | undefined, @Body() dto: StatisticsSeriesRequestDto) {
+    async findSeries(
+        @Session() session: SessionContainer | undefined,
+        @Body() dto: StatisticsSeriesRequestDto,
+    ) {
         return this.statisticsService.findSeries(dto, session?.getUserId());
     }
 
@@ -113,7 +140,10 @@ export class StatisticsController {
     @UsePipes(strictValidation)
     @HttpCode(HttpStatus.OK)
     @ApiResponse({ status: 200, type: StatisticsRankingResponseDto })
-    async findRankings(@Session() session: SessionContainer | undefined, @Body() dto: StatisticsRankingsRequestDto) {
+    async findRankings(
+        @Session() session: SessionContainer | undefined,
+        @Body() dto: StatisticsRankingsRequestDto,
+    ) {
         return this.rankingService.findRankings(session?.getUserId(), dto);
     }
 
@@ -123,7 +153,10 @@ export class StatisticsController {
     @UsePipes(strictValidation)
     @HttpCode(HttpStatus.ACCEPTED)
     @ApiResponse({ status: 202, type: StatisticsViewResponseDto })
-    async recordView(@Session() session: SessionContainer | undefined, @Body() dto: StatisticsViewRequestDto) {
+    async recordView(
+        @Session() session: SessionContainer | undefined,
+        @Body() dto: StatisticsViewRequestDto,
+    ) {
         return this.statisticsService.recordView(session?.getUserId(), dto);
     }
 }

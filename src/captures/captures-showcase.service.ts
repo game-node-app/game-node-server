@@ -22,11 +22,9 @@ import {
     CaptureShowcaseResponseDto,
     UpdateShowcaseDto,
 } from "./dto/capture.dto";
-import {
-    CaptureShowcase,
-    ShowcaseSlotData,
-} from "./entities/capture-showcase.entity";
+import { CaptureShowcase } from "./entities/capture-showcase.entity";
 import { Capture } from "./entities/capture.entity";
+import type { ShowcaseSlotData } from "./entities/capture-showcase.entity";
 
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 const ACCENT_PATTERN_MESSAGE = "hexColor must be a #RRGGBB color.";

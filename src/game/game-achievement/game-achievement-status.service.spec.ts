@@ -66,12 +66,10 @@ test("unchanged reconciliation preserves the completed timestamp and skips a wri
     };
     const repository = {
         create: jest.fn((row) => row),
-        findOneBy: jest
-            .fn()
-            .mockResolvedValue({
-                ...existing,
-                checksum: checksumFor(existing),
-            }),
+        findOneBy: jest.fn().mockResolvedValue({
+            ...existing,
+            checksum: checksumFor(existing),
+        }),
         save: jest.fn(),
     };
     const service = new GameAchievementStatusService(repository as any);
@@ -108,12 +106,10 @@ test("changed complete catalogue counts preserve the original completion timesta
     };
     const repository = {
         create: jest.fn((row) => row),
-        findOneBy: jest
-            .fn()
-            .mockResolvedValue({
-                ...existing,
-                checksum: checksumFor(existing),
-            }),
+        findOneBy: jest.fn().mockResolvedValue({
+            ...existing,
+            checksum: checksumFor(existing),
+        }),
         save: jest.fn(),
     };
     const service = new GameAchievementStatusService(repository as any);

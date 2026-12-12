@@ -1,6 +1,7 @@
-import { Injectable, OnModuleInit } from "@nestjs/common";
+import { Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import * as crypto from "node:crypto";
+import type { OnModuleInit } from "@nestjs/common";
 
 @Injectable()
 export class ConnectionCredentialCryptoService implements OnModuleInit {
@@ -10,8 +11,9 @@ export class ConnectionCredentialCryptoService implements OnModuleInit {
 
     onModuleInit(): void {
         const key =
-            this.configService?.get<string>("CONNECTION_CREDENTIAL_ENCRYPTION_KEY") ||
-            process.env.CONNECTION_CREDENTIAL_ENCRYPTION_KEY;
+            this.configService?.get<string>(
+                "CONNECTION_CREDENTIAL_ENCRYPTION_KEY",
+            ) || process.env.CONNECTION_CREDENTIAL_ENCRYPTION_KEY;
         this.initializeKey(key);
     }
 
@@ -27,10 +29,7 @@ export class ConnectionCredentialCryptoService implements OnModuleInit {
 
         if (/^[0-9a-fA-F]{64}$/.test(trimmed)) {
             parsed = Buffer.from(trimmed, "hex");
-        } else if (
-            trimmed.length === 44 &&
-            /^[A-Za-z0-9+/=]+$/.test(trimmed)
-        ) {
+        } else if (trimmed.length === 44 && /^[A-Za-z0-9+/=]+$/.test(trimmed)) {
             const b64 = Buffer.from(trimmed, "base64");
             if (b64.length === 32) {
                 parsed = b64;
@@ -83,7 +82,11 @@ export class ConnectionCredentialCryptoService implements OnModuleInit {
         const authTag = buffer.subarray(12, 28);
         const ciphertext = buffer.subarray(28);
 
-        const decipher = crypto.createDecipheriv("aes-256-gcm", this.keyBuffer, iv);
+        const decipher = crypto.createDecipheriv(
+            "aes-256-gcm",
+            this.keyBuffer,
+            iv,
+        );
         decipher.setAuthTag(authTag);
 
         const decrypted = Buffer.concat([

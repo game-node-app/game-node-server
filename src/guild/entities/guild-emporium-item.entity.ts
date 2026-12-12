@@ -8,6 +8,7 @@ import {
     PrimaryColumn,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { GuildRank } from "../guild.constants";
 import { GuildReward } from "./guild-reward.entity";
 
@@ -23,7 +24,7 @@ export class GuildEmporiumItem {
         name: "rewardId",
         foreignKeyConstraintName: "FK_guild_emporium_item_reward",
     })
-    reward: GuildReward;
+    reward: Relation<GuildReward>;
 
     @Column({ type: "varchar", length: 36 })
     rewardId: string;

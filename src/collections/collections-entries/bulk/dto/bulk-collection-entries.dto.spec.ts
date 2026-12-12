@@ -3,13 +3,13 @@ import {
     BadRequestException,
     Body,
     Controller,
-    INestApplication,
     Post,
     ValidationPipe,
 } from "@nestjs/common";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import { Test } from "@nestjs/testing";
 import { BulkCollectionEntriesDto } from "./bulk-collection-entries.dto";
+import type { INestApplication } from "@nestjs/common";
 
 // Mirrors main.ts: ValidationPipe({ transform, enableImplicitConversion }).
 const pipe = new ValidationPipe({

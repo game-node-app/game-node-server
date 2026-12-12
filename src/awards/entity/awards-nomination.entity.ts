@@ -6,6 +6,7 @@ import {
     PrimaryGeneratedColumn,
     Unique,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { AwardsCategory } from "./awards-category.entity";
 import { Game } from "../../game/game-repository/entities/game.entity";
 import { Profile } from "../../profile/entities/profile.entity";
@@ -26,7 +27,7 @@ export class AwardsNomination {
         nullable: false,
         onDelete: "CASCADE",
     })
-    category: AwardsCategory;
+    category: Relation<AwardsCategory>;
     @Column({
         nullable: false,
         type: "int",
@@ -35,7 +36,7 @@ export class AwardsNomination {
     @ManyToOne(() => Game, {
         nullable: false,
     })
-    game: Game;
+    game: Relation<Game>;
     @Column({
         nullable: false,
         type: "bigint",
@@ -45,7 +46,7 @@ export class AwardsNomination {
         nullable: false,
         onDelete: "CASCADE",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
     @Column({
         nullable: false,
         type: "varchar",

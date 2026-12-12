@@ -7,7 +7,7 @@ import {
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { Game } from "./entities/game.entity";
-import { DataSource, FindOptionsRelations, In, Repository } from "typeorm";
+import { DataSource, In, Repository } from "typeorm";
 import { GameGenre } from "./entities/game-genre.entity";
 import { GameMode } from "./entities/game-mode.entity";
 import { GamePlatform } from "./entities/game-platform.entity";
@@ -15,7 +15,7 @@ import { GamePlayerPerspective } from "./entities/game-player-perspective.entity
 import { GameTheme } from "./entities/game-theme.entity";
 import { GameRepositoryFindAllDto } from "./dto/game-repository-find-all.dto";
 import { buildBaseFindOptions } from "../../utils/buildBaseFindOptions";
-import { TPaginationData } from "../../utils/pagination/pagination-response.dto";
+import type { TPaginationData } from "../../utils/pagination/pagination-response.dto";
 import { BaseFindDto } from "../../utils/base-find.dto";
 import { GameRepositoryFindOneDto } from "./dto/game-repository-find-one.dto";
 import { GameRepositoryFilterDto } from "./dto/game-repository-filter.dto";
@@ -45,6 +45,7 @@ import utc from "dayjs/plugin/utc";
 import { getPreviousDate } from "../../statistics/statistics.utils";
 import { MATURE_THEME_ID } from "../game-filter/game-filter.constants";
 import { EGameCategory } from "./game-repository.constants";
+import type { FindOptionsRelations } from "typeorm";
 
 dayjs.extend(utc);
 

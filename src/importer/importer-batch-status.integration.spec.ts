@@ -90,12 +90,16 @@ describe("batch status transactions", () => {
     }
     it("rolls back an insert if a later write fails", async () => {
         const { service, userId, ignored } = await fixture();
-        const original = ignored.insert.bind(ignored);
+        // The batch writes through a raw multi-row INSERT (Repository.insert would
+        // re-SELECT generated columns), so the failure is injected on the statement.
+        const original = ignored.query.bind(ignored);
         const spy = jest
-            .spyOn(ignored, "insert")
-            .mockImplementation(async (rows) => {
-                await original(rows);
-                throw new Error("injected failure");
+            .spyOn(ignored, "query")
+            .mockImplementation(async (sql: string, parameters?: unknown[]) => {
+                const result = await original(sql, parameters);
+                if (String(sql).includes("INSERT INTO"))
+                    throw new Error("injected failure");
+                return result;
             });
         await expect(
             service.changeStatusBatch(userId, {

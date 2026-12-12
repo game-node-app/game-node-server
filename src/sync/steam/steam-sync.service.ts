@@ -8,7 +8,7 @@ import { Cacheable } from "../../utils/cacheable";
 import { providerCall, ProviderSyncError } from "../provider-sync.error";
 import axios from "axios";
 import { cancellableProviderCall } from "../player-sync-attempt";
-import {
+import type {
     GameStatsResponse,
     SteamPublishedFilesResponse,
 } from "./steam-sync.types";

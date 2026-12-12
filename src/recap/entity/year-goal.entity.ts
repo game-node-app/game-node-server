@@ -6,6 +6,7 @@ import {
     PrimaryColumn,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Profile } from "../../profile/entities/profile.entity";
 
 /**
@@ -18,7 +19,7 @@ export class YearGoal {
     @PrimaryColumn({ type: "int" })
     year: number;
     @ManyToOne(() => Profile, { nullable: false, onDelete: "CASCADE" })
-    profile: Profile;
+    profile: Relation<Profile>;
     @Column({ type: "int" })
     finishedGamesTarget: number;
     @CreateDateColumn({ type: "datetime", precision: 6 })

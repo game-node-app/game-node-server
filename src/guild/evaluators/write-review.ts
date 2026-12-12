@@ -1,12 +1,13 @@
 import { CollectionEntryStatus } from "../../collections/collections-entries/collections-entries.constants";
 import { dailyToday } from "../../daily/daily.constants";
-import { GUILD_MIN_REVIEW_CHARS, GuildCriteria } from "../guild.constants";
+import { GUILD_MIN_REVIEW_CHARS } from "../guild.constants";
 import type { GuildEvaluatorFn } from "./types";
 import { addWindowConditions } from "./types";
 import {
     addGameCriteriaConditions,
     filterGameIdsByTimeToBeat,
 } from "./game-criteria";
+import type { GuildCriteria } from "../guild.constants";
 
 /** First instant of the month containing `now` and of the next month, in São Paulo. */
 export function currentMonthBounds(now: Date): { start: Date; end: Date } {

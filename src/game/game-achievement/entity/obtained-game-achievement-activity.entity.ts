@@ -7,6 +7,7 @@ import {
     ManyToOne,
     PrimaryGeneratedColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { BaseEntity } from "../../../utils/db/base.entity";
 import { ObtainedGameAchievement } from "./obtained-game-achievement.entity";
 import { Profile } from "../../../profile/entities/profile.entity";
@@ -14,14 +15,17 @@ import { GameExternalGame } from "../../external-game/entity/game-external-game.
 
 @Entity()
 // The 5-minute delivery retry scans for pending rows, which are almost always zero.
-@Index("IDX_obtained_game_achievement_activity_pending", ["pendingDelivery", "id"])
+@Index("IDX_obtained_game_achievement_activity_pending", [
+    "pendingDelivery",
+    "id",
+])
 export class ObtainedGameAchievementActivity extends BaseEntity {
     @PrimaryGeneratedColumn()
     id: number;
     @ManyToOne(() => Profile, {
         onDelete: "CASCADE",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
     @Column({
         nullable: false,
     })
@@ -61,7 +65,7 @@ export class ObtainedGameAchievementActivity extends BaseEntity {
     @ManyToOne(() => GameExternalGame, {
         nullable: false,
     })
-    externalGame: GameExternalGame;
+    externalGame: Relation<GameExternalGame>;
     @Column({
         nullable: false,
     })
@@ -79,5 +83,5 @@ export class ObtainedGameAchievementActivity extends BaseEntity {
     @JoinTable({
         name: "obtained_game_achievement_activity_obtained_game_achievement",
     })
-    obtainedGameAchievements: ObtainedGameAchievement[];
+    obtainedGameAchievements: Relation<ObtainedGameAchievement[]>;
 }

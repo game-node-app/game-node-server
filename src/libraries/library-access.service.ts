@@ -1,16 +1,17 @@
 import { Injectable } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
-import { FindOptionsWhere, In, Not, Repository } from "typeorm";
+import { In, Not, Repository } from "typeorm";
 import { Profile } from "../profile/entities/profile.entity";
 import { UserFollow } from "../follow/entity/user-follow.entity";
 import { CollectionEntry } from "../collections/collections-entries/entities/collection-entry.entity";
 import {
     audienceSatisfiesLevel,
-    LibraryAccess,
     LibraryAudience,
     LibraryVisibility,
     visibleEntryLevels,
 } from "./library-visibility.constants";
+import type { FindOptionsWhere } from "typeorm";
+import type { LibraryAccess } from "./library-visibility.constants";
 
 @Injectable()
 export class LibraryAccessService {

@@ -19,7 +19,7 @@ import { FileInterceptor } from "@nestjs/platform-express";
 import { PostsService } from "./posts.service";
 import { UploadPostImageRequestDto } from "./dto/upload-post-image.dto";
 import { CreatePostDto } from "./dto/create-post.dto";
-import { Session, SessionContainer } from "../auth/session.decorator";
+import { Session } from "../auth/session.decorator";
 import { AuthGuard } from "../auth/auth.guard";
 import { HttpStatusCode } from "axios";
 import {
@@ -29,6 +29,7 @@ import {
 import { CursorPaginationInterceptor } from "../interceptor/cursor-pagination.interceptor";
 import { seconds, Throttle } from "@nestjs/throttler";
 import { Public } from "../auth/public.decorator";
+import type { SessionContainer } from "../auth/session.decorator";
 
 const POST_IMAGE_MAX_BYTES = 5 * 1024 * 1000;
 

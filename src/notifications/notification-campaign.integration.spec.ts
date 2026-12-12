@@ -4,10 +4,10 @@ import { randomInt, randomUUID } from "node:crypto";
 import { createAwardsTestDatabase } from "../../test/awards/awards-test-database";
 import {
     NOTIFICATION_CAMPAIGN_MAX_BATCHES_PER_TICK,
-    NotificationCampaignRequest,
     NotificationCampaignService,
 } from "./notification-campaign.service";
 import { NotificationOutbox } from "./entity/notification-outbox.entity";
+import type { NotificationCampaignRequest } from "./notification-campaign.service";
 
 describe("NotificationCampaignService (integration)", () => {
     const database = "notification_campaign_test";

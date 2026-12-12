@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import {
-    LibraryAccess,
     LibraryAudience,
     LibraryVisibility,
     LIBRARY_VISIBILITY_LEVELS,
 } from "../../libraries/library-visibility.constants";
 import { LibraryAccessService } from "../../libraries/library-access.service";
+import type { LibraryAccess } from "../../libraries/library-visibility.constants";
 
 /**
  * What the cached profile metrics depend on besides the owner: the entry levels the viewer may

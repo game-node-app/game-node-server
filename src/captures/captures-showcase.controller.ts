@@ -10,13 +10,14 @@ import {
 import { ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { AuthGuard } from "../auth/auth.guard";
 import { Public } from "../auth/public.decorator";
-import { Session, SessionContainer } from "../auth/session.decorator";
+import { Session } from "../auth/session.decorator";
 import { CapturesShowcaseService } from "./captures-showcase.service";
 import {
     ApplyPaletteAccentDto,
     CaptureShowcaseResponseDto,
     UpdateShowcaseDto,
 } from "./dto/capture.dto";
+import type { SessionContainer } from "../auth/session.decorator";
 
 @Controller("captures/showcase")
 @ApiTags("captures")

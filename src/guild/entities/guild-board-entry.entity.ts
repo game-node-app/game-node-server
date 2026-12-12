@@ -7,16 +7,16 @@ import {
     PrimaryColumn,
     Unique,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Profile } from "../../profile/entities/profile.entity";
 import {
     GuildBoardCycle,
-    GuildBonusObjective,
     GuildCategory,
-    GuildCriteria,
     GuildObjectiveType,
     GuildRank,
 } from "../guild.constants";
 import { GuildReward } from "./guild-reward.entity";
+import type { GuildBonusObjective, GuildCriteria } from "../guild.constants";
 
 /** A candidate chip on a board quest, with the data the client renders. */
 export interface GuildBoardCandidateGame {
@@ -47,7 +47,7 @@ export class GuildBoardEntry {
         referencedColumnName: "userId",
         foreignKeyConstraintName: "FK_guild_board_entry_profile",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
 
     @Column({ type: "varchar", length: 36 })
     profileUserId: string;
@@ -112,7 +112,7 @@ export class GuildBoardEntry {
         name: "rewardId",
         foreignKeyConstraintName: "FK_guild_board_entry_reward",
     })
-    reward: GuildReward | null;
+    reward: Relation<GuildReward> | null;
 
     @Column({ type: "varchar", length: 36, nullable: true, default: null })
     rewardId: string | null;

@@ -7,23 +7,25 @@ import { expandedGame } from "../catalog/fixtures/expanded-game";
 import { CatalogDataError } from "../catalog/igdb-catalog.client";
 
 describe("single-game normalization", () => {
-    it.each([
-        {},
-        1,
-        "videos",
-        [null],
-        [1],
-        [[]],
-        [{}],
-        [{ id: 0 }],
-        [{ id: 1.5 }],
-        [{ id: Number.MAX_SAFE_INTEGER + 1 }],
-        [{ id: 1, name: {} }],
-        [{ id: 1, video_id: 1 }],
-        [{ id: 1, checksum: false }],
-        [{ id: 1, game: null }],
-        [{ id: 1, game: 2 }],
-    ])("rejects malformed videos %j", (videos) => {
+    it.each(
+        [
+            {},
+            1,
+            "videos",
+            [null],
+            [1],
+            [[]],
+            [{}],
+            [{ id: 0 }],
+            [{ id: 1.5 }],
+            [{ id: Number.MAX_SAFE_INTEGER + 1 }],
+            [{ id: 1, name: {} }],
+            [{ id: 1, video_id: 1 }],
+            [{ id: 1, checksum: false }],
+            [{ id: 1, game: null }],
+            [{ id: 1, game: 2 }],
+        ].map((videos) => [videos]),
+    )("rejects malformed videos %j", (videos) => {
         expect(() => normalizeIgdbGame({ id: 1, videos })).toThrow(
             CatalogDataError,
         );

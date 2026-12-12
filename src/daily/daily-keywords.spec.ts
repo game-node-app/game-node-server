@@ -1,10 +1,10 @@
 import {
     DAILY_KEYWORDS_COUNT,
-    DailyKeywordCandidate,
     isUsableDailyKeyword,
     selectDailyKeywords,
     usableKeywordSqlPredicate,
 } from "./daily-keywords";
+import type { DailyKeywordCandidate } from "./daily-keywords";
 
 describe("isUsableDailyKeyword", () => {
     it.each([

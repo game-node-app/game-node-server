@@ -7,10 +7,9 @@ import { request as httpsRequest } from "node:https";
 import { fetchPublicImage } from "./fetch-public-image";
 
 jest.mock("node:dns/promises", () => ({ lookup: jest.fn() }));
-jest.mock("node:https", () => ({
-    ...jest.requireActual<typeof import("node:https")>("node:https"),
-    request: jest.fn(),
-}));
+// Only `request` is consumed by fetch-public-image; spreading the real module needs
+// jest.requireActual, which Bun does not implement inside a mock factory.
+jest.mock("node:https", () => ({ request: jest.fn() }));
 
 const lookupMock = lookup as unknown as jest.Mock;
 const requestMock = httpsRequest as unknown as jest.Mock;

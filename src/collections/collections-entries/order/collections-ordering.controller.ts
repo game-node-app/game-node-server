@@ -2,9 +2,10 @@ import { Body, Controller, Param, Patch, Put, UseGuards } from "@nestjs/common";
 import { ApiTags } from "@nestjs/swagger";
 import { AuthGuard } from "../../../auth/auth.guard";
 import { CollectionsOrderingService } from "./collections-ordering.service";
-import { Session, SessionContainer } from "../../../auth/session.decorator";
+import { Session } from "../../../auth/session.decorator";
 import { CollectionEntryUpdateOrderingDto } from "../dto/collection-entry-update-ordering.dto";
 import { CollectionEntryFullOrderingDto } from "../dto/collection-entry-full-ordering.dto";
+import type { SessionContainer } from "../../../auth/session.decorator";
 
 @Controller("collections-entries/ordering")
 @ApiTags("collections-entries-ordering")

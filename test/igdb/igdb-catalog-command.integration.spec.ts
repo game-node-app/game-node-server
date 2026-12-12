@@ -81,7 +81,7 @@ describe("local operator commands without application bootstrap", () => {
     it("exits nonzero for invalid commands without opening services", () => {
         const child = spawnSync(
             process.execPath,
-            ["-r", "ts-node/register", "scripts/igdb-catalog.ts", "invalid"],
+            ["scripts/igdb-catalog.ts", "invalid"],
             { cwd: process.cwd(), encoding: "utf8", timeout: 15000 },
         );
         expect(child.status).toBe(1);

@@ -1,11 +1,8 @@
 import "reflect-metadata";
 import { randomUUID } from "node:crypto";
 import {
-    CanActivate,
     Controller,
-    ExecutionContext,
     Get,
-    INestApplication,
     Injectable,
     Req,
     UseGuards,
@@ -22,7 +19,13 @@ import { createBaselineTables } from "../../test/baseline-schema";
 import { testEnvironment } from "../../test/igdb/helpers/test-environment";
 import { AddAdventurersGuild1795900000000 } from "../migrations/1795900000000-AddAdventurersGuild";
 import { BypassGuildAccess, GuildAccessGuard } from "./guild-access.guard";
-import { GuildAccessService, GuildAccessSession } from "./guild-access.service";
+import { GuildAccessService } from "./guild-access.service";
+import type {
+    CanActivate,
+    ExecutionContext,
+    INestApplication,
+} from "@nestjs/common";
+import type { GuildAccessSession } from "./guild-access.service";
 
 // Test container credentials from test/igdb/docker-compose.yml; the fixture user only owns igdb_sync_test.
 const ADMIN = { user: "root", password: "igdb-test-root" };

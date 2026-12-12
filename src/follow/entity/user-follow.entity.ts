@@ -7,6 +7,7 @@ import {
     Unique,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Profile } from "../../profile/entities/profile.entity";
 
 @Entity()
@@ -20,7 +21,7 @@ export class UserFollow {
     @ManyToOne(() => Profile, {
         onDelete: "CASCADE",
     })
-    follower: Profile;
+    follower: Relation<Profile>;
     /**
      * User that is following another user.
      */
@@ -35,7 +36,7 @@ export class UserFollow {
     @ManyToOne(() => Profile, {
         onDelete: "CASCADE",
     })
-    followed: Profile;
+    followed: Relation<Profile>;
     /**
      * User that is being followed
      */

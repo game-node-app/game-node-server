@@ -10,15 +10,15 @@ import {
     Unique,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import {
-    GuildBonusObjective,
-    GuildCriteria,
     GuildEventStatus,
     GuildObjectiveType,
     GuildRank,
 } from "../guild.constants";
 import { GuildEventTranslation } from "./guild-event-translation.entity";
 import { GuildReward } from "./guild-reward.entity";
+import type { GuildBonusObjective, GuildCriteria } from "../guild.constants";
 
 /** An editor-curated seasonal/editorial Guild event (design 1). */
 @Entity()
@@ -63,7 +63,7 @@ export class GuildEvent {
         name: "rewardId",
         foreignKeyConstraintName: "FK_guild_event_reward",
     })
-    reward: GuildReward | null;
+    reward: Relation<GuildReward> | null;
 
     @Column({ type: "varchar", length: 36, nullable: true, default: null })
     rewardId: string | null;
@@ -81,7 +81,7 @@ export class GuildEvent {
     publishedAt: Date | null;
 
     @OneToMany(() => GuildEventTranslation, (translation) => translation.event)
-    translations: GuildEventTranslation[];
+    translations: Relation<GuildEventTranslation[]>;
 
     @CreateDateColumn({ type: "datetime", precision: 6 })
     createdAt: Date;

@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { ProviderSyncError } from "../provider-sync.error";
-import {
+import type {
     AmazonEntitlementPage,
     AmazonRefreshedToken,
     AmazonRegistration,

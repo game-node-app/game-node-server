@@ -1,18 +1,23 @@
 import { uncancellableProviderCall } from "../../player-sync-attempt";
-import { BadRequestException, Inject, Injectable, Logger } from "@nestjs/common";
+import {
+    BadRequestException,
+    Inject,
+    Injectable,
+    Logger,
+} from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Cache, CACHE_MANAGER } from "@nestjs/cache-manager";
 import { InjectRepository } from "@nestjs/typeorm";
 import { Repository } from "typeorm";
 import {
-    AuthTokensResponse,
     exchangeCodeForAccessToken,
     exchangeNpssoForCode,
     exchangeRefreshTokenForAuthTokens,
 } from "psn-api";
-import { PSNTokenInfo } from "./psn-sync-auth.types";
+import type { PSNTokenInfo } from "./psn-sync-auth.types";
 import { PsnSystemCredential } from "./psn-system-credential.entity";
 import { ConnectionCredentialCryptoService } from "../../../connection/connection-credential-crypto.service";
+import type { AuthTokensResponse } from "psn-api";
 
 /**
  * Stable, searchable marker for log aggregators.

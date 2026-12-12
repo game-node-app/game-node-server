@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner } from "typeorm";
+import type { MigrationInterface, QueryRunner } from "typeorm";
 
 /** Lets activity feed counts subtract only non-public entries and libraries instead of scanning all activities. */
 export class AddActivityVisibilityCountIndexes1797700000000

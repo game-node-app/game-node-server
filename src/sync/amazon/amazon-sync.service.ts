@@ -14,7 +14,7 @@ import {
     PlayerLibrarySnapshot,
 } from "../player-sync-attempt";
 import { ProviderSyncError } from "../provider-sync.error";
-import { AmazonEntitlement } from "./amazon-sync.types";
+import type { AmazonEntitlement } from "./amazon-sync.types";
 import { AmazonSyncAuthService } from "./auth/amazon-sync-auth.service";
 
 // 200 pages x 50 entitlements is far above any evidenced account size.

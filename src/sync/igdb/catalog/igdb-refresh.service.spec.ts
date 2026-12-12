@@ -375,10 +375,20 @@ it("skips unchanged overlap rows in expanded delta games while applying changed,
     await f.service.apply(
         entry("games"),
         [
-            { id: 1, name: "Unchanged overlap", checksum: "same", updated_at: t },
+            {
+                id: 1,
+                name: "Unchanged overlap",
+                checksum: "same",
+                updated_at: t,
+            },
             { id: 2, name: "Checksum changed", checksum: "new", updated_at: t },
             { id: 3, name: "Newer timestamp", checksum: "same", updated_at: t },
-            { id: 4, name: "Missing stats target", checksum: "same", updated_at: t },
+            {
+                id: 4,
+                name: "Missing stats target",
+                checksum: "same",
+                updated_at: t,
+            },
             { id: 5, name: "Brand new", checksum: "new", updated_at: t },
         ],
         f.guard,

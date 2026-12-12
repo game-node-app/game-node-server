@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner } from "typeorm";
+import type { MigrationInterface, QueryRunner } from "typeorm";
 
 /**
  * Provider id for import dedupe (e.g. a Steam `publishedfileid`); NULL for normal uploads.

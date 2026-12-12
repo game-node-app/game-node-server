@@ -1,8 +1,9 @@
-import { Injectable, Logger } from "@nestjs/common";
+import { forwardRef, Inject, Injectable, Logger } from "@nestjs/common";
 import retry from "async-retry";
 import { seconds } from "@nestjs/throttler";
 import { LibrariesService } from "../../libraries/libraries.service";
 import { ProfileService } from "../../profile/profile.service";
+import type { ProfileService as ProfileServiceType } from "../../profile/profile.service";
 import { LevelService } from "../../level/level.service";
 
 /**
@@ -14,7 +15,8 @@ export class UserInitService {
 
     constructor(
         private librariesService: LibrariesService,
-        private profileService: ProfileService,
+        @Inject(forwardRef(() => ProfileService))
+        private profileService: ProfileServiceType,
         private userLevelService: LevelService,
     ) {}
 

@@ -2,11 +2,11 @@ import { Processor } from "@nestjs/bullmq";
 import {
     ACHIEVEMENTS_QUEUE_NAME,
     ACHIEVEMENTS_QUEUE_TRACKING_JOB_NAME,
-    AchievementsQueueJob,
 } from "./achievements-queue.constants";
 import { Job } from "bullmq";
 import { WorkerHostProcessor } from "../../utils/WorkerHostProcessor";
 import { AchievementsProgressService } from "../achievements-progress.service";
+import type { AchievementsQueueJob } from "./achievements-queue.constants";
 
 @Processor(ACHIEVEMENTS_QUEUE_NAME)
 export class AchievementsQueueProcessor extends WorkerHostProcessor {

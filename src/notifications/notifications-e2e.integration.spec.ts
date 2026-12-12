@@ -277,7 +277,10 @@ describe("Integrated end-to-end acceptance (Section 10)", () => {
 
         // Worker 2 claims expired row
         await relayService.claimDueRows(10, 30000);
-        await outboxRepo.update({ id: eventId }, { nextAttemptAt: new Date(Date.now() - 1000) });
+        await outboxRepo.update(
+            { id: eventId },
+            { nextAttemptAt: new Date(Date.now() - 1000) },
+        );
         const claimed = await relayService.claimDueRows(10, 30000);
         const row = claimed.find((r) => r.id === eventId);
         expect(row).toBeDefined();

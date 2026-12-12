@@ -10,12 +10,13 @@ import { ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { ActivitiesFeedRequestDto } from "./dto/activities-feed-request.dto";
 import { PaginationInterceptor } from "../../interceptor/pagination.interceptor";
 import { ActivitiesFeedPaginatedResponseDto } from "./dto/activities-feed-paginated-response.dto";
-import { Session, SessionContainer } from "../../auth/session.decorator";
+import { Session } from "../../auth/session.decorator";
 import { Public } from "../../auth/public.decorator";
 import { AuthGuard } from "../../auth/auth.guard";
 import { SessionAwareCacheInterceptor } from "../../interceptor/session-aware-cache/session-aware-cache.interceptor";
 import { CacheTTL } from "@nestjs/cache-manager";
 import { minutes } from "@nestjs/throttler";
+import type { SessionContainer } from "../../auth/session.decorator";
 
 @ApiTags("activities-feed")
 @Controller("activities/feed")

@@ -10,6 +10,7 @@ import {
     PrimaryGeneratedColumn,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Game } from "./game.entity";
 import { GameCompanyLogo } from "./game-company-logo.entity";
 
@@ -29,7 +30,7 @@ export class GameCompany {
     @ManyToOne(() => GameCompany, {
         nullable: true,
     })
-    changedCompany?: GameCompany;
+    changedCompany?: Relation<GameCompany>;
 
     @Column({ type: "uuid", nullable: true })
     checksum?: string;
@@ -46,7 +47,7 @@ export class GameCompany {
     @ManyToOne(() => GameCompanyLogo, {
         nullable: true,
     }) // Assuming CompanyLogo as another entity
-    logo?: GameCompanyLogo;
+    logo?: Relation<GameCompanyLogo>;
 
     @Column({ type: "varchar", length: 255 })
     name: string;
@@ -55,7 +56,7 @@ export class GameCompany {
         nullable: true,
     })
     @JoinColumn()
-    parent?: GameCompany;
+    parent?: Relation<GameCompany>;
     @Column({
         nullable: true,
     })

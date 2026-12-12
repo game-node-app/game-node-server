@@ -13,9 +13,11 @@ import {
 } from "../game-repository/game-repository.constants";
 import {
     EPIC_NAMESPACE_FILL_JOB,
+    EXTERNAL_GAME_MAPPING_QUEUE,
+} from "./external-game-mapping.constants";
+import type {
     EpicNamespaceFillJobData,
     EpicNamespaceFillSummary,
-    EXTERNAL_GAME_MAPPING_QUEUE,
 } from "./external-game-mapping.constants";
 
 const PAGE_SIZE = 500;

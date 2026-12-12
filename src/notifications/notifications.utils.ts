@@ -1,5 +1,5 @@
 import { BadRequestException } from "@nestjs/common";
-import { NotificationFilter } from "./notifications.types";
+import type { NotificationFilter } from "./notifications.types";
 
 export interface NotificationCursorPayload {
     u: string;

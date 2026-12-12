@@ -1,16 +1,8 @@
-jest.mock("typeorm-transactional", () => ({
-    Transactional:
-        () =>
-        (_target: object, _name: string, descriptor: PropertyDescriptor) =>
-            descriptor,
-}));
+// Registered before the app modules load: Bun does not hoist jest.mock above imports.
+import "../../test/mocks/typeorm-transactional";
 
 import "reflect-metadata";
-import {
-    INestApplication,
-    ValidationPipe,
-    VersioningType,
-} from "@nestjs/common";
+import { ValidationPipe, VersioningType } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { getRepositoryToken } from "@nestjs/typeorm";
 import { DataSource, Repository } from "typeorm";
@@ -26,6 +18,7 @@ import { AwardsCategorySuggestion } from "./entity/awards-category-suggestion.en
 import { AwardsCategoryTranslation } from "./entity/awards-category-translation.entity";
 import { AwardsResultService } from "./result/awards-result.service";
 import { AuthService } from "../auth/auth.service";
+import type { INestApplication } from "@nestjs/common";
 
 const DATABASE = "awards_events_test";
 const ADMIN_ID = "00000000-0000-0000-0000-0000000000ad";

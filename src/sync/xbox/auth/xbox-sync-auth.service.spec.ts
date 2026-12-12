@@ -1,6 +1,9 @@
 import { setPlayerProviderBudget } from "../../player-provider-budget.service";
 jest.mock("axios");
-jest.mock("../../../connection/mark-reauth-required");
+// Explicit factory: Bun cannot auto-mock, and a late mock cannot add named exports.
+jest.mock("../../../connection/mark-reauth-required", () => ({
+    markReauthRequired: jest.fn(),
+}));
 import axios from "axios";
 import { XboxSyncAuthService } from "./xbox-sync-auth.service";
 import {
@@ -138,9 +141,7 @@ describe("XboxSyncAuthService.getUserAuthCredentials", () => {
                 "profile-1",
                 "xuid-123",
             );
-            const rejected = expect(pending).rejects.toMatchObject({
-                outcome: "unavailable",
-            });
+            pending.catch(() => undefined);
             await jest.advanceTimersByTimeAsync(20000);
             expect(
                 redis.eval.mock.calls.some(([script]) =>
@@ -149,7 +150,9 @@ describe("XboxSyncAuthService.getUserAuthCredentials", () => {
             ).toBe(true);
             lockValues.set("xbox-token-refresh-lock:10", "successor");
             resume();
-            await rejected;
+            await expect(pending).rejects.toMatchObject({
+                outcome: "unavailable",
+            });
             expect(
                 mockCredentialService.saveCredentials,
             ).not.toHaveBeenCalled();

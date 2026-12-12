@@ -13,7 +13,7 @@ import {
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { AuthGuard } from "../auth/auth.guard";
 import { Public } from "../auth/public.decorator";
-import { Session, SessionContainer } from "../auth/session.decorator";
+import { Session } from "../auth/session.decorator";
 import { GuildAccessResponseDto } from "./dto/guild-access.dto";
 import {
     GetGuildBoardQueryDto,
@@ -57,7 +57,7 @@ import {
     GuildRewardsResponseDto,
     UpdateGuildCosmeticsDto,
 } from "./dto/guild-rewards.dto";
-import { GuildChainKey } from "./guild.constants";
+import type { GuildChainKey } from "./guild.constants";
 import { BypassGuildAccess, GuildAccessGuard } from "./guild-access.guard";
 import { GuildAccessService } from "./guild-access.service";
 import { GuildBoardService } from "./guild-board.service";
@@ -68,6 +68,7 @@ import { GuildEmporiumService } from "./guild-emporium.service";
 import { GuildPassportService } from "./guild-passport.service";
 import { GuildProfileService } from "./guild-profile.service";
 import { GuildRewardsService } from "./guild-rewards.service";
+import type { SessionContainer } from "../auth/session.decorator";
 
 @Controller("guild")
 @ApiTags("guild")

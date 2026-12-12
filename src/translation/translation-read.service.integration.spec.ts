@@ -25,11 +25,9 @@ import {
     TranslationResponseDto,
 } from "./dto/find-translations.dto";
 import { TranslationReadService } from "./translation-read.service";
-import {
-    ContentTranslationSourceType,
-    SupportedLocale,
-} from "./translation.registry";
+import { ContentTranslationSourceType } from "./translation.registry";
 import { sha256Hex } from "./translation.text";
+import type { SupportedLocale } from "./translation.registry";
 
 const strictValidation = new ValidationPipe({
     whitelist: true,

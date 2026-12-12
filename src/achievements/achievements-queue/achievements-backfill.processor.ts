@@ -3,10 +3,8 @@ import { Job } from "bullmq";
 import { WorkerHostProcessor } from "../../utils/WorkerHostProcessor";
 import { AchievementsProgressService } from "../achievements-progress.service";
 import { AchievementsQueueService } from "./achievements-queue.service";
-import {
-    ACHIEVEMENTS_BACKFILL_QUEUE_NAME,
-    AchievementsBackfillJob,
-} from "./achievements-queue.constants";
+import { ACHIEVEMENTS_BACKFILL_QUEUE_NAME } from "./achievements-queue.constants";
+import type { AchievementsBackfillJob } from "./achievements-queue.constants";
 
 /**
  * Runs one batch per job and chains the next, so a restart resumes from the pending job.

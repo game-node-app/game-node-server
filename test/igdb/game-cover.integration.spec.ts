@@ -1,8 +1,4 @@
-import {
-    INestApplication,
-    ValidationPipe,
-    VersioningType,
-} from "@nestjs/common";
+import { ValidationPipe, VersioningType } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { getRepositoryToken } from "@nestjs/typeorm";
 import request from "supertest";
@@ -27,6 +23,7 @@ import { ProfileService } from "../../src/profile/profile.service";
 import { Library } from "../../src/libraries/entities/library.entity";
 import { CollectionEntry } from "../../src/collections/collections-entries/entities/collection-entry.entity";
 import { setCacheManager } from "../../src/utils/cacheable";
+import type { INestApplication } from "@nestjs/common";
 
 describe("game cover options and choices on MySQL", () => {
     let source: DataSource;

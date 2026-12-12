@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner } from "typeorm";
+import type { MigrationInterface, QueryRunner } from "typeorm";
 
 /** One row per profile slot; the published video survives while a new attempt runs (design 4). */
 export class AddProfileVideo1794800000000 implements MigrationInterface {

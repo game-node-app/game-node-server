@@ -1,6 +1,6 @@
 import { ConfigService } from "@nestjs/config";
 import axios from "axios";
-import { PlaintextConnectionCredentials } from "../../connection/connection-credential.service";
+import type { PlaintextConnectionCredentials } from "../../connection/connection-credential.service";
 
 export const EPIC_TOKEN_URL =
     "https://account-public-service-prod03.ol.epicgames.com/account/api/oauth/token";

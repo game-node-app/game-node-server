@@ -8,7 +8,7 @@ import { HttpService } from "@nestjs/axios";
 import { ConfigModule, ConfigService } from "@nestjs/config";
 import { getRepositoryToken } from "@nestjs/typeorm";
 import { Test, TestingModule } from "@nestjs/testing";
-import { AxiosError, AxiosHeaders, AxiosResponse } from "axios";
+import { AxiosError, AxiosHeaders } from "axios";
 import { of, throwError } from "rxjs";
 import { GameGenre } from "../game/game-repository/entities/game-genre.entity";
 import { GamePlatform } from "../game/game-repository/entities/game-platform.entity";
@@ -20,6 +20,7 @@ import {
     SEARCH_GAMES_TABLE,
     SEARCH_USERS_TABLE,
 } from "./search.constants";
+import type { AxiosResponse } from "axios";
 
 interface MockResourceRow {
     id: number;
@@ -321,7 +322,9 @@ describe("SearchService", () => {
                     expect(err).toBeInstanceOf(GatewayTimeoutException);
                     const res = (err as GatewayTimeoutException).getResponse();
                     expect(JSON.stringify(res)).not.toContain("secret");
-                    expect(JSON.stringify(res)).not.toContain("manticore-internal");
+                    expect(JSON.stringify(res)).not.toContain(
+                        "manticore-internal",
+                    );
                 }
             },
         );
@@ -408,7 +411,9 @@ describe("SearchService", () => {
                 fail("Expected BadGatewayException");
             } catch (err) {
                 expect(err).toBeInstanceOf(BadGatewayException);
-                expect(JSON.stringify((err as BadGatewayException).getResponse())).toBe(
+                expect(
+                    JSON.stringify((err as BadGatewayException).getResponse()),
+                ).toBe(
                     JSON.stringify({
                         message: "Invalid response from search engine",
                         error: "Bad Gateway",
@@ -500,8 +505,7 @@ describe("SearchService", () => {
                 },
                 options: {
                     max_matches: 10100,
-                    ranker:
-                        "expr(IF(field_mask & 1, 1000000000, 0) + sum(lcs*user_weight)*1000 + bm25)",
+                    ranker: "expr(IF(field_mask & 1, 1000000000, 0) + sum(lcs*user_weight)*1000 + bm25)",
                 },
             });
         });
@@ -565,8 +569,7 @@ describe("SearchService", () => {
                     should: [
                         {
                             match_phrase: {
-                                exact_names:
-                                    "gnnamebegin gnalias gnnameend",
+                                exact_names: "gnnamebegin gnalias gnnameend",
                             },
                         },
                     ],
@@ -704,7 +707,8 @@ describe("SearchService", () => {
                                         id: 1942,
                                         name: "The Witcher 3: Wild Hunt",
                                         slug: "the-witcher-3-wild-hunt",
-                                        summary: "Ignored in SQL but mapped if present",
+                                        summary:
+                                            "Ignored in SQL but mapped if present",
                                         category: 0,
                                         status: 0,
                                         first_release_date: 1431993600,
@@ -931,7 +935,11 @@ describe("SearchService", () => {
             });
 
             // 5. Large totalPages above uint16 max (65535) without narrowing
-            const largePagination = service.buildPaginationInfo(1_500_000, 20, 1);
+            const largePagination = service.buildPaginationInfo(
+                1_500_000,
+                20,
+                1,
+            );
             expect(largePagination).toEqual({
                 totalItems: 1_500_000,
                 totalPages: 75_000,
@@ -1125,9 +1133,9 @@ describe("SearchService", () => {
         });
 
         it("rejects blank username queries directly in SearchService", async () => {
-            await expect(
-                service.searchUsers({ query: "   " }),
-            ).rejects.toThrow(BadRequestException);
+            await expect(service.searchUsers({ query: "   " })).rejects.toThrow(
+                BadRequestException,
+            );
             expect(httpService.post).not.toHaveBeenCalled();
         });
     });

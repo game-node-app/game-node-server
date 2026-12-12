@@ -1,12 +1,23 @@
 import { UserComment } from "./user-comment.entity";
-import { ThreadEnabledComment } from "../comment.types";
-import { Column, Entity, Index, JoinColumn, ManyToOne, OneToMany, OneToOne } from "typeorm";
+import type { ThreadEnabledComment } from "../comment.types";
+import {
+    Column,
+    Entity,
+    Index,
+    JoinColumn,
+    ManyToOne,
+    OneToMany,
+    OneToOne,
+} from "typeorm";
+import type { Relation } from "typeorm";
 import { Post } from "../../posts/entity/post.entity";
 import { StatisticsTarget } from "../../statistics/entity/statistics-target.entity";
 
 @Entity()
 @Index(["profile", "post"])
-@Index("UQ_post_comment_statistics_target", ["statisticsTargetId"], { unique: true })
+@Index("UQ_post_comment_statistics_target", ["statisticsTargetId"], {
+    unique: true,
+})
 export class PostComment
     extends UserComment
     implements ThreadEnabledComment<PostComment>
@@ -15,7 +26,7 @@ export class PostComment
         onDelete: "CASCADE",
         nullable: false,
     })
-    post: Post;
+    post: Relation<Post>;
     @Column({
         nullable: false,
     })
@@ -23,18 +34,18 @@ export class PostComment
 
     @OneToOne(() => StatisticsTarget, { nullable: true, onDelete: "RESTRICT" })
     @JoinColumn({ name: "statisticsTargetId" })
-    statisticsTarget: StatisticsTarget | null;
+    statisticsTarget: Relation<StatisticsTarget> | null;
     @Column({ type: "bigint", unsigned: true, nullable: true })
     statisticsTargetId: number | null;
 
     @OneToMany(() => PostComment, (comment) => comment.childOf)
-    parentOf: PostComment[] | null;
+    parentOf: Relation<PostComment[]> | null;
 
     @ManyToOne(() => PostComment, {
         nullable: true,
         onDelete: "CASCADE",
     })
-    childOf: PostComment[] | null;
+    childOf: Relation<PostComment[]> | null;
     @Column({
         nullable: true,
     })

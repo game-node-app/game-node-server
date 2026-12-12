@@ -6,6 +6,7 @@ import {
     ManyToOne,
     PrimaryGeneratedColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Library } from "../../libraries/entities/library.entity";
 import { GameExternalGame } from "../../game/external-game/entity/game-external-game.entity";
 import { EImporterSource } from "../importer.constants";
@@ -19,7 +20,7 @@ export class ImporterWatchNotification {
         nullable: false,
         onDelete: "CASCADE",
     })
-    library: Library;
+    library: Relation<Library>;
     @Column({
         nullable: false,
     })
@@ -35,7 +36,7 @@ export class ImporterWatchNotification {
         nullable: true,
     })
     @JoinTable()
-    games: GameExternalGame[] | null;
+    games: Relation<GameExternalGame[]> | null;
 
     @Column({
         nullable: false,

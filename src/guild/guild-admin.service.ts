@@ -25,7 +25,6 @@ import { GuildEvent } from "./entities/guild-event.entity";
 import { GuildReward } from "./entities/guild-reward.entity";
 import {
     GuildConsumableKey,
-    GuildCriteria,
     GuildContractStatus,
     GuildEventStatus,
     GuildObjectiveType,
@@ -38,6 +37,7 @@ import {
     validateGuildBonusObjective,
     validateGuildQuestRules,
 } from "./guild-templates.constants";
+import type { GuildCriteria } from "./guild.constants";
 
 /** A closed contract must keep the rules it was accepted under (spec: curated events). */
 const RULES_LOCKED = {

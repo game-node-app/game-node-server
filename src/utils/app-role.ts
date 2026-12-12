@@ -4,7 +4,9 @@ export type AppRole = (typeof ROLES)[number];
 export function parseAppRole(value: string | undefined): AppRole {
     const role = value || "all";
     if (!ROLES.includes(role as AppRole)) {
-        throw new Error(`Invalid APP_ROLE "${role}", expected one of ${ROLES.join(", ")}`);
+        throw new Error(
+            `Invalid APP_ROLE "${role}", expected one of ${ROLES.join(", ")}`,
+        );
     }
     return role as AppRole;
 }

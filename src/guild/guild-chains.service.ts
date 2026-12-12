@@ -28,10 +28,8 @@ import {
     GUILD_CHAIN_FINAL_REWARDS,
     GUILD_MAX_ACTIVE_CONTRACTS_WITH_PERMIT,
     GuildCategory,
-    GuildChainKey,
     GuildChainStatus,
     GuildContractStatus,
-    GuildCriteria,
     GuildObjectiveType,
     GuildRank,
     GuildSealReason,
@@ -44,6 +42,7 @@ import {
 import { GuildSealsService } from "./guild-seals.service";
 import { GuildTimeToBeatService } from "./guild-time-to-beat.service";
 import { gameMatchesGuildCriteria } from "./evaluators/game-criteria";
+import type { GuildChainKey, GuildCriteria } from "./guild.constants";
 
 export interface GuildChainStageDefinition {
     stageKey: string;

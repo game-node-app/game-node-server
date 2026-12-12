@@ -8,6 +8,7 @@ import {
     PrimaryGeneratedColumn,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Profile } from "../../profile/entities/profile.entity";
 import { CaptureVisibility } from "../captures.constants";
 
@@ -22,7 +23,7 @@ export class CaptureAlbum {
         name: "profileUserId",
         foreignKeyConstraintName: "FK_capture_album_profile",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
 
     @Column({ type: "varchar", length: 36 })
     profileUserId: string;

@@ -7,6 +7,7 @@ import {
     PrimaryGeneratedColumn,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Review } from "../../reviews/entities/review.entity";
 import { Profile } from "../../profile/entities/profile.entity";
 import {
@@ -56,7 +57,7 @@ export class Report {
         nullable: false,
         onDelete: "CASCADE",
     })
-    targetProfile: Profile;
+    targetProfile: Relation<Profile>;
     @Column({
         nullable: false,
     })
@@ -69,7 +70,7 @@ export class Report {
         nullable: false,
         onDelete: "CASCADE",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
     @Column()
     profileUserId: string;
 
@@ -80,7 +81,7 @@ export class Report {
         nullable: true,
         onDelete: "CASCADE",
     })
-    closeProfile: Profile | null;
+    closeProfile: Relation<Profile> | null;
     @Column({
         nullable: true,
     })
@@ -91,7 +92,7 @@ export class Report {
         nullable: true,
         onDelete: "SET NULL",
     })
-    targetReview: Review | null;
+    targetReview: Relation<Review> | null;
     @Column({
         nullable: true,
     })
@@ -100,7 +101,7 @@ export class Report {
         nullable: true,
         onDelete: "SET NULL",
     })
-    targetReviewComment: ReviewComment | null;
+    targetReviewComment: Relation<ReviewComment> | null;
     @Column({
         nullable: true,
     })
@@ -110,19 +111,19 @@ export class Report {
         nullable: true,
         onDelete: "SET NULL",
     })
-    targetActivityComment: ActivityComment | null;
+    targetActivityComment: Relation<ActivityComment> | null;
     @Column({
         nullable: true,
     })
     targetActivityCommentId: string | null;
     @ManyToOne(() => Post, { nullable: true, onDelete: "SET NULL" })
-    targetPost: Post | null;
+    targetPost: Relation<Post> | null;
     @Column({
         nullable: true,
     })
     targetPostId: string | null;
     @ManyToOne(() => PostComment, { nullable: true, onDelete: "SET NULL" })
-    targetPostComment: PostComment | null;
+    targetPostComment: Relation<PostComment> | null;
     @Column({
         nullable: true,
     })

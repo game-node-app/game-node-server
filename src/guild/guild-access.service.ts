@@ -3,10 +3,8 @@ import { ConfigService } from "@nestjs/config";
 import { parseRoles } from "../auth/auth.service";
 import { BillingService } from "../billing/billing.service";
 import { EUserRoles } from "../utils/constants";
-import {
-    GuildAccessMode,
-    GuildAccessResponseDto,
-} from "./dto/guild-access.dto";
+import { GuildAccessResponseDto } from "./dto/guild-access.dto";
+import type { GuildAccessMode } from "./dto/guild-access.dto";
 
 /** Session shape the gate needs; matches the Better Auth session `AuthGuard` attaches. */
 export interface GuildAccessSession {

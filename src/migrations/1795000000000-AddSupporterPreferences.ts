@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner } from "typeorm";
+import type { MigrationInterface, QueryRunner } from "typeorm";
 
 /** Design 2: one row per supporter who changed a preference; a missing row means the defaults. */
 export class AddSupporterPreferences1795000000000

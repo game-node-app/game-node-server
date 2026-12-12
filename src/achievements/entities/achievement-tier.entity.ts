@@ -5,6 +5,7 @@ import {
     PrimaryGeneratedColumn,
     Unique,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { AchievementDefinition } from "./achievement-definition.entity";
 
 @Entity()
@@ -16,7 +17,7 @@ export class AchievementTier {
         nullable: false,
         onDelete: "CASCADE",
     })
-    definition: AchievementDefinition;
+    definition: Relation<AchievementDefinition>;
     @Column({ length: 36 })
     definitionId: string;
     /**

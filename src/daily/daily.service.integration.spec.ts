@@ -4,13 +4,8 @@ import { createNotificationTestDataSource } from "../../test/notifications/notif
 import { DailyService } from "./daily.service";
 import { DailyPuzzle } from "./entity/daily-puzzle.entity";
 import { DailyResult } from "./entity/daily-result.entity";
-import {
-    addDays,
-    dailyToday,
-    DailyMode,
-    DailyPuzzleKind,
-    DailyStatus,
-} from "./daily.constants";
+import { addDays, dailyToday, DailyMode, DailyStatus } from "./daily.constants";
+import type { DailyPuzzleKind } from "./daily.constants";
 
 // Fixture numbers stay below the controller spec's 900000 range so its cleanup can't delete them.
 const FIXTURE_NUMBER = 870_000;

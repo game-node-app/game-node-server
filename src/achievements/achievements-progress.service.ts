@@ -1,11 +1,5 @@
 import { HttpException, HttpStatus, Injectable, Logger } from "@nestjs/common";
-import {
-    DataSource,
-    EntityManager,
-    FindOptionsWhere,
-    In,
-    IsNull,
-} from "typeorm";
+import { DataSource, EntityManager, In, IsNull } from "typeorm";
 import { LevelService } from "../level/level.service";
 import { ActivitiesQueueService } from "../activities/activities-queue/activities-queue.service";
 import { ActivityType } from "../activities/activities-queue/activities-queue.constants";
@@ -15,10 +9,9 @@ import { AchievementTier } from "./entities/achievement-tier.entity";
 import { ObtainedAchievement } from "./entities/obtained-achievement.entity";
 import { AchievementStatus } from "./achievements.constants";
 import { Profile } from "../profile/entities/profile.entity";
-import {
-    ACHIEVEMENT_METRICS,
-    AchievementWindow,
-} from "./metrics/achievement-metrics";
+import { ACHIEVEMENT_METRICS } from "./metrics/achievement-metrics";
+import type { FindOptionsWhere } from "typeorm";
+import type { AchievementWindow } from "./metrics/achievement-metrics";
 
 export type GrantMode = "live" | "backfill" | "manual";
 

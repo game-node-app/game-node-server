@@ -8,18 +8,7 @@ import {
 } from "@nestjs/common";
 import { CollectionEntry } from "./entities/collection-entry.entity";
 import { InjectRepository } from "@nestjs/typeorm";
-import {
-    Between,
-    DeepPartial,
-    EntityManager,
-    FindOptionsRelations,
-    FindOptionsSelect,
-    FindOptionsWhere,
-    In,
-    IsNull,
-    Not,
-    Repository,
-} from "typeorm";
+import { Between, EntityManager, In, IsNull, Not, Repository } from "typeorm";
 import { CreateUpdateCollectionEntryDto } from "./dto/create-update-collection-entry.dto";
 import { ActivitiesQueueService } from "../../activities/activities-queue/activities-queue.service";
 import { FindCollectionEntriesDto } from "./dto/find-collection-entries.dto";
@@ -33,10 +22,7 @@ import { CollectionsService } from "../collections.service";
 import { FindCollectionEntriesForCollectionIdDto } from "./dto/find-collection-entries-for-collection-id.dto";
 import { CollectionEntryToCollection } from "./entities/collection-entry-to-collection.entity";
 import { CollectionEntryStatusHistory } from "./entities/collection-entry-status-history.entity";
-import {
-    CollectionEntryStatus,
-    CollectionEntryStatusHistorySource,
-} from "./collections-entries.constants";
+import { CollectionEntryStatus } from "./collections-entries.constants";
 import { match } from "ts-pattern";
 import { runOnTransactionCommit, Transactional } from "typeorm-transactional";
 import { GameRepositoryService } from "../../game/game-repository/game-repository.service";
@@ -51,7 +37,6 @@ import { UserGameCover } from "../../game/game-cover/entities/user-game-cover.en
 import { LibraryAccessService } from "../../libraries/library-access.service";
 import {
     LIBRARY_VISIBILITY_RANK,
-    LibraryAccess,
     LibraryVisibility,
 } from "../../libraries/library-visibility.constants";
 import { normalizeGameSearchQuery } from "../../search/search.service";
@@ -59,10 +44,18 @@ import { GuildQueueService } from "../../guild/guild-queue/guild-queue.service";
 import {
     applyCollectionEntriesSort,
     buildCollectionEntriesQuery,
-    CollectionEntriesScope,
     resolveListingVisibilityLevels,
 } from "./collection-entries-query.builder";
 import { CollectionEntryListItemDto } from "./dto/collection-entry-list-item.dto";
+import type {
+    DeepPartial,
+    FindOptionsRelations,
+    FindOptionsSelect,
+    FindOptionsWhere,
+} from "typeorm";
+import type { CollectionEntryStatusHistorySource } from "./collections-entries.constants";
+import type { LibraryAccess } from "../../libraries/library-visibility.constants";
+import type { CollectionEntriesScope } from "./collection-entries-query.builder";
 
 const LISTING_SELECT: FindOptionsSelect<CollectionEntry> = {
     id: true,

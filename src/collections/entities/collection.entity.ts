@@ -7,6 +7,7 @@ import {
     PrimaryGeneratedColumn,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Library } from "../../libraries/entities/library.entity";
 import { CollectionEntry } from "../collections-entries/entities/collection-entry.entity";
 import { CollectionEntryStatus } from "../collections-entries/collections-entries.constants";
@@ -30,7 +31,7 @@ export class Collection {
         nullable: false,
         onDelete: "CASCADE",
     })
-    library: Library;
+    library: Relation<Library>;
     @Column({
         nullable: false,
     })
@@ -45,7 +46,7 @@ export class Collection {
     defaultEntryStatus: CollectionEntryStatus | null;
 
     @OneToMany(() => CollectionEntryToCollection, (map) => map.collection)
-    entriesMap: CollectionEntryToCollection[];
+    entriesMap: Relation<CollectionEntryToCollection[]>;
 
     @Expose()
     public get entries(): CollectionEntry[] {
