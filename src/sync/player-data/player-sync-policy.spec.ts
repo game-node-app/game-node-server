@@ -1,8 +1,16 @@
 import {
     playerBootstrapAt,
     PLAYER_REFRESH_INTERVAL_MS,
+    PLAYER_SUPPORTER_REFRESH_INTERVAL_MS,
     playerGameSelection,
+    playerRefreshIntervalMs,
 } from "./player-sync-policy";
+
+test("supporters refresh hourly while everyone else keeps the daily cadence", () => {
+    expect(PLAYER_SUPPORTER_REFRESH_INTERVAL_MS).toBe(3_600_000);
+    expect(playerRefreshIntervalMs(true)).toBe(3_600_000);
+    expect(playerRefreshIntervalMs(false)).toBe(86_400_000);
+});
 
 test("existing accounts span a reproducible 24-hour window across restarts", () => {
     const now = new Date("2026-10-25T10:00:00Z");
@@ -25,6 +33,31 @@ test("an exact bootstrap slot is eligible rather than deferred another day", () 
     const now = new Date("2026-10-25T00:00:00Z");
     const due = playerBootstrapAt(1, "account", now);
     expect(playerBootstrapAt(1, "account", due)).toEqual(due);
+});
+
+test("supporter accounts span a reproducible one-hour window across restarts", () => {
+    const now = new Date("2026-10-25T10:00:00Z");
+    const interval = playerRefreshIntervalMs(true);
+    const first = Array.from({ length: 10000 }, (_, i) =>
+        playerBootstrapAt(i + 1, `account-${i}`, now, interval).getTime(),
+    );
+    const repeated = Array.from({ length: 10000 }, (_, i) =>
+        playerBootstrapAt(i + 1, `account-${i}`, now, interval).getTime(),
+    );
+    expect(repeated).toEqual(first);
+    const offsets = first.map((value) => value - now.getTime());
+    expect(Math.min(...offsets)).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...offsets)).toBeLessThan(interval);
+    expect(Math.max(...offsets)).toBeLessThan(
+        PLAYER_SUPPORTER_REFRESH_INTERVAL_MS,
+    );
+});
+
+test("an exact supporter bootstrap slot is eligible rather than deferred another hour", () => {
+    const now = new Date("2026-10-25T00:00:00Z");
+    const interval = playerRefreshIntervalMs(true);
+    const due = playerBootstrapAt(1, "account", now, interval);
+    expect(playerBootstrapAt(1, "account", due, interval)).toEqual(due);
 });
 
 describe("achievement refresh selection", () => {

@@ -1,23 +1,29 @@
 import { createHash } from "node:crypto";
 export const PLAYER_REFRESH_INTERVAL_MS = 24 * 60 * 60_000;
+export const PLAYER_SUPPORTER_REFRESH_INTERVAL_MS = 60 * 60_000;
 export const PLAYER_RECONCILE_INTERVAL_MS = 7 * PLAYER_REFRESH_INTERVAL_MS;
+
+export function playerRefreshIntervalMs(supporter: boolean): number {
+    return supporter
+        ? PLAYER_SUPPORTER_REFRESH_INTERVAL_MS
+        : PLAYER_REFRESH_INTERVAL_MS;
+}
 
 export function playerBootstrapAt(
     connectionId: number,
     sourceUserId: string,
     now: Date,
+    intervalMs: number = PLAYER_REFRESH_INTERVAL_MS,
 ): Date {
     const slot =
         createHash("sha256")
             .update(JSON.stringify([connectionId, sourceUserId]))
             .digest()
-            .readUInt32BE(0) % PLAYER_REFRESH_INTERVAL_MS;
-    const today = now.getTime() - (now.getTime() % PLAYER_REFRESH_INTERVAL_MS);
-    const candidate = today + slot;
+            .readUInt32BE(0) % intervalMs;
+    const windowStart = now.getTime() - (now.getTime() % intervalMs);
+    const candidate = windowStart + slot;
     return new Date(
-        candidate < now.getTime()
-            ? candidate + PLAYER_REFRESH_INTERVAL_MS
-            : candidate,
+        candidate < now.getTime() ? candidate + intervalMs : candidate,
     );
 }
 
