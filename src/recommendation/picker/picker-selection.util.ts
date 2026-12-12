@@ -1,6 +1,7 @@
 /**
  * Pure selection helpers for the "What to play?" picker: mood -> IGDB ids, playtime buckets,
- * the weighted draw and the seeded (per user, per UTC day) random used by the daily picks.
+ * the weighted draw, the library/outside-the-library pool choice and the seeded (per user,
+ * per UTC day) random used by the daily picks.
  */
 
 /** IGDB genre/theme ids, verified against the catalog's `game_genre`/`game_theme` tables. */
@@ -141,17 +142,21 @@ export function pickerDrawQuality(signals: PickerQualitySignals): number {
 /**
  * Draw weight: quality boosted by time in queue (up to 2.6x, saturating at two
  * years) and doubled for affinity. A low-rated, unknown game can no longer beat
- * a well-rated, popular one just for being old.
+ * a well-rated, popular one just for being old. A game outside the library has
+ * no queue time (`plannedAt` null), so it only gets the quality score.
  */
 export function pickerWeight(
-    signals: PickerQualitySignals & { plannedAt: Date },
+    signals: PickerQualitySignals & { plannedAt: Date | null },
     hasAffinity: boolean,
     now: Date = new Date(),
 ): number {
-    const daysInQueue = Math.max(
-        0,
-        (now.getTime() - signals.plannedAt.getTime()) / MS_PER_DAY,
-    );
+    const daysInQueue =
+        signals.plannedAt === null
+            ? 0
+            : Math.max(
+                  0,
+                  (now.getTime() - signals.plannedAt.getTime()) / MS_PER_DAY,
+              );
     const queueMultiplier =
         1 +
         Math.min(daysInQueue / PICKER_QUEUE_STEP_DAYS, PICKER_QUEUE_MAX_STEPS) *
@@ -258,4 +263,53 @@ export function weightedRandomIndexes(
         remaining.splice(position, 1);
     }
     return picked;
+}
+
+export type PickerPool = "library" | "external";
+
+/**
+ * `draw` picks a pool first, 50/50 when both have candidates; an empty pool is
+ * skipped instead of halving the chance of the only one that can answer.
+ */
+export function choosePickerPool(
+    librarySize: number,
+    externalSize: number,
+    random: () => number = Math.random,
+): PickerPool | null {
+    if (librarySize === 0) return externalSize === 0 ? null : "external";
+    if (externalSize === 0) return "library";
+    return random() < 0.5 ? "library" : "external";
+}
+
+/**
+ * `duel` slots: half per pool, and the pool that cannot fill its half gives the
+ * remaining slots to the other, never exceeding `size`.
+ */
+export function pickerDuelSlots(
+    librarySize: number,
+    externalSize: number,
+    size: number,
+): { library: number; external: number } {
+    const library = Math.min(librarySize, Math.ceil(size / 2));
+    const external = Math.min(externalSize, size - library);
+    const fill = size - library - external;
+    const libraryFill = Math.min(librarySize - library, fill);
+
+    return {
+        library: library + libraryFill,
+        external:
+            external + Math.min(externalSize - external, fill - libraryFill),
+    };
+}
+
+/** In place, because the duel client pairs consecutive items. */
+export function shuffleInPlace<T>(
+    items: T[],
+    random: () => number = Math.random,
+): T[] {
+    for (let index = items.length - 1; index > 0; index--) {
+        const swap = Math.floor(random() * (index + 1));
+        [items[index], items[swap]] = [items[swap], items[index]];
+    }
+    return items;
 }

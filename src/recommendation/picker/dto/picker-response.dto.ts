@@ -21,13 +21,19 @@ export class PickerItemDto {
     @ApiProperty({ type: Number, nullable: true })
     ttbMainSeconds: number | null;
 
-    /** Platforms of this library entry, e.g. `["PC", "PS5"]`. */
+    /**
+     * Platforms owned in the library entry, e.g. `["PC", "PS5"]`; for a game outside the
+     * library, the platforms it was released for.
+     */
     @ApiProperty({ type: [String] })
     platformAbbreviations: string[];
 
-    /** `plannedAt`, falling back to the entry's `createdAt`, ISO 8601. */
-    @ApiProperty({ type: String, format: "date-time" })
-    plannedAt: string;
+    /**
+     * `plannedAt`, falling back to the entry's `createdAt`, ISO 8601.
+     * Null for a game outside the library.
+     */
+    @ApiProperty({ type: String, format: "date-time", nullable: true })
+    plannedAt: string | null;
 }
 
 export class PickerReasonDto {
@@ -46,7 +52,7 @@ export class PickerReasonDto {
     @ApiPropertyOptional()
     similarGameName?: string;
 
-    /** The user's rating of the similar game. */
+    /** The user's rating of the similar game; absent when it was only finished or favorited. */
     @ApiPropertyOptional()
     rating?: number;
 

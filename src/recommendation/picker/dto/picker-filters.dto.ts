@@ -1,4 +1,11 @@
-import { IsArray, IsEnum, IsInt, IsOptional, IsUUID } from "class-validator";
+import {
+    IsArray,
+    IsBoolean,
+    IsEnum,
+    IsInt,
+    IsOptional,
+    IsUUID,
+} from "class-validator";
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { MaxListSize } from "../../../utils/request-bounds";
 
@@ -24,7 +31,8 @@ export enum PickerMood {
 }
 
 /**
- * Shared by every picker endpoint that reads the user's library.
+ * Shared by every picker endpoint that draws from the user's library.
+ * With `includeExternal` the draw may also consider games outside it.
  * Snoozed games ("Agora não") are always excluded, whatever the filters say.
  */
 export class PickerFiltersDto {
@@ -46,6 +54,15 @@ export class PickerFiltersDto {
     collectionId?: string;
 
     @ApiPropertyOptional({
+        default: false,
+        description:
+            "Also draws released games outside the library that are similar to games the user rated 4+, finished or favorited. Ignored when `collectionId` is set.",
+    })
+    @IsOptional()
+    @IsBoolean()
+    includeExternal?: boolean;
+
+    @ApiPropertyOptional({
         enum: PickerPlaytime,
         default: PickerPlaytime.ANY,
         description:
@@ -57,7 +74,8 @@ export class PickerFiltersDto {
 
     @ApiPropertyOptional({
         type: [Number],
-        description: "Entries owned on any of these platforms.",
+        description:
+            "Entries owned on any of these platforms; for games outside the library, games released for them.",
     })
     @IsOptional()
     @IsArray()
