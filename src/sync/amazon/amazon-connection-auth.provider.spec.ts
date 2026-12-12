@@ -7,7 +7,7 @@ import {
     AMAZON_REGISTER_URL,
     deriveAmazonClientId,
 } from "./amazon-protocol";
-import { ConnectionAuthState } from "../../connection/connection-auth-state.service";
+import type { ConnectionAuthState } from "../../connection/connection-auth-state.service";
 import { EConnectionType } from "../../connection/connections.constants";
 import registerFixture from "./fixtures/register-response.json";
 

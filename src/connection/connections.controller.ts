@@ -10,7 +10,7 @@ import {
     UseGuards,
 } from "@nestjs/common";
 import { ApiOkResponse, ApiTags } from "@nestjs/swagger";
-import { Session, SessionContainer } from "../auth/session.decorator";
+import { Session } from "../auth/session.decorator";
 import { AuthGuard } from "../auth/auth.guard";
 import { ConnectionCreateDto } from "./dto/connection-create.dto";
 import { ConnectionsService } from "./connections.service";
@@ -21,6 +21,7 @@ import { ConnectionAuthCallbackDto } from "./dto/connection-auth-callback.dto";
 import { ConnectionSettingsUpdateDto } from "./dto/connection-settings-update.dto";
 import { ConnectionsSummaryService } from "./connections-summary.service";
 import { OwnUserConnectionDto } from "./dto/own-user-connection.dto";
+import type { SessionContainer } from "../auth/session.decorator";
 
 @Controller("connections")
 @ApiTags("connections")

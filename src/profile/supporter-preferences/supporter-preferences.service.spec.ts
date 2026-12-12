@@ -1,15 +1,13 @@
 import { Logger } from "@nestjs/common";
 import { In } from "typeorm";
 import { ProfileSupporterPreferences } from "../entities/profile-supporter-preferences.entity";
-import {
-    SUPPORTER_PREFERENCES_DEFAULTS,
-    SupporterPreferencesValues,
-} from "./supporter-preferences.defaults";
+import { SUPPORTER_PREFERENCES_DEFAULTS } from "./supporter-preferences.defaults";
 import {
     profilePresenceCacheKey,
     SUPPORTERS_WALL_CACHE_KEY,
 } from "./supporter-preferences.cache";
 import { SupporterPreferencesService } from "./supporter-preferences.service";
+import type { SupporterPreferencesValues } from "./supporter-preferences.defaults";
 
 function fixture() {
     let stored: ProfileSupporterPreferences | null = null;

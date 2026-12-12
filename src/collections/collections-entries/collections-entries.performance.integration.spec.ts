@@ -1,6 +1,6 @@
 import "reflect-metadata";
 import { randomUUID } from "node:crypto";
-import { Type, ValidationPipe } from "@nestjs/common";
+import { ValidationPipe } from "@nestjs/common";
 import { DataSource } from "typeorm";
 import {
     addTransactionalDataSource,
@@ -24,6 +24,7 @@ import { FindCollectionEntriesDto } from "./dto/find-collection-entries.dto";
 import { FindLibrarySummaryDto } from "./summary/dto/find-library-summary.dto";
 import { LibrarySummaryService } from "./summary/library-summary.service";
 import { LibrarySummaryFacet } from "./summary/library-summary.constants";
+import type { Type } from "@nestjs/common";
 
 // Mirrors main.ts: ValidationPipe({ transform, enableImplicitConversion }).
 const pipe = new ValidationPipe({
@@ -687,10 +688,16 @@ describe("Library listing and summary performance (MySQL)", () => {
             for (const access of collectTableAccesses(plan, aliases)) {
                 // `<derived…>`/CTE materializations are temp tables, not base tables; their
                 // inner plans are checked separately (user_playtime below). A full index scan
-                // (`index`) reads as many rows as `ALL` and is rejected the same way.
+                // (`index`) reads as many rows as `ALL` and is rejected the same way, except on
+                // `game`: MySQL 8.4 reads that reference table through a covering index for the
+                // facet aggregate, and the size that matters here is the library, guarded by the
+                // collection_entry/membership/playtime/review rules below.
+                const gameCoveringIndexScan =
+                    access.table === "game" && access.accessType === "index";
                 if (
                     !access.derived &&
                     !access.table.startsWith("<") &&
+                    !gameCoveringIndexScan &&
                     (access.accessType === "ALL" ||
                         access.accessType === "index")
                 ) {

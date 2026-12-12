@@ -5,7 +5,6 @@ import {
     PLAYER_RECONCILE_INTERVAL_MS,
     playerBootstrapAt,
     playerGameSelection,
-    PlayerGameSelectionReason,
 } from "./player-sync-policy";
 import { runInTransaction } from "typeorm-transactional";
 import { BadRequestException, Injectable } from "@nestjs/common";
@@ -18,12 +17,7 @@ import {
     EConnectionType,
 } from "../../connection/connections.constants";
 import { ConnectionProviderRegistry } from "../../connection/connection-provider.registry";
-import {
-    PlayerConnectionSync,
-    PlayerStageState,
-    PlayerSyncOutcome,
-    PlayerSyncStage,
-} from "./entity/player-connection-sync.entity";
+import { PlayerConnectionSync } from "./entity/player-connection-sync.entity";
 import { PlayerGameSync } from "./entity/player-game-sync.entity";
 import {
     assertPlayerSyncActive,
@@ -32,6 +26,12 @@ import {
     PLAYER_ATTEMPT_TIMEOUT_MS,
 } from "../player-sync-attempt";
 import { ProviderSyncError } from "../provider-sync.error";
+import type { PlayerGameSelectionReason } from "./player-sync-policy";
+import type {
+    PlayerStageState,
+    PlayerSyncOutcome,
+    PlayerSyncStage,
+} from "./entity/player-connection-sync.entity";
 
 export const PLAYER_OWNER_LEASE_MS = 90_000;
 export interface PlayerSyncOwner {

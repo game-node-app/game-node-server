@@ -167,12 +167,12 @@ test("a late PSN library cannot reach playtime writes or achievement admission",
                 data: { userId: "user" },
             } as any),
         );
-        const assertion = expect(pending).rejects.toThrow(
-            "attempt deadline exceeded",
-        );
+        // Bun's `rejects` matcher blocks until the promise settles, which never happens
+        // while the deadline timer is frozen; assert only after advancing.
+        pending.catch(() => undefined);
         await jest.advanceTimersByTimeAsync(PLAYER_ATTEMPT_TIMEOUT_MS);
         finish([{ name: "fixture", concept: { id: "1" } }]);
-        await assertion;
+        await expect(pending).rejects.toThrow("attempt deadline exceeded");
         expect(save).not.toHaveBeenCalled();
         expect(enqueue).not.toHaveBeenCalled();
     } finally {

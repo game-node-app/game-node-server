@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner } from "typeorm";
+import type { MigrationInterface, QueryRunner } from "typeorm";
 
 /**
  * Seeds tiered platform achievements as DRAFTS, so nothing reaches users (no XP, no notifications) until an

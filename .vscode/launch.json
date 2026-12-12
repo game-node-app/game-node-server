@@ -5,14 +5,14 @@
             "name": "Dev: Server",
             "type": "node-terminal",
             "request": "launch",
-            "command": "pnpm start:dev",
+            "command": "bun run start:dev",
             "cwd": "${workspaceFolder}"
         },
         {
             "name": "Dev: Server with Docker",
             "type": "node-terminal",
             "request": "launch",
-            "command": "pnpm start:dev:docker",
+            "command": "bun run start:dev:docker",
             "cwd": "${workspaceFolder}"
         }
     ]

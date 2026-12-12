@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner } from "typeorm";
+import type { MigrationInterface, QueryRunner } from "typeorm";
 
 /**
  * 2026 Recap and Awards schema (design decisions 2, 3, 8, 9b, 14).

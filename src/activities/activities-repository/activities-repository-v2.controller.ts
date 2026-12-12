@@ -13,7 +13,8 @@ import { ActivitiesPaginatedResponseDto } from "./dto/activities-paginated-respo
 import { PaginationInterceptor } from "../../interceptor/pagination.interceptor";
 import { Public } from "../../auth/public.decorator";
 import { FindLatestActivitiesDto } from "./dto/find-latest-activities.dto";
-import { Session, SessionContainer } from "../../auth/session.decorator";
+import { Session } from "../../auth/session.decorator";
+import type { SessionContainer } from "../../auth/session.decorator";
 
 @Controller({
     path: "activities",

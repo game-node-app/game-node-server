@@ -1,4 +1,5 @@
 import { Column, Entity, JoinColumn, OneToOne, PrimaryColumn } from "typeorm";
+import type { Relation } from "typeorm";
 import { Profile } from "../../profile/entities/profile.entity";
 
 /** One row per profile that changed a preference; a missing row means the defaults. */
@@ -13,7 +14,7 @@ export class ContentTranslationPreference {
         referencedColumnName: "userId",
         foreignKeyConstraintName: "FK_content_translation_preference_profile",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
 
     @Column({ type: "boolean", default: true })
     autoTranslate: boolean;

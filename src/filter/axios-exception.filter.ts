@@ -1,12 +1,7 @@
-import {
-    ArgumentsHost,
-    Catch,
-    ExceptionFilter,
-    HttpStatus,
-    Logger,
-} from "@nestjs/common";
+import { Catch, HttpStatus, Logger } from "@nestjs/common";
 import { AxiosError } from "axios";
-import { Response } from "express";
+import type { Response } from "express";
+import type { ArgumentsHost, ExceptionFilter } from "@nestjs/common";
 
 @Catch(AxiosError)
 export class AxiosExceptionFilter implements ExceptionFilter {

@@ -8,6 +8,7 @@ import {
     Unique,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Profile } from "../../profile/entities/profile.entity";
 import { GuildRank } from "../guild.constants";
 
@@ -27,7 +28,7 @@ export class GuildProfile {
         referencedColumnName: "userId",
         foreignKeyConstraintName: "FK_guild_profile_profile",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
 
     @Column({ type: "int", unsigned: true, generated: "increment" })
     licenseNumber: number;

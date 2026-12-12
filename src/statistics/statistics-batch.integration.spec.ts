@@ -39,7 +39,10 @@ describe("statistics comment counts and batch summaries", () => {
             VALUES (?, ?, ?, NOW(), NOW())`,
             [userId, `u_${userId.slice(0, 16)}`, libraryVisibility],
         );
-        await dataSource.query("INSERT IGNORE INTO library (userId) VALUES (?)", [userId]);
+        await dataSource.query(
+            "INSERT IGNORE INTO library (userId) VALUES (?)",
+            [userId],
+        );
         return userId;
     }
 
@@ -85,7 +88,12 @@ describe("statistics comment counts and batch summaries", () => {
         const activityId = randomUUID();
         await dataSource.query(
             `INSERT INTO activity (id, type, profileUserId, ${column}) VALUES (?, ?, ?, ?)`,
-            [activityId, column === "postId" ? "POST" : "COLLECTION_ENTRY", ownerId, sourceId],
+            [
+                activityId,
+                column === "postId" ? "POST" : "COLLECTION_ENTRY",
+                ownerId,
+                sourceId,
+            ],
         );
         return activityId;
     }
@@ -105,7 +113,10 @@ describe("statistics comment counts and batch summaries", () => {
         return commentId;
     }
 
-    async function createTarget(sourceType: StatisticsSourceType, sourceId: string | number) {
+    async function createTarget(
+        sourceType: StatisticsSourceType,
+        sourceId: string | number,
+    ) {
         return dataSource.transaction((manager) =>
             ensureStatisticsTarget(manager, sourceType, sourceId),
         );
@@ -135,12 +146,26 @@ describe("statistics comment counts and batch summaries", () => {
         const owner = await createProfile();
         const entryId = await createEntry(owner);
         const reviewId = await createReview(owner, entryId);
-        const reviewTarget = (await createTarget(StatisticsSourceType.REVIEW, reviewId))!;
+        const reviewTarget = (await createTarget(
+            StatisticsSourceType.REVIEW,
+            reviewId,
+        ))!;
         await setMetrics(reviewTarget, 12, 3);
-        const topLevel = await createComment("review_comment", "reviewId", reviewId, owner);
+        const topLevel = await createComment(
+            "review_comment",
+            "reviewId",
+            reviewId,
+            owner,
+        );
         await createComment("review_comment", "reviewId", reviewId, owner);
         for (let index = 0; index < 3; index++)
-            await createComment("review_comment", "reviewId", reviewId, owner, topLevel);
+            await createComment(
+                "review_comment",
+                "reviewId",
+                reviewId,
+                owner,
+                topLevel,
+            );
 
         await expect(
             service.findSummary({
@@ -155,7 +180,11 @@ describe("statistics comment counts and batch summaries", () => {
             commentsCount: 5,
         });
 
-        const activityId = await createActivity(owner, "collectionEntryId", entryId);
+        const activityId = await createActivity(
+            owner,
+            "collectionEntryId",
+            entryId,
+        );
         const activityTarget = (await createTarget(
             StatisticsSourceType.ACTIVITY,
             activityId,
@@ -179,22 +208,47 @@ describe("statistics comment counts and batch summaries", () => {
                 sourceType: StatisticsSourceType.ACTIVITY,
                 sourceId: activityId,
             }),
-        ).resolves.toMatchObject({ viewsCount: 3, likesCount: 1, commentsCount: 2 });
+        ).resolves.toMatchObject({
+            viewsCount: 3,
+            likesCount: 1,
+            commentsCount: 2,
+        });
 
         const postId = await createPost(owner);
-        const postTarget = (await createTarget(StatisticsSourceType.POST, postId))!;
+        const postTarget = (await createTarget(
+            StatisticsSourceType.POST,
+            postId,
+        ))!;
         await setMetrics(postTarget, 2, 1);
-        const postComment = await createComment("post_comment", "postId", postId, owner);
-        await createComment("post_comment", "postId", postId, owner, postComment);
+        const postComment = await createComment(
+            "post_comment",
+            "postId",
+            postId,
+            owner,
+        );
+        await createComment(
+            "post_comment",
+            "postId",
+            postId,
+            owner,
+            postComment,
+        );
         await expect(
             service.findSummary({
                 sourceType: StatisticsSourceType.POST,
                 sourceId: postId,
             }),
-        ).resolves.toMatchObject({ viewsCount: 2, likesCount: 1, commentsCount: 2 });
+        ).resolves.toMatchObject({
+            viewsCount: 2,
+            likesCount: 1,
+            commentsCount: 2,
+        });
 
         await expect(
-            service.findSummary({ sourceType: StatisticsSourceType.GAME, sourceId: gameId }),
+            service.findSummary({
+                sourceType: StatisticsSourceType.GAME,
+                sourceId: gameId,
+            }),
         ).resolves.toMatchObject({
             viewsCount: 0,
             likesCount: 0,
@@ -213,7 +267,13 @@ describe("statistics comment counts and batch summaries", () => {
                 sourceIds: [topLevel],
             }),
         ).resolves.toMatchObject({
-            items: [{ sourceType: StatisticsSourceType.REVIEW_COMMENT, sourceId: topLevel, commentsCount: 0 }],
+            items: [
+                {
+                    sourceType: StatisticsSourceType.REVIEW_COMMENT,
+                    sourceId: topLevel,
+                    commentsCount: 0,
+                },
+            ],
         });
         await expect(
             service.findBatchSummary({
@@ -238,10 +298,22 @@ describe("statistics comment counts and batch summaries", () => {
     it("returns batch counts and viewer flags while omitting missing sources without creating targets", async () => {
         const owner = await createProfile();
         const viewer = await createProfile();
-        const firstReviewId = await createReview(owner, await createEntry(owner));
-        const secondReviewId = await createReview(owner, await createEntry(owner));
-        const firstTarget = (await createTarget(StatisticsSourceType.REVIEW, firstReviewId))!;
-        const secondTarget = (await createTarget(StatisticsSourceType.REVIEW, secondReviewId))!;
+        const firstReviewId = await createReview(
+            owner,
+            await createEntry(owner),
+        );
+        const secondReviewId = await createReview(
+            owner,
+            await createEntry(owner),
+        );
+        const firstTarget = (await createTarget(
+            StatisticsSourceType.REVIEW,
+            firstReviewId,
+        ))!;
+        const secondTarget = (await createTarget(
+            StatisticsSourceType.REVIEW,
+            secondReviewId,
+        ))!;
         await setMetrics(firstTarget, 10, 4);
         await setMetrics(secondTarget, 7, 2);
         await createComment("review_comment", "reviewId", firstReviewId, owner);
@@ -259,7 +331,10 @@ describe("statistics comment counts and batch summaries", () => {
             [secondTarget, viewer],
         );
         const missingReviewId = randomUUID();
-        const legacyReviewId = await createReview(owner, await createEntry(owner));
+        const legacyReviewId = await createReview(
+            owner,
+            await createEntry(owner),
+        );
         const targetsBefore = await reviewTargetCount();
 
         const batch = await service.findBatchSummary(
@@ -302,7 +377,9 @@ describe("statistics comment counts and batch summaries", () => {
             sourceType: StatisticsSourceType.REVIEW,
             sourceIds: [firstReviewId, secondReviewId],
         });
-        expect(anonymous.items.map((item) => [item.isLiked, item.isViewed])).toEqual([
+        expect(
+            anonymous.items.map((item) => [item.isLiked, item.isViewed]),
+        ).toEqual([
             [false, false],
             [false, false],
         ]);
@@ -325,9 +402,10 @@ describe("statistics comment counts and batch summaries", () => {
         expect(await reviewTargetCount()).toBe(targetsBefore);
         expect(
             (
-                await dataSource.query("SELECT statisticsTargetId FROM review WHERE id = ?", [
-                    legacyReviewId,
-                ])
+                await dataSource.query(
+                    "SELECT statisticsTargetId FROM review WHERE id = ?",
+                    [legacyReviewId],
+                )
             )[0].statisticsTargetId,
         ).toBeNull();
     });
@@ -356,12 +434,23 @@ describe("statistics comment counts and batch summaries", () => {
             "collectionEntryId",
             await createEntry(owner, "private"),
         );
-        for (const activityId of [publicActivity, followersActivity, privateActivity])
+        for (const activityId of [
+            publicActivity,
+            followersActivity,
+            privateActivity,
+        ])
             await createTarget(StatisticsSourceType.ACTIVITY, activityId);
-        const activityIds = [publicActivity, followersActivity, privateActivity];
+        const activityIds = [
+            publicActivity,
+            followersActivity,
+            privateActivity,
+        ];
         const readableBy = async (userId?: string) => {
             const response = await service.findBatchSummary(
-                { sourceType: StatisticsSourceType.ACTIVITY, sourceIds: activityIds },
+                {
+                    sourceType: StatisticsSourceType.ACTIVITY,
+                    sourceIds: activityIds,
+                },
                 userId,
             );
             return response.items.map((item) => item.sourceId);
@@ -376,10 +465,16 @@ describe("statistics comment counts and batch summaries", () => {
         await expect(readableBy()).resolves.toEqual([publicActivity]);
         await expect(
             service.findSummary(
-                { sourceType: StatisticsSourceType.ACTIVITY, sourceId: privateActivity },
+                {
+                    sourceType: StatisticsSourceType.ACTIVITY,
+                    sourceId: privateActivity,
+                },
                 owner,
             ),
-        ).resolves.toMatchObject({ sourceId: privateActivity, commentsCount: 0 });
+        ).resolves.toMatchObject({
+            sourceId: privateActivity,
+            commentsCount: 0,
+        });
         await expect(
             service.findSummary({
                 sourceType: StatisticsSourceType.ACTIVITY,
@@ -407,16 +502,23 @@ describe("statistics comment counts and batch summaries", () => {
         } finally {
             querySpy.mockRestore();
         }
-        const statements = querySpy.mock.calls.map(([statement]) => String(statement));
-        expect(statements.some((statement) => /FOR UPDATE/i.test(statement))).toBe(false);
+        const statements = querySpy.mock.calls.map(([statement]) =>
+            String(statement),
+        );
         expect(
-            statements.some((statement) => /INSERT INTO statistics_target/i.test(statement)),
+            statements.some((statement) => /FOR UPDATE/i.test(statement)),
+        ).toBe(false);
+        expect(
+            statements.some((statement) =>
+                /INSERT INTO statistics_target/i.test(statement),
+            ),
         ).toBe(false);
         expect(
             (
-                await dataSource.query("SELECT statisticsTargetId FROM review WHERE id = ?", [
-                    reviewId,
-                ])
+                await dataSource.query(
+                    "SELECT statisticsTargetId FROM review WHERE id = ?",
+                    [reviewId],
+                )
             )[0].statisticsTargetId,
         ).toBeNull();
     });

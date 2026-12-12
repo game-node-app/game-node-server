@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { YearRecap } from "./entity/year-recap.entity";
-import { FindOptionsRelations, In, Repository } from "typeorm";
+import { In, Repository } from "typeorm";
 import { ProfileService } from "../profile/profile.service";
 import { RecapStatusDto } from "./dto/recap-status.dto";
 import { minutes } from "@nestjs/throttler";
@@ -18,10 +18,9 @@ import {
 import { YearRecapPlatformCountDto } from "./dto/year-recap-platform.dto";
 import { RecapWindowService } from "./recap-window.service";
 import { LibraryAccessService } from "../libraries/library-access.service";
-import {
-    LIBRARY_VISIBILITY_LEVELS,
-    LibraryAccess,
-} from "../libraries/library-visibility.constants";
+import { LIBRARY_VISIBILITY_LEVELS } from "../libraries/library-visibility.constants";
+import type { FindOptionsRelations } from "typeorm";
+import type { LibraryAccess } from "../libraries/library-visibility.constants";
 
 @Injectable()
 export class RecapService {

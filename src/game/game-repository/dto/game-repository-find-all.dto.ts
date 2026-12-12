@@ -6,7 +6,7 @@ import {
     IsOptional,
     IsString,
 } from "class-validator";
-import { FindOptionsRelations } from "typeorm";
+import type { FindOptionsRelations } from "typeorm";
 import { ToBoolean } from "../../../utils/toBoolean";
 import { IsBoundedRelations, MaxListSize } from "../../../utils/request-bounds";
 

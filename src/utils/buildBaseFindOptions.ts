@@ -1,5 +1,5 @@
 import { BaseFindDto } from "./base-find.dto";
-import { FindManyOptions } from "typeorm";
+import type { FindManyOptions } from "typeorm";
 
 interface BaseFindManyOptions<T> extends FindManyOptions<T> {
     take: number;

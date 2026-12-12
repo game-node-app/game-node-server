@@ -2,7 +2,7 @@ import { Inject, Injectable, Optional } from "@nestjs/common";
 import { CACHE_MANAGER, Cache } from "@nestjs/cache-manager";
 import { DataSource } from "typeorm";
 import { DailyMode, dailyToday, mondayOf } from "./daily.constants";
-import { DailyPuzzleMeta } from "./entity/daily-puzzle.entity";
+import type { DailyPuzzleMeta } from "./entity/daily-puzzle.entity";
 import { EGameCategory } from "../game/game-repository/game-repository.constants";
 import {
     MATURE_THEME_ID,

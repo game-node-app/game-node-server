@@ -1,4 +1,5 @@
 import { Column, Entity, OneToMany, PrimaryGeneratedColumn } from "typeorm";
+import type { Relation } from "typeorm";
 import { BaseEntity } from "../../utils/db/base.entity";
 import { AwardsCategory } from "./awards-category.entity";
 
@@ -54,5 +55,5 @@ export class AwardsEvent extends BaseEntity {
     })
     eligibilityCutoffDate: Date | null;
     @OneToMany(() => AwardsCategory, (category) => category.event)
-    categories: AwardsCategory[];
+    categories: Relation<AwardsCategory[]>;
 }

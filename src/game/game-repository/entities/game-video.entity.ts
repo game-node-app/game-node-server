@@ -1,4 +1,5 @@
 import { Column, Entity, ManyToOne, PrimaryColumn } from "typeorm";
+import type { Relation } from "typeorm";
 import { Game } from "./game.entity";
 
 @Entity()
@@ -19,5 +20,5 @@ export class GameVideo {
     url: string | null;
 
     @ManyToOne(() => Game, (game) => game.videos)
-    game: Game;
+    game: Relation<Game>;
 }

@@ -1,4 +1,5 @@
 import { Column, Entity, ManyToOne, PrimaryGeneratedColumn } from "typeorm";
+import type { Relation } from "typeorm";
 import { BaseEntity } from "../../utils/db/base.entity";
 import { GameTheme } from "../../game/game-repository/entities/game-theme.entity";
 import { YearRecap } from "./year-recap.entity";
@@ -10,7 +11,7 @@ export class YearRecapTheme extends BaseEntity {
     @ManyToOne(() => GameTheme, {
         nullable: false,
     })
-    theme: GameTheme;
+    theme: Relation<GameTheme>;
     @Column({
         nullable: false,
     })
@@ -18,7 +19,7 @@ export class YearRecapTheme extends BaseEntity {
     @ManyToOne(() => YearRecap, (recap) => recap.themes, {
         onDelete: "CASCADE",
     })
-    recap: YearRecap;
+    recap: Relation<YearRecap>;
     @Column({
         nullable: false,
     })

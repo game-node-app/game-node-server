@@ -12,10 +12,7 @@ import {
     LessThanOrEqual,
     MoreThan,
 } from "typeorm";
-import {
-    GuildBoardCandidateGame,
-    GuildBoardEntry,
-} from "./entities/guild-board-entry.entity";
+import { GuildBoardEntry } from "./entities/guild-board-entry.entity";
 import { GuildEvent } from "./entities/guild-event.entity";
 import { GuildReward } from "./entities/guild-reward.entity";
 import {
@@ -27,12 +24,9 @@ import {
     GUILD_BONUS_STALE_DAYS,
     GUILD_RANK_ORDER,
     GuildBoardCycle,
-    GuildBonusObjective,
-    GuildBonusObjectiveType,
     GuildCategory,
     GuildContractStatus,
     GuildConsumableKey,
-    GuildCriteria,
     GuildEventStatus,
     GuildObjectiveType,
     GuildRank,
@@ -43,14 +37,8 @@ import {
     seededOrder,
     toRewardDescriptor,
 } from "./guild.constants";
-import {
-    GUILD_SYSTEM_TEMPLATES,
-    GuildQuestTemplate,
-} from "./guild-templates.constants";
-import {
-    GuildProceduralBoardService,
-    GuildResolvedTemplate,
-} from "./guild-procedural-board.service";
+import { GUILD_SYSTEM_TEMPLATES } from "./guild-templates.constants";
+import { GuildProceduralBoardService } from "./guild-procedural-board.service";
 import { GuildSealsService } from "./guild-seals.service";
 import { GuildTimeToBeatService } from "./guild-time-to-beat.service";
 import {
@@ -60,6 +48,14 @@ import {
     GuildBoardResponseDto,
     RerollGuildBoardEntryResponseDto,
 } from "./dto/guild-board.dto";
+import type { GuildBoardCandidateGame } from "./entities/guild-board-entry.entity";
+import type {
+    GuildBonusObjective,
+    GuildBonusObjectiveType,
+    GuildCriteria,
+} from "./guild.constants";
+import type { GuildQuestTemplate } from "./guild-templates.constants";
+import type { GuildResolvedTemplate } from "./guild-procedural-board.service";
 
 /** A complete weekly board always has three quest slots. */
 const WEEKLY_BOARD_SLOT_COUNT = 3;

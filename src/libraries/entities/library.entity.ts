@@ -5,6 +5,7 @@ import {
     PrimaryColumn,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Collection } from "../../collections/entities/collection.entity";
 
 @Entity()
@@ -22,7 +23,7 @@ export class Library {
     })
     userId: string;
     @OneToMany(() => Collection, (collection) => collection.library)
-    collections: Collection[];
+    collections: Relation<Collection[]>;
     @CreateDateColumn()
     createdAt: Date;
     @UpdateDateColumn()

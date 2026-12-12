@@ -41,7 +41,11 @@ describe("provider failures", () => {
     });
 
     it("retains explicit incomplete/unsupported outcomes and cause", async () => {
-        for (const outcome of ["incomplete", "unsupported", "reauth_required"] as const) {
+        for (const outcome of [
+            "incomplete",
+            "unsupported",
+            "reauth_required",
+        ] as const) {
             const error = new ProviderSyncError(outcome, "safe error");
             await expect(
                 providerCall("Steam", async () => {

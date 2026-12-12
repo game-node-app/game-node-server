@@ -94,11 +94,25 @@ describe("DailyPoolService practice pool", () => {
     });
 
     it("retries a failed ranking on the next start without poisoning cache", async () => {
-        query.mockRejectedValueOnce(new Error("timeout"));
+        // Reject the ranking query itself: failing the sibling reservation query would
+        // still let the concurrent pool load finish and cache a valid ranking.
+        query.mockImplementation(async (sql: string) => {
+            if (sql.includes("AS ready")) return [{ ready: 0 }];
+            if (sql.includes("recognitionScore")) throw new Error("timeout");
+            if (sql.includes("FROM daily_puzzle")) return [];
+            throw new Error(`Unexpected query: ${sql}`);
+        });
         await expect(pool.pickPractice(DailyMode.COVER)).rejects.toThrow(
             "timeout",
         );
         expect(cache.set).not.toHaveBeenCalled();
+        query.mockImplementation(async (sql: string) => {
+            if (sql.includes("AS ready")) return [{ ready: 0 }];
+            if (sql.includes("recognitionScore"))
+                return [{ id: "1" }, { id: "2" }];
+            if (sql.includes("FROM daily_puzzle")) return [];
+            throw new Error(`Unexpected query: ${sql}`);
+        });
         expect(await pool.pickPractice(DailyMode.COVER)).not.toBeNull();
     });
 

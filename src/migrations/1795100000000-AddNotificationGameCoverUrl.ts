@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner } from "typeorm";
+import type { MigrationInterface, QueryRunner } from "typeorm";
 
 /** Backfills the game cover url into activity targets materialized before it existed. */
 export class AddNotificationGameCoverUrl1795100000000

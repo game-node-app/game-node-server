@@ -1,4 +1,5 @@
 import { Entity, Index, JoinColumn, ManyToOne, PrimaryColumn } from "typeorm";
+import type { Relation } from "typeorm";
 import { UnmappedExternalGame } from "./unmapped-external-game.entity";
 import { Profile } from "../../../profile/entities/profile.entity";
 
@@ -13,8 +14,8 @@ export class UnmappedExternalGameOwner {
 
     @ManyToOne(() => UnmappedExternalGame, { onDelete: "CASCADE" })
     @JoinColumn({ name: "unmappedExternalGameId" })
-    unmappedExternalGame: UnmappedExternalGame;
+    unmappedExternalGame: Relation<UnmappedExternalGame>;
     @ManyToOne(() => Profile, { onDelete: "CASCADE" })
     @JoinColumn({ name: "userId" })
-    profile: Profile;
+    profile: Relation<Profile>;
 }

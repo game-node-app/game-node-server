@@ -26,11 +26,11 @@ import { CollectionsEntriesService } from "../collections-entries.service";
 import { CollectionEntryToCollection } from "../entities/collection-entry-to-collection.entity";
 import { CollectionEntry } from "../entities/collection-entry.entity";
 import {
-    BulkCollectionEntriesAction,
     BulkCollectionEntriesDto,
     BulkCollectionsActionDto,
     isBulkSelectionProvided,
 } from "./dto/bulk-collection-entries.dto";
+import type { BulkCollectionEntriesAction } from "./dto/bulk-collection-entries.dto";
 
 const BULK_CHUNK_SIZE = 500;
 /** The spec rejects selections above this size before writing. */

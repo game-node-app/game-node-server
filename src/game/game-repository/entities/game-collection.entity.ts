@@ -1,7 +1,7 @@
 import { Column, Entity, PrimaryColumn } from "typeorm";
 
 @Entity()
-export class GameCollection{
+export class GameCollection {
     @PrimaryColumn("bigint")
     id: number;
     @Column()

@@ -1,6 +1,9 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { Cron } from "@nestjs/schedule";
-import { PSN_SYSTEM_AUTH_FAILED, PsnSyncAuthService } from "./psn-sync-auth.service";
+import {
+    PSN_SYSTEM_AUTH_FAILED,
+    PsnSyncAuthService,
+} from "./psn-sync-auth.service";
 
 const EXPIRY_WARNING_MS = 7 * 24 * 60 * 60 * 1000;
 

@@ -31,16 +31,33 @@ describe("statistics rankings", () => {
         } = {},
     ) {
         const aggregatedRatingCount =
-            options.aggregatedRatingCount !== undefined ? options.aggregatedRatingCount : 1;
+            options.aggregatedRatingCount !== undefined
+                ? options.aggregatedRatingCount
+                : 1;
         const totalRatingCount =
-            options.totalRatingCount !== undefined ? options.totalRatingCount : null;
+            options.totalRatingCount !== undefined
+                ? options.totalRatingCount
+                : null;
         const firstReleaseDate = options.firstReleaseDate ?? null;
         await dataSource.query(
             "INSERT INTO game (id, name, slug, aggregatedRatingCount, totalRatingCount, firstReleaseDate) VALUES (?, ?, ?, ?, ?, ?)",
-            [id, `Ranking ${id}`, `ranking-${id}`, aggregatedRatingCount, totalRatingCount, firstReleaseDate],
+            [
+                id,
+                `Ranking ${id}`,
+                `ranking-${id}`,
+                aggregatedRatingCount,
+                totalRatingCount,
+                firstReleaseDate,
+            ],
         );
         return dataSource.transaction(async (manager) =>
-            Number(await ensureStatisticsTarget(manager, StatisticsSourceType.GAME, id)),
+            Number(
+                await ensureStatisticsTarget(
+                    manager,
+                    StatisticsSourceType.GAME,
+                    id,
+                ),
+            ),
         );
     }
 
@@ -52,7 +69,12 @@ describe("statistics rankings", () => {
         );
     }
 
-    async function createReview(gameId: number, owner: string, isPublic: boolean, score: number) {
+    async function createReview(
+        gameId: number,
+        owner: string,
+        isPublic: boolean,
+        score: number,
+    ) {
         const collectionId = randomUUID();
         const entryId = randomUUID();
         const reviewId = randomUUID();
@@ -60,7 +82,10 @@ describe("statistics rankings", () => {
             "INSERT IGNORE INTO profile (userId, username, createdAt, updatedAt) VALUES (?, ?, NOW(), NOW())",
             [owner, `u_${owner.slice(0, 16)}`],
         );
-        await dataSource.query("INSERT IGNORE INTO library (userId) VALUES (?)", [owner]);
+        await dataSource.query(
+            "INSERT IGNORE INTO library (userId) VALUES (?)",
+            [owner],
+        );
         await dataSource.query(
             "INSERT INTO collection (id, name, isPublic, libraryUserId) VALUES (?, ?, ?, ?)",
             [collectionId, `ranking-${collectionId}`, isPublic ? 1 : 0, owner],
@@ -78,7 +103,11 @@ describe("statistics rankings", () => {
             [reviewId, gameId, owner, entryId],
         );
         const targetId = await dataSource.transaction((manager) =>
-            ensureStatisticsTarget(manager, StatisticsSourceType.REVIEW, reviewId),
+            ensureStatisticsTarget(
+                manager,
+                StatisticsSourceType.REVIEW,
+                reviewId,
+            ),
         );
         await setMetric(Number(targetId), "views", score);
         return reviewId;
@@ -90,13 +119,19 @@ describe("statistics rankings", () => {
         const matureId = firstId + 2;
         const tiedId = firstId + 3;
         const targets = new Map<number, number>();
-        for (const id of [firstId, zeroId, tiedId, matureId]) targets.set(id, await createGame(id));
+        for (const id of [firstId, zeroId, tiedId, matureId])
+            targets.set(id, await createGame(id));
         await setMetric(targets.get(firstId)!, "views", 10);
         await setMetric(targets.get(matureId)!, "views", 100);
         const themeId = randomInt(1_000_000, 2_000_000_000);
         await dataSource.query(
             "INSERT IGNORE INTO game_theme (id, name, slug) VALUES (?, 'Mature', 'mature'), (?, ?, ?)",
-            [MATURE_THEME_ID, themeId, `Adventure ${themeId}`, `adventure-${themeId}`],
+            [
+                MATURE_THEME_ID,
+                themeId,
+                `Adventure ${themeId}`,
+                `adventure-${themeId}`,
+            ],
         );
         await dataSource.query(
             "INSERT INTO game_themes_game_theme (gameId, gameThemeId) VALUES (?, ?), (?, ?), (?, ?)",
@@ -107,7 +142,10 @@ describe("statistics rankings", () => {
             sourceType: StatisticsSourceType.GAME,
             mode: "popular" as any,
             period: "all",
-            criteria: { ids: [firstId, zeroId, tiedId, matureId], themes: [themeId] } as any,
+            criteria: {
+                ids: [firstId, zeroId, tiedId, matureId],
+                themes: [themeId],
+            } as any,
             limit: 10,
             offset: 0,
         });
@@ -122,15 +160,25 @@ describe("statistics rankings", () => {
             offset: 0,
         });
         expect(allGames.items).toEqual([]);
-        expect(allGames.pagination).toEqual({ limit: 20, offset: 0, hasNextPage: false });
+        expect(allGames.pagination).toEqual({
+            limit: 20,
+            offset: 0,
+            hasNextPage: false,
+        });
     });
 
     it("prepares game positions in tie tuple order and pages them without zeros or missing scores", async () => {
         const firstId = 2_050_000_000 - randomInt(100_000);
         const ids = Array.from({ length: 5 }, (_, index) => firstId + index);
         const targets = new Map<number, number>();
-        for (const id of [...ids].reverse()) targets.set(id, await createGame(id));
-        for (const [index, score] of [[0, 2], [1, 9], [2, 0], [4, 9]]) {
+        for (const id of [...ids].reverse())
+            targets.set(id, await createGame(id));
+        for (const [index, score] of [
+            [0, 2],
+            [1, 9],
+            [2, 0],
+            [4, 9],
+        ]) {
             await dataSource.query(
                 "INSERT INTO metric_hour (targetId, metricCode, bucketStart, metricValue) VALUES (?, 'views', DATE_FORMAT(UTC_TIMESTAMP() - INTERVAL 2 HOUR, '%Y-%m-%d %H:00:00'), ?)",
                 [targets.get(ids[index]), score],
@@ -138,14 +186,20 @@ describe("statistics rankings", () => {
         }
         await setMetric(targets.get(ids[3])!, "views", 123);
         await setMetric(targets.get(ids[3])!, "likes_current", 7);
-        await (service as any).refreshKey(StatisticsSourceType.GAME, "popular", "month");
+        await (service as any).refreshKey(
+            StatisticsSourceType.GAME,
+            "popular",
+            "month",
+        );
         // ids[1] and ids[4] tie on every game value, so the lower native ID takes the earlier position.
         const expected = [ids[1], ids[4], ids[0]];
         const positions = await dataSource.query(
             "SELECT targetId FROM ranking_score WHERE rankingKey = 'game:popular:month' AND targetId IN (?) ORDER BY position",
             [[...targets.values()]],
         );
-        expect(positions.map((row: any) => Number(row.targetId))).toEqual(expected.map((id) => targets.get(id)));
+        expect(positions.map((row: any) => Number(row.targetId))).toEqual(
+            expected.map((id) => targets.get(id)),
+        );
         for (const offset of [0, 1, 2, 3, 4, 5, 10000]) {
             const page = await service.findRankings(undefined, {
                 sourceType: StatisticsSourceType.GAME,
@@ -155,15 +209,33 @@ describe("statistics rankings", () => {
                 limit: 2,
                 offset,
             });
-            expect(page.items.map((item: any) => item.sourceId)).toEqual(expected.slice(offset, offset + 2));
-            expect(page.pagination).toEqual({ limit: 2, offset, hasNextPage: offset + 2 < 3 });
+            expect(page.items.map((item: any) => item.sourceId)).toEqual(
+                expected.slice(offset, offset + 2),
+            );
+            expect(page.pagination).toEqual({
+                limit: 2,
+                offset,
+                hasNextPage: offset + 2 < 3,
+            });
         }
         const genreId = randomInt(1_000_000, 2_000_000_000);
         for (const id of [genreId, genreId + 1])
-            await dataSource.query("INSERT INTO game_genre (id, name, slug) VALUES (?, ?, ?)", [id, `Ranking ${id}`, `ranking-${id}`]);
+            await dataSource.query(
+                "INSERT INTO game_genre (id, name, slug) VALUES (?, ?, ?)",
+                [id, `Ranking ${id}`, `ranking-${id}`],
+            );
         await dataSource.query(
             "INSERT INTO game_genres_game_genre (gameId, gameGenreId) VALUES (?, ?), (?, ?), (?, ?), (?, ?)",
-            [ids[4], genreId, ids[4], genreId + 1, ids[0], genreId, ids[2], genreId + 1],
+            [
+                ids[4],
+                genreId,
+                ids[4],
+                genreId + 1,
+                ids[0],
+                genreId,
+                ids[2],
+                genreId + 1,
+            ],
         );
         const filtered = await service.findRankings(undefined, {
             sourceType: StatisticsSourceType.GAME,
@@ -173,7 +245,9 @@ describe("statistics rankings", () => {
             limit: 2,
             offset: 1,
         });
-        expect(filtered.items.map((item: any) => item.sourceId)).toEqual([ids[0]]);
+        expect(filtered.items.map((item: any) => item.sourceId)).toEqual([
+            ids[0],
+        ]);
         expect(filtered.pagination.hasNextPage).toBe(false);
     });
 
@@ -211,7 +285,11 @@ describe("statistics rankings", () => {
             offset: 0,
         });
 
-        expect(page.items.map((item: any) => item.sourceId)).toEqual([totalOnlyId, higherId, lowerId]);
+        expect(page.items.map((item: any) => item.sourceId)).toEqual([
+            totalOnlyId,
+            higherId,
+            lowerId,
+        ]);
     });
 
     it("orders games with equal score and critic count by newer release date, with null date last", async () => {
@@ -246,7 +324,11 @@ describe("statistics rankings", () => {
             offset: 0,
         });
 
-        expect(page.items.map((item: any) => item.sourceId)).toEqual([newerId, olderId, nullDateId]);
+        expect(page.items.map((item: any) => item.sourceId)).toEqual([
+            newerId,
+            olderId,
+            nullDateId,
+        ]);
     });
 
     it("keeps ascending native ID across two consecutive pages for full ties with no repeat or skip", async () => {
@@ -279,10 +361,24 @@ describe("statistics rankings", () => {
             offset: 2,
         });
 
-        expect(page1.items.map((item: any) => item.sourceId)).toEqual([ids[0], ids[1]]);
-        expect(page2.items.map((item: any) => item.sourceId)).toEqual([ids[2], ids[3]]);
-        expect(page1.pagination).toEqual({ limit: 2, offset: 0, hasNextPage: true });
-        expect(page2.pagination).toEqual({ limit: 2, offset: 2, hasNextPage: false });
+        expect(page1.items.map((item: any) => item.sourceId)).toEqual([
+            ids[0],
+            ids[1],
+        ]);
+        expect(page2.items.map((item: any) => item.sourceId)).toEqual([
+            ids[2],
+            ids[3],
+        ]);
+        expect(page1.pagination).toEqual({
+            limit: 2,
+            offset: 0,
+            hasNextPage: true,
+        });
+        expect(page2.pagination).toEqual({
+            limit: 2,
+            offset: 2,
+            hasNextPage: false,
+        });
     });
 
     it("serves missing presets from projected metrics without rebuilding a key during the request", async () => {
@@ -294,9 +390,15 @@ describe("statistics rankings", () => {
             "INSERT INTO metric_hour (targetId, metricCode, bucketStart, metricValue) VALUES (?, 'views', DATE_FORMAT(UTC_TIMESTAMP() - INTERVAL 2 HOUR, '%Y-%m-%d %H:00:00'), 3)",
             [targetId],
         );
-        for (const [period, expectedScore] of [["all", 23], ["day", 3]] as const) {
+        for (const [period, expectedScore] of [
+            ["all", 23],
+            ["day", 3],
+        ] as const) {
             const key = `game:popular:${period}`;
-            await dataSource.query("DELETE FROM ranking_score WHERE rankingKey = ?", [key]);
+            await dataSource.query(
+                "DELETE FROM ranking_score WHERE rankingKey = ?",
+                [key],
+            );
             const page = await service.findRankings(undefined, {
                 sourceType: StatisticsSourceType.GAME,
                 mode: "popular" as any,
@@ -305,43 +407,81 @@ describe("statistics rankings", () => {
                 limit: 20,
                 offset: 0,
             });
-            expect(page.items).toEqual([expect.objectContaining({ sourceId: gameId, score: expectedScore, viewsCount: 13 })]);
-            const [count] = await dataSource.query("SELECT COUNT(*) AS total FROM ranking_score WHERE rankingKey = ?", [key]);
+            expect(page.items).toEqual([
+                expect.objectContaining({
+                    sourceId: gameId,
+                    score: expectedScore,
+                    viewsCount: 13,
+                }),
+            ]);
+            const [count] = await dataSource.query(
+                "SELECT COUNT(*) AS total FROM ranking_score WHERE rankingKey = ?",
+                [key],
+            );
             expect(Number(count.total)).toBe(0);
         }
     });
 
-    it.each(["all", "year"])("defaults %s rankings to main games, remakes, remasters and expanded games and supports explicit categories", async (period) => {
-        const firstId = 2_070_000_000 - randomInt(100_000);
-        const categories = [
-            EGameCategory.Main,
-            EGameCategory.Remake,
-            EGameCategory.Remaster,
-            EGameCategory.ExpandedGame,
-            EGameCategory.DlcAddon,
-            EGameCategory.Expansion,
-        ];
-        const ids = categories.map((_, index) => firstId + index);
-        for (const [index, category] of categories.entries()) {
-            const targetId = await createGame(ids[index]);
-            await dataSource.query("UPDATE game SET category = ? WHERE id = ?", [category, ids[index]]);
-            await setMetric(targetId, "views", 10);
-            await dataSource.query(
-                "INSERT INTO metric_hour (targetId, metricCode, bucketStart, metricValue) VALUES (?, 'views', DATE_FORMAT(UTC_TIMESTAMP() - INTERVAL 2 HOUR, '%Y-%m-%d %H:00:00'), 10)",
-                [targetId],
+    it.each(["all", "year"])(
+        "defaults %s rankings to main games, remakes, remasters and expanded games and supports explicit categories",
+        async (period) => {
+            const firstId = 2_070_000_000 - randomInt(100_000);
+            const categories = [
+                EGameCategory.Main,
+                EGameCategory.Remake,
+                EGameCategory.Remaster,
+                EGameCategory.ExpandedGame,
+                EGameCategory.DlcAddon,
+                EGameCategory.Expansion,
+            ];
+            const ids = categories.map((_, index) => firstId + index);
+            for (const [index, category] of categories.entries()) {
+                const targetId = await createGame(ids[index]);
+                await dataSource.query(
+                    "UPDATE game SET category = ? WHERE id = ?",
+                    [category, ids[index]],
+                );
+                await setMetric(targetId, "views", 10);
+                await dataSource.query(
+                    "INSERT INTO metric_hour (targetId, metricCode, bucketStart, metricValue) VALUES (?, 'views', DATE_FORMAT(UTC_TIMESTAMP() - INTERVAL 2 HOUR, '%Y-%m-%d %H:00:00'), 10)",
+                    [targetId],
+                );
+            }
+            if (period === "year")
+                await (service as any).refreshKey(
+                    StatisticsSourceType.GAME,
+                    "popular",
+                    period,
+                );
+            const request = {
+                sourceType: StatisticsSourceType.GAME,
+                mode: "popular",
+                period,
+                criteria: { ids },
+                limit: 20,
+                offset: 0,
+            } as any;
+            for (const category of [undefined, []]) {
+                const page = await service.findRankings(undefined, {
+                    ...request,
+                    criteria: { ids, category },
+                });
+                expect(page.items.map((item: any) => item.sourceId)).toEqual(
+                    ids.slice(0, 4),
+                );
+            }
+            const expansions = await service.findRankings(undefined, {
+                ...request,
+                criteria: {
+                    ids,
+                    category: [EGameCategory.DlcAddon, EGameCategory.Expansion],
+                },
+            });
+            expect(expansions.items.map((item: any) => item.sourceId)).toEqual(
+                ids.slice(4),
             );
-        }
-        if (period === "year") await (service as any).refreshKey(StatisticsSourceType.GAME, "popular", period);
-        const request = { sourceType: StatisticsSourceType.GAME, mode: "popular", period, criteria: { ids }, limit: 20, offset: 0 } as any;
-        for (const category of [undefined, []]) {
-            const page = await service.findRankings(undefined, { ...request, criteria: { ids, category } });
-            expect(page.items.map((item: any) => item.sourceId)).toEqual(ids.slice(0, 4));
-        }
-        const expansions = await service.findRankings(undefined, {
-            ...request, criteria: { ids, category: [EGameCategory.DlcAddon, EGameCategory.Expansion] },
-        });
-        expect(expansions.items.map((item: any) => item.sourceId)).toEqual(ids.slice(4));
-    });
+        },
+    );
 
     it("prepares only positive game scores and drops games whose score fell to zero", async () => {
         const firstId = 2_090_000_000 - randomInt(100_000);
@@ -359,24 +499,40 @@ describe("statistics rankings", () => {
         await setMetric(scored, "views", 4);
         await setMetric(unreviewed, "views", 9);
         await setMetric(upcoming, "views", 2);
-        const rows = () => dataSource.query(
-            "SELECT targetId, score FROM ranking_score WHERE rankingKey = 'game:popular:all' AND targetId IN (?, ?, ?) ORDER BY score DESC",
-            [scored, unscored, unreviewed],
-        );
+        const rows = () =>
+            dataSource.query(
+                "SELECT targetId, score FROM ranking_score WHERE rankingKey = 'game:popular:all' AND targetId IN (?, ?, ?) ORDER BY score DESC",
+                [scored, unscored, unreviewed],
+            );
         try {
-            await (service as any).refreshKey(StatisticsSourceType.GAME, "popular", "all");
-            expect((await rows()).map((row: any) => [Number(row.targetId), Number(row.score)])).toEqual([[scored, 4]]);
+            await (service as any).refreshKey(
+                StatisticsSourceType.GAME,
+                "popular",
+                "all",
+            );
+            expect(
+                (await rows()).map((row: any) => [
+                    Number(row.targetId),
+                    Number(row.score),
+                ]),
+            ).toEqual([[scored, 4]]);
             const [prepared] = await dataSource.query(
                 "SELECT score FROM ranking_score WHERE rankingKey = 'game:popular:all' AND targetId = ?",
                 [upcoming],
             );
             expect(Number(prepared?.score)).toBe(2);
             await setMetric(scored, "views", 0);
-            await (service as any).refreshKey(StatisticsSourceType.GAME, "popular", "all");
+            await (service as any).refreshKey(
+                StatisticsSourceType.GAME,
+                "popular",
+                "all",
+            );
             expect(await rows()).toEqual([]);
         } finally {
             // Other tests read "all" live; a published key would switch them to prepared scores.
-            await dataSource.query("DELETE FROM ranking_score WHERE rankingKey = 'game:popular:all'");
+            await dataSource.query(
+                "DELETE FROM ranking_score WHERE rankingKey = 'game:popular:all'",
+            );
         }
     });
 
@@ -386,7 +542,12 @@ describe("statistics rankings", () => {
         const publicOwner = randomUUID();
         const privateOwner = randomUUID();
         const publicReview = await createReview(gameId, publicOwner, true, 3);
-        const privateReview = await createReview(gameId, privateOwner, false, 50);
+        const privateReview = await createReview(
+            gameId,
+            privateOwner,
+            false,
+            50,
+        );
         const page = await service.findRankings(undefined, {
             sourceType: StatisticsSourceType.REVIEW,
             mode: "popular" as any,
@@ -399,13 +560,15 @@ describe("statistics rankings", () => {
         expect(page.items.map((item: any) => item.sourceId)).toEqual(
             expect.arrayContaining([publicReview, privateReview]),
         );
-        await expect(service.findRankings(undefined, {
-            sourceType: StatisticsSourceType.GAME,
-            mode: "recent" as any,
-            period: "all",
-            limit: 20,
-            offset: 0,
-        })).rejects.toThrow(BadRequestException);
+        await expect(
+            service.findRankings(undefined, {
+                sourceType: StatisticsSourceType.GAME,
+                mode: "recent" as any,
+                period: "all",
+                limit: 20,
+                offset: 0,
+            }),
+        ).rejects.toThrow(BadRequestException);
     });
 
     it("retains microseconds in explicit ranking intervals", async () => {
@@ -438,14 +601,16 @@ describe("statistics rankings", () => {
         ]);
         expect(page.effectiveFrom).toBe("2025-04-12T10:20:00.000123Z");
         expect(page.effectiveTo).toBe("2025-04-12T10:20:00.000125Z");
-        await expect(service.findRankings(undefined, {
-            sourceType: StatisticsSourceType.GAME,
-            mode: "popular" as any,
-            period: "all",
-            criteria: { ids: [-1] } as any,
-            limit: 20,
-            offset: 0,
-        })).rejects.toThrow(BadRequestException);
+        await expect(
+            service.findRankings(undefined, {
+                sourceType: StatisticsSourceType.GAME,
+                mode: "popular" as any,
+                period: "all",
+                criteria: { ids: [-1] } as any,
+                limit: 20,
+                offset: 0,
+            }),
+        ).rejects.toThrow(BadRequestException);
     });
 
     it("uses first-like weights and halves recent scores after 24 hours", async () => {
@@ -455,14 +620,35 @@ describe("statistics rankings", () => {
             "INSERT INTO metric_hour (targetId, metricCode, bucketStart, metricValue) VALUES (?, 'views', '2025-04-10 10:00:00', 1), (?, 'like_credit', '2025-04-10 10:00:00', 1)",
             [targetId, targetId],
         );
-        const request = { sourceType: StatisticsSourceType.GAME, mode: "recent", from: "2025-04-10T10:00:00Z", criteria: { ids: [gameId] } } as any;
-        const first = await service.findRankings(undefined, { ...request, to: "2025-04-11T10:00:00Z" });
-        const later = await service.findRankings(undefined, { ...request, to: "2025-04-12T10:00:00Z" });
+        const request = {
+            sourceType: StatisticsSourceType.GAME,
+            mode: "recent",
+            from: "2025-04-10T10:00:00Z",
+            criteria: { ids: [gameId] },
+        } as any;
+        const first = await service.findRankings(undefined, {
+            ...request,
+            to: "2025-04-11T10:00:00Z",
+        });
+        const later = await service.findRankings(undefined, {
+            ...request,
+            to: "2025-04-12T10:00:00Z",
+        });
         expect(first.items[0].score).toBeCloseTo(3);
         expect(later.items[0].score).toBeCloseTo(1.5);
-        const popular = await service.findRankings(undefined, { ...request, mode: "popular", to: "2025-04-12T10:00:00Z" });
+        const popular = await service.findRankings(undefined, {
+            ...request,
+            mode: "popular",
+            to: "2025-04-12T10:00:00Z",
+        });
         expect(popular.items[0].score).toBe(6);
-        await expect(service.findRankings(undefined, { ...request, period: "day", to: "2025-04-12T10:00:00Z" })).rejects.toThrow(BadRequestException);
+        await expect(
+            service.findRankings(undefined, {
+                ...request,
+                period: "day",
+                to: "2025-04-12T10:00:00Z",
+            }),
+        ).rejects.toThrow(BadRequestException);
     });
 
     it("keeps both reviews ranked when collection privacy changes", async () => {
@@ -470,7 +656,12 @@ describe("statistics rankings", () => {
         await createGame(gameId);
         const firstReview = await createReview(gameId, randomUUID(), true, 4);
         const secondReview = await createReview(gameId, randomUUID(), false, 5);
-        const request = { sourceType: StatisticsSourceType.REVIEW, mode: "popular", period: "all", gameId } as any;
+        const request = {
+            sourceType: StatisticsSourceType.REVIEW,
+            mode: "popular",
+            period: "all",
+            gameId,
+        } as any;
         const first = await service.findRankings(randomUUID(), request);
         expect(first.items.map((item: any) => item.sourceId)).toEqual(
             expect.arrayContaining([firstReview, secondReview]),
@@ -494,12 +685,30 @@ describe("statistics rankings", () => {
         const secondOwner = randomUUID();
         const firstReview = await createReview(gameId, firstOwner, true, 4);
         const secondReview = await createReview(gameId, secondOwner, true, 1);
-        const request = { sourceType: StatisticsSourceType.REVIEW, mode: "popular", period: "all", gameId, excludeOwn: true } as any;
+        const request = {
+            sourceType: StatisticsSourceType.REVIEW,
+            mode: "popular",
+            period: "all",
+            gameId,
+            excludeOwn: true,
+        } as any;
         const first = await service.findRankings(firstOwner, request);
         const second = await service.findRankings(secondOwner, request);
-        expect(first.items.map((item: any) => item.sourceId)).toEqual([secondReview]);
-        expect(second.items.map((item: any) => item.sourceId)).toEqual([firstReview]);
-        expect((await service.findRankings(firstOwner, { ...request, authorId: firstOwner, reviewId: firstReview })).items).toEqual([]);
+        expect(first.items.map((item: any) => item.sourceId)).toEqual([
+            secondReview,
+        ]);
+        expect(second.items.map((item: any) => item.sourceId)).toEqual([
+            firstReview,
+        ]);
+        expect(
+            (
+                await service.findRankings(firstOwner, {
+                    ...request,
+                    authorId: firstOwner,
+                    reviewId: firstReview,
+                })
+            ).items,
+        ).toEqual([]);
     });
 
     it("excludes unrated released games and unrated games with null release dates, while ranking totalRatingCount-rated and upcoming games", async () => {
@@ -510,28 +719,40 @@ describe("statistics rankings", () => {
         const unreviewedNullDateId = baseId + 4;
         const totalRatedReleasedId = baseId + 5;
 
-        const unreviewedReleasedTarget = await createGame(unreviewedReleasedId, {
-            aggregatedRatingCount: 0,
-            totalRatingCount: 0,
-            firstReleaseDate: new Date("2020-01-01T00:00:00Z"),
-        });
+        const unreviewedReleasedTarget = await createGame(
+            unreviewedReleasedId,
+            {
+                aggregatedRatingCount: 0,
+                totalRatingCount: 0,
+                firstReleaseDate: new Date("2020-01-01T00:00:00Z"),
+            },
+        );
         const reviewedReleasedTarget = await createGame(reviewedReleasedId, {
             aggregatedRatingCount: 5,
             firstReleaseDate: new Date("2020-01-01T00:00:00Z"),
         });
-        const unreviewedUpcomingTarget = await createGame(unreviewedUpcomingId, {
-            aggregatedRatingCount: 0,
-            firstReleaseDate: new Date(Date.now() + 365 * 86_400_000),
-        });
-        const unreviewedNullDateTarget = await createGame(unreviewedNullDateId, {
-            aggregatedRatingCount: 0,
-            firstReleaseDate: null,
-        });
-        const totalRatedReleasedTarget = await createGame(totalRatedReleasedId, {
-            aggregatedRatingCount: 0,
-            totalRatingCount: 15,
-            firstReleaseDate: new Date("2024-01-01T00:00:00Z"),
-        });
+        const unreviewedUpcomingTarget = await createGame(
+            unreviewedUpcomingId,
+            {
+                aggregatedRatingCount: 0,
+                firstReleaseDate: new Date(Date.now() + 365 * 86_400_000),
+            },
+        );
+        const unreviewedNullDateTarget = await createGame(
+            unreviewedNullDateId,
+            {
+                aggregatedRatingCount: 0,
+                firstReleaseDate: null,
+            },
+        );
+        const totalRatedReleasedTarget = await createGame(
+            totalRatedReleasedId,
+            {
+                aggregatedRatingCount: 0,
+                totalRatingCount: 15,
+                firstReleaseDate: new Date("2024-01-01T00:00:00Z"),
+            },
+        );
 
         await setMetric(unreviewedReleasedTarget, "views", 100);
         await setMetric(reviewedReleasedTarget, "views", 50);
@@ -590,43 +811,85 @@ describe("statistics rankings", () => {
         const targets = new Map<number, number>();
         for (const id of ids) targets.set(id, await createGame(id));
         const key = "game:popular:quarter";
-        await dataSource.query("DELETE FROM ranking_score WHERE rankingKey = ?", [key]);
+        await dataSource.query(
+            "DELETE FROM ranking_score WHERE rankingKey = ?",
+            [key],
+        );
         // Positions disagree with scores on purpose: reads must follow what the refresh stored.
         await dataSource.query(
             `INSERT INTO ranking_score (rankingKey, targetId, score, position, definitionVersion, computedAt)
              VALUES (?, ?, 1, 1, 'engagement-v1', '2025-06-01 10:00:00'),
                 (?, ?, 3, 2, 'engagement-v1', '2025-06-01 10:00:00'),
                 (?, ?, 2, 3, 'engagement-v1', '2025-06-01 10:00:00')`,
-            [key, targets.get(ids[0]), key, targets.get(ids[1]), key, targets.get(ids[2])],
+            [
+                key,
+                targets.get(ids[0]),
+                key,
+                targets.get(ids[1]),
+                key,
+                targets.get(ids[2]),
+            ],
         );
         const queries: string[] = [];
         const originalTransaction = dataSource.transaction.bind(dataSource);
-        const transaction = jest.spyOn(dataSource, "transaction").mockImplementation((async (...args: any[]) => {
-            const callback = args[args.length - 1];
-            return (originalTransaction as any)(async (manager: any) => {
-                const query = manager.query.bind(manager);
-                manager.query = (sql: string, parameters?: any[]) => {
-                    queries.push(sql.replace(/\s+/g, " "));
-                    return query(sql, parameters);
-                };
-                return callback(manager);
-            });
-        }) as any);
+        const transaction = jest
+            .spyOn(dataSource, "transaction")
+            .mockImplementation((async (...args: any[]) => {
+                const callback = args[args.length - 1];
+                return (originalTransaction as any)(async (manager: any) => {
+                    const query = manager.query.bind(manager);
+                    manager.query = (sql: string, parameters?: any[]) => {
+                        queries.push(sql.replace(/\s+/g, " "));
+                        return query(sql, parameters);
+                    };
+                    return callback(manager);
+                });
+            }) as any);
         try {
-            const request = { sourceType: StatisticsSourceType.GAME, mode: "popular", period: "quarter", criteria: { ids }, limit: 2 } as any;
-            const first = await service.findRankings(undefined, { ...request, offset: 0 });
-            expect(first.items.map((item: any) => item.sourceId)).toEqual([ids[0], ids[1]]);
-            expect(first.pagination).toEqual({ limit: 2, offset: 0, hasNextPage: true });
-            const last = await service.findRankings(undefined, { ...request, offset: 2 });
-            expect(last.items.map((item: any) => item.sourceId)).toEqual([ids[2]]);
+            const request = {
+                sourceType: StatisticsSourceType.GAME,
+                mode: "popular",
+                period: "quarter",
+                criteria: { ids },
+                limit: 2,
+            } as any;
+            const first = await service.findRankings(undefined, {
+                ...request,
+                offset: 0,
+            });
+            expect(first.items.map((item: any) => item.sourceId)).toEqual([
+                ids[0],
+                ids[1],
+            ]);
+            expect(first.pagination).toEqual({
+                limit: 2,
+                offset: 0,
+                hasNextPage: true,
+            });
+            const last = await service.findRankings(undefined, {
+                ...request,
+                offset: 2,
+            });
+            expect(last.items.map((item: any) => item.sourceId)).toEqual([
+                ids[2],
+            ]);
             expect(last.pagination.hasNextPage).toBe(false);
-            const pages = queries.filter((sql) => sql.includes("ORDER BY prepared.position"));
+            const pages = queries.filter((sql) =>
+                sql.includes("ORDER BY prepared.position"),
+            );
             expect(pages).toHaveLength(2);
-            expect(pages[0]).toContain("FROM ranking_score prepared FORCE INDEX (IDX_ranking_score_position) STRAIGHT_JOIN game g");
-            expect(queries.filter((sql) => sql.includes("COUNT("))).toHaveLength(0);
+            expect(pages[0]).toContain(
+                "FROM ranking_score prepared FORCE INDEX (IDX_ranking_score_position) STRAIGHT_JOIN game g",
+            );
+            expect(
+                queries.filter((sql) => sql.includes("COUNT(")),
+            ).toHaveLength(0);
         } finally {
             transaction.mockRestore();
-            await dataSource.query("DELETE FROM ranking_score WHERE rankingKey = ?", [key]);
+            await dataSource.query(
+                "DELETE FROM ranking_score WHERE rankingKey = ?",
+                [key],
+            );
         }
     });
 });

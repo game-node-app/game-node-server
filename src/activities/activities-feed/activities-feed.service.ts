@@ -5,7 +5,7 @@ import {
 } from "./dto/activities-feed-request.dto";
 import { ActivitiesRepositoryService } from "../activities-repository/activities-repository.service";
 import { ActivityResponseDto } from "../activities-repository/dto/activity-response.dto";
-import { TPaginationData } from "../../utils/pagination/pagination-response.dto";
+import type { TPaginationData } from "../../utils/pagination/pagination-response.dto";
 import { FollowService } from "../../follow/follow.service";
 import { In } from "typeorm";
 import { minutes } from "@nestjs/throttler";

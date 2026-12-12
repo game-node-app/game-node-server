@@ -20,12 +20,12 @@ import {
     computeGuildRank,
     currentMonthKey,
     GUILD_GLOBAL_XP_MULTIPLIER,
-    GuildChestTierKey,
     GuildConsumableKey,
     GuildRewardKind,
     GuildSealReason,
     nextMonthResetAt,
 } from "./guild.constants";
+import type { GuildChestTierKey } from "./guild.constants";
 
 export type GuildPassportStampResult = {
     monthKey: string;

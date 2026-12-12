@@ -12,12 +12,10 @@ import {
     NOTIFICATION_CAMPAIGN_MAX_BATCHES_PER_TICK,
     NotificationCampaignService,
 } from "../../notifications/notification-campaign.service";
-import {
-    AWARDS_MILESTONES,
-    AwardsMilestone,
-} from "../../notifications/notifications.types";
+import { AWARDS_MILESTONES } from "../../notifications/notifications.types";
 import { AwardsCategoryResult } from "../entity/awards-category-result.entity";
 import { AwardsCategoryResultWinner } from "../entity/awards-category-winner.entity";
+import type { AwardsMilestone } from "../../notifications/notifications.types";
 
 interface CategoryVoteRow {
     gameId: number;

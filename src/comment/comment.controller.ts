@@ -21,7 +21,7 @@ import {
 } from "@nestjs/swagger";
 import { CommentService } from "./comment.service";
 import { CreateCommentDto } from "./dto/create-comment.dto";
-import { Session, SessionContainer } from "../auth/session.decorator";
+import { Session } from "../auth/session.decorator";
 import { AuthGuard } from "../auth/auth.guard";
 import { FindAllCommentsDto } from "./dto/find-all-comments.dto";
 import { Public } from "../auth/public.decorator";
@@ -37,6 +37,7 @@ import {
     PostCommentDto,
     ReviewCommentDto,
 } from "./dto/comment.dto";
+import type { SessionContainer } from "../auth/session.decorator";
 
 @Controller("comment")
 @ApiTags("comment")

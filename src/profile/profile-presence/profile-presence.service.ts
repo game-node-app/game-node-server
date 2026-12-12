@@ -49,11 +49,7 @@ export class ProfilePresenceService {
         const pending = this.resolvePresence(userId)
             .then(async (presence) => {
                 await this.cache
-                    .set(
-                        cacheKey,
-                        presence,
-                        PROFILE_PRESENCE_CACHE_TTL_MS,
-                    )
+                    .set(cacheKey, presence, PROFILE_PRESENCE_CACHE_TTL_MS)
                     .catch(() => undefined);
                 return presence;
             })

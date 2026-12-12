@@ -11,6 +11,7 @@ import {
     PrimaryGeneratedColumn,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Collection } from "../../entities/collection.entity";
 import { Game } from "../../../game/game-repository/entities/game.entity";
 import { GamePlatform } from "../../../game/game-repository/entities/game-platform.entity";
@@ -42,7 +43,7 @@ export class CollectionEntry {
     @ManyToOne(() => Game, {
         nullable: false,
     })
-    game: Game;
+    game: Relation<Game>;
     @Column({ nullable: false })
     gameId: number;
     /**
@@ -52,10 +53,10 @@ export class CollectionEntry {
         nullable: false,
     })
     @JoinTable()
-    ownedPlatforms: GamePlatform[];
+    ownedPlatforms: Relation<GamePlatform[]>;
 
     @OneToMany(() => CollectionEntryToCollection, (map) => map.collectionEntry)
-    collectionsMap: CollectionEntryToCollection[];
+    collectionsMap: Relation<CollectionEntryToCollection[]>;
 
     @Expose()
     @ApiProperty({
@@ -95,7 +96,7 @@ export class CollectionEntry {
     @JoinColumn({
         foreignKeyConstraintName: "FK_collection_entry_library_user",
     })
-    library: Library;
+    library: Relation<Library>;
 
     @Column({
         nullable: false,

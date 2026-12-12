@@ -1,5 +1,5 @@
 import { Processor, WorkerHost, InjectQueue } from "@nestjs/bullmq";
-import { OnModuleInit } from "@nestjs/common";
+import type { OnModuleInit } from "@nestjs/common";
 import { Job, Queue } from "bullmq";
 import {
     IGDB_CATALOG_JOB_NAME,

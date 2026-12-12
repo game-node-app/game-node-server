@@ -10,7 +10,7 @@ import {
 } from "@nestjs/common";
 import { AuthGuard } from "../../auth/auth.guard";
 import { ApiOkResponse, ApiTags } from "@nestjs/swagger";
-import { Session, SessionContainer } from "../../auth/session.decorator";
+import { Session } from "../../auth/session.decorator";
 import { UpdateFeaturedObtainedAchievementV2Dto } from "../dto/update-featured-obtained-achievement.dto";
 import { AchievementsService } from "../achievements.service";
 import { Public } from "../../auth/public.decorator";
@@ -21,6 +21,7 @@ import {
     AchievementProgressDto,
     PaginatedAchievementsV2ResponseDto,
 } from "../dto/achievement-v2.dto";
+import type { SessionContainer } from "../../auth/session.decorator";
 
 @Controller({
     path: "achievements",

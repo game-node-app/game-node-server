@@ -50,7 +50,9 @@ describe("Manticore 29.9.0 config, template rendering, and Compose definitions (
         expect(rendered).toContain("min_infix_len      = 3");
         expect(rendered).toContain("index_exact_words  = 1");
         expect(rendered).toContain("expand_keywords    = 0");
-        expect(rendered).toContain("sql_attr_bigint    = aggregated_rating_count");
+        expect(rendered).toContain(
+            "sql_attr_bigint    = aggregated_rating_count",
+        );
         expect(rendered).toContain("sql_attr_bigint    = total_rating_count");
         expect(rendered).toContain(
             "sql_attr_multi     = bigint genre_ids from query; SELECT gameId, gameGenreId FROM game_genres_game_genre",
@@ -250,9 +252,9 @@ describe("Manticore 29.9.0 config, template rendering, and Compose definitions (
             migrationConfig.services.migration_gate.depends_on.server_migration
                 .condition,
         ).toBe("service_completed_successfully");
-        expect(migrationConfig.services.server_migration.environment.DB_HOST).toBe(
-            "managed-mysql-uuid",
-        );
+        expect(
+            migrationConfig.services.server_migration.environment.DB_HOST,
+        ).toBe("managed-mysql-uuid");
         expect(
             Object.keys(migrationConfig.services.server_migration.networks),
         ).toContain("gamenode");

@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner } from "typeorm";
+import type { MigrationInterface, QueryRunner } from "typeorm";
 
 /** Design 1: cover option catalog, per-user choice, edition link and display mode. */
 export class AddCustomGameCovers1794900000000 implements MigrationInterface {

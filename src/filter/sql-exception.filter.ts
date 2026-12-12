@@ -1,12 +1,7 @@
-import {
-    ArgumentsHost,
-    Catch,
-    ExceptionFilter,
-    HttpStatus,
-    Logger,
-} from "@nestjs/common";
-import { Response } from "express";
+import { Catch, HttpStatus, Logger } from "@nestjs/common";
+import type { Response } from "express";
 import { TypeORMError } from "typeorm";
+import type { ArgumentsHost, ExceptionFilter } from "@nestjs/common";
 
 const ExceptionNameToHttpCode = {
     QueryFailedError: HttpStatus.BAD_REQUEST,
@@ -15,7 +10,7 @@ const ExceptionNameToHttpCode = {
     ForbiddenError: HttpStatus.FORBIDDEN,
     BadRequestError: HttpStatus.BAD_REQUEST,
     EntityNotFoundError: HttpStatus.NOT_FOUND,
-} as const
+} as const;
 
 interface MySQLError extends Error {
     code: string;

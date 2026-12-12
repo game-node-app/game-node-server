@@ -8,7 +8,8 @@ const script = path.resolve(
 const credentials = {
     MYSQL_USER: "gamenode",
     MYSQL_ROOT_PASSWORD: "root",
-    CMS_DB_PASSWORD: "cms'with\\backslash$and`tick'; DROP DATABASE gamenode; --",
+    CMS_DB_PASSWORD:
+        "cms'with\\backslash$and`tick'; DROP DATABASE gamenode; --",
 };
 
 function render(overrides = {}) {
@@ -44,10 +45,7 @@ describe("managed MySQL provisioning", () => {
         { MYSQL_USER: "gamenode'; DROP DATABASE gamenode; --" },
         { CMS_DB_PASSWORD: "" },
         { MYSQL_ROOT_PASSWORD: "" },
-    ])(
-        "rejects missing credentials and unsafe users: %o",
-        (overrides) => {
-            expect(() => render(overrides)).toThrow();
-        },
-    );
+    ])("rejects missing credentials and unsafe users: %o", (overrides) => {
+        expect(() => render(overrides)).toThrow();
+    });
 });

@@ -5,6 +5,10 @@ import {
     MEDIA_NOBODY_UID,
     runMediaProcess,
 } from "./media-process";
+import { ProfileVideoError } from "./profile-video-error";
+
+export { ProfileVideoError } from "./profile-video-error";
+export type { ProfileVideoErrorCode } from "./profile-video-error";
 
 const MAX_SOURCE_SIDE = 4096;
 const MAX_OUTPUT_FPS = 30;
@@ -45,21 +49,6 @@ export const PROFILE_VIDEO_BUDGETS = {
 } as const;
 
 export type ProfileVideoSlot = keyof typeof PROFILE_VIDEO_BUDGETS;
-
-export type ProfileVideoErrorCode =
-    | "rejected_source"
-    | "conversion_failed"
-    | "output_too_large";
-
-export class ProfileVideoError extends Error {
-    constructor(
-        readonly code: ProfileVideoErrorCode,
-        message: string = code,
-    ) {
-        super(message);
-        this.name = "ProfileVideoError";
-    }
-}
 
 export interface NormalizedCrop {
     x: number;

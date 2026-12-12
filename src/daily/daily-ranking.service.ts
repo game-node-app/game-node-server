@@ -18,11 +18,7 @@ import {
     buildRankingTotals,
     COMPLETION_BONUS,
     computeStreaks,
-    DailyRankingPeriod,
-    DailyRankingScope,
-    DailyRankingTotals,
     RANKING_ALL_START,
-    RankedDailyResult,
 } from "./daily-ranking.utils";
 import { DailyPuzzle } from "./entity/daily-puzzle.entity";
 import { DailyResult } from "./entity/daily-result.entity";
@@ -34,6 +30,12 @@ import {
     DailyWeeklyRankingResponseDto,
 } from "./dto/daily-response.dto";
 import { buildPaginationResponse } from "../utils/pagination/buildPaginationResponse";
+import type {
+    DailyRankingPeriod,
+    DailyRankingScope,
+    DailyRankingTotals,
+    RankedDailyResult,
+} from "./daily-ranking.utils";
 
 /** Position 100 is the last one the viewer summary reports a gap to. */
 const TOP_POSITION = 100;

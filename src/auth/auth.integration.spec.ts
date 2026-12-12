@@ -1,7 +1,6 @@
 import {
     Controller,
     Get,
-    INestApplication,
     Module,
     UseGuards,
     VersioningType,
@@ -11,6 +10,7 @@ import { CacheModule, CACHE_MANAGER, Cache } from "@nestjs/cache-manager";
 import { seconds, ThrottlerModule } from "@nestjs/throttler";
 import { Test } from "@nestjs/testing";
 import { TypeOrmModule } from "@nestjs/typeorm";
+import { BullModule } from "@nestjs/bullmq";
 import { DataSource } from "typeorm";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { json } from "express";
@@ -22,15 +22,18 @@ import { AuthGuard } from "./auth.guard";
 import { CORS_OPTIONS } from "./cors-options";
 import { Public } from "./public.decorator";
 import { Roles } from "./roles.decorator";
-import { Session, SessionContainer } from "./session.decorator";
+import { Session } from "./session.decorator";
 import { EUserRoles } from "../utils/constants";
+import { getRedisConfig } from "../utils/getRedisConfig";
 import { MCP_TOOL_SCOPES } from "../mcp/mcp.constants";
 import { UploadModule } from "../upload/upload.module";
 import { NotificationsModule } from "../notifications/notifications.module";
 import { ProfileVideoProcessor } from "../profile/profile-video/profile-video.processor";
+import type { INestApplication } from "@nestjs/common";
+import type { SessionContainer } from "./session.decorator";
 
 /**
- * Runs Better Auth against the dev MySQL (pnpm migration:run first). Provider HTTP calls are stubbed on the
+ * Runs Better Auth against the dev MySQL (bun run migration:run first). Provider HTTP calls are stubbed on the
  * provider objects, so each sign-in goes through the real /sign-in/social -> /callback/:provider flow.
  */
 
@@ -67,7 +70,24 @@ const EMAIL_DOMAIN = "auth-int.test";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const DAY = 24 * 60 * 60 * 1000;
 
-describe("Better Auth integration (dev MySQL)", () => {
+// The origin-check cases need this app origin trusted; CI sets no TRUSTED_ORIGINS.
+const trustedOrigins = new Set(
+    (process.env.TRUSTED_ORIGINS ?? "")
+        .split(",")
+        .map((origin) => origin.trim())
+        .filter(Boolean),
+);
+trustedOrigins.add("http://localhost:3002");
+// Production lists the Capacitor scheme in TRUSTED_ORIGINS; the native-client cases need it.
+trustedOrigins.add("app.gamenode://");
+process.env.TRUSTED_ORIGINS = [...trustedOrigins].join(",");
+
+// Needs a migrated dev database (`docker compose up -d db` then `bun run migration:run`);
+// the suite skips instead of failing when DB_* is not configured.
+const describeWithDevDatabase =
+    process.env.DB_HOST && process.env.DB_DATABASE ? describe : describe.skip;
+
+describeWithDevDatabase("Better Auth integration (dev MySQL)", () => {
     let app: INestApplication;
     let authService: AuthService;
     let dataSource: DataSource;
@@ -83,8 +103,10 @@ describe("Better Auth integration (dev MySQL)", () => {
             imports: [
                 ConfigModule.forRoot({ isGlobal: true }),
                 CacheModule.register({ isGlobal: true }),
-                // ThrottlerGuard is pulled in by ProfileVideoModule; the app config lives in AppModule.
+                // ThrottlerGuard and the Bull root options are pulled in by ProfileVideoModule;
+                // both normally come from AppModule.
                 ThrottlerModule.forRoot([{ limit: 10, ttl: seconds(60) }]),
+                BullModule.forRoot({ connection: getRedisConfig("bullmq") }),
                 TypeOrmModule.forRoot({
                     type: "mysql",
                     host: process.env.DB_HOST,

@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner } from "typeorm";
+import type { MigrationInterface, QueryRunner } from "typeorm";
 
 /** One nullable, cascading FK per translatable source, and exactly one set per row. */
 export class AddContentTranslation1796900000000 implements MigrationInterface {

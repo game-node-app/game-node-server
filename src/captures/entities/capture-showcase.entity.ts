@@ -7,9 +7,11 @@ import {
     PrimaryColumn,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Profile } from "../../profile/entities/profile.entity";
 import { ShowcaseLayout } from "../captures.constants";
-import { Capture, CaptureCropData } from "./capture.entity";
+import { Capture } from "./capture.entity";
+import type { CaptureCropData } from "./capture.entity";
 
 export interface ShowcaseSlotData {
     captureId: string;
@@ -31,7 +33,7 @@ export class CaptureShowcase {
         name: "profileUserId",
         foreignKeyConstraintName: "FK_capture_showcase_profile",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
 
     @Column({ type: "varchar", length: 24, default: ShowcaseLayout.MOSAIC })
     layout: ShowcaseLayout;
@@ -44,7 +46,7 @@ export class CaptureShowcase {
         name: "coverCaptureId",
         foreignKeyConstraintName: "FK_capture_showcase_cover",
     })
-    coverCapture: Capture | null;
+    coverCapture: Relation<Capture> | null;
 
     @Column({ type: "varchar", length: 36, nullable: true })
     coverCaptureId: string | null;

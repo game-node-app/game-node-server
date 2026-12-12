@@ -1,14 +1,6 @@
-import {
-    BadRequestException,
-    Injectable,
-    PipeTransform,
-} from "@nestjs/common";
+import { BadRequestException, Injectable } from "@nestjs/common";
 import { Transform } from "class-transformer";
-import {
-    registerDecorator,
-    ValidationArguments,
-    ValidationOptions,
-} from "class-validator";
+import { registerDecorator } from "class-validator";
 import {
     EGameCategory,
     EGameStatus,
@@ -22,6 +14,8 @@ import {
     SEARCH_MAX_OFFSET,
     SEARCH_MAX_QUERY_LENGTH,
 } from "../search.constants";
+import type { PipeTransform } from "@nestjs/common";
+import type { ValidationArguments, ValidationOptions } from "class-validator";
 
 export const VALID_GAME_CATEGORY_VALUES = new Set<number>(
     Object.values(EGameCategory).filter(
@@ -183,7 +177,9 @@ export function IsStrictSearchLimit(
             validator: {
                 validate(value: unknown, args: ValidationArguments) {
                     if (value === undefined) {
-                        return isOffsetWithinBounds(args.object as Record<string, unknown>);
+                        return isOffsetWithinBounds(
+                            args.object as Record<string, unknown>,
+                        );
                     }
                     if (
                         typeof value !== "number" ||
@@ -192,10 +188,15 @@ export function IsStrictSearchLimit(
                     ) {
                         return false;
                     }
-                    if (value !== 0 && (value < 1 || value > SEARCH_MAX_LIMIT)) {
+                    if (
+                        value !== 0 &&
+                        (value < 1 || value > SEARCH_MAX_LIMIT)
+                    ) {
                         return false;
                     }
-                    return isOffsetWithinBounds(args.object as Record<string, unknown>);
+                    return isOffsetWithinBounds(
+                        args.object as Record<string, unknown>,
+                    );
                 },
                 defaultMessage() {
                     return `limit must be an integer between 1 and ${SEARCH_MAX_LIMIT} (or 0/omitted for default ${SEARCH_DEFAULT_LIMIT}) with effective offset at most ${SEARCH_MAX_OFFSET}`;
@@ -217,7 +218,9 @@ export function IsStrictSearchPage(
             validator: {
                 validate(value: unknown, args: ValidationArguments) {
                     if (value === undefined) {
-                        return isOffsetWithinBounds(args.object as Record<string, unknown>);
+                        return isOffsetWithinBounds(
+                            args.object as Record<string, unknown>,
+                        );
                     }
                     if (
                         typeof value !== "number" ||
@@ -229,7 +232,9 @@ export function IsStrictSearchPage(
                     if (value !== 0 && value < 1) {
                         return false;
                     }
-                    return isOffsetWithinBounds(args.object as Record<string, unknown>);
+                    return isOffsetWithinBounds(
+                        args.object as Record<string, unknown>,
+                    );
                 },
                 defaultMessage() {
                     return `page must be a positive integer (or 0/omitted for default ${SEARCH_DEFAULT_PAGE}) with effective offset ((page - 1) * limit) at most ${SEARCH_MAX_OFFSET}`;

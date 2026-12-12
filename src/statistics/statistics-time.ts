@@ -15,13 +15,25 @@ export function floorStatisticsMicros(value: bigint, unit: bigint): bigint {
     return remainder < 0n ? value - remainder - unit : value - remainder;
 }
 
-export function statisticsInstantAtMicros(epochMicros: bigint): StatisticsInstant {
-    const milliseconds = floorStatisticsMicros(epochMicros, microsPerMillisecond) / microsPerMillisecond;
+export function statisticsInstantAtMicros(
+    epochMicros: bigint,
+): StatisticsInstant {
+    const milliseconds =
+        floorStatisticsMicros(epochMicros, microsPerMillisecond) /
+        microsPerMillisecond;
     const date = new Date(Number(milliseconds));
-    if (!Number.isFinite(date.getTime()) || date.getUTCFullYear() < 1000 || date.getUTCFullYear() > 9999)
+    if (
+        !Number.isFinite(date.getTime()) ||
+        date.getUTCFullYear() < 1000 ||
+        date.getUTCFullYear() > 9999
+    )
         throw new Error("Invalid UTC statistics instant");
     const utcSecond = date.toISOString().slice(0, 19);
-    const fraction = (epochMicros - floorStatisticsMicros(epochMicros, microsPerSecond)).toString().padStart(6, "0");
+    const fraction = (
+        epochMicros - floorStatisticsMicros(epochMicros, microsPerSecond)
+    )
+        .toString()
+        .padStart(6, "0");
     return {
         date,
         epochMicros,
@@ -31,7 +43,10 @@ export function statisticsInstantAtMicros(epochMicros: bigint): StatisticsInstan
 }
 
 export function parseStatisticsInstant(value: string): StatisticsInstant {
-    const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,6}))?(Z|[+-]\d{2}:\d{2})$/.exec(value);
+    const match =
+        /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,6}))?(Z|[+-]\d{2}:\d{2})$/.exec(
+            value,
+        );
     if (!match) throw new Error("Invalid UTC statistics instant");
     const localSecond = new Date(`${match[1]}Z`);
     const wholeSecond = new Date(`${match[1]}${match[3]}`);
@@ -39,9 +54,11 @@ export function parseStatisticsInstant(value: string): StatisticsInstant {
         !Number.isFinite(localSecond.getTime()) ||
         localSecond.toISOString().slice(0, 19) !== match[1] ||
         !Number.isFinite(wholeSecond.getTime())
-    ) throw new Error("Invalid UTC statistics instant");
+    )
+        throw new Error("Invalid UTC statistics instant");
     const fraction = (match[2] ?? "").padEnd(6, "0");
-    const epochMicros = BigInt(wholeSecond.getTime() / 1000) * 1_000_000n + BigInt(fraction);
+    const epochMicros =
+        BigInt(wholeSecond.getTime() / 1000) * 1_000_000n + BigInt(fraction);
     return statisticsInstantAtMicros(epochMicros);
 }
 
@@ -49,7 +66,9 @@ export function statisticsInstantFromDate(value: Date): StatisticsInstant {
     return parseStatisticsInstant(value.toISOString());
 }
 
-export function parseMySqlStatisticsInstant(value: string | Date): StatisticsInstant {
+export function parseMySqlStatisticsInstant(
+    value: string | Date,
+): StatisticsInstant {
     if (value instanceof Date) return statisticsInstantFromDate(value);
     return parseStatisticsInstant(`${value.replace(" ", "T")}Z`);
 }

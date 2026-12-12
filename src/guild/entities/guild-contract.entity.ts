@@ -8,13 +8,12 @@ import {
     PrimaryColumn,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Game } from "../../game/game-repository/entities/game.entity";
 import { Profile } from "../../profile/entities/profile.entity";
 import {
-    GuildBonusObjective,
     GuildCategory,
     GuildContractStatus,
-    GuildCriteria,
     GuildObjectiveType,
     GuildRank,
 } from "../guild.constants";
@@ -22,6 +21,7 @@ import { GuildBoardEntry } from "./guild-board-entry.entity";
 import { GuildEvent } from "./guild-event.entity";
 import { GuildReward } from "./guild-reward.entity";
 import { GuildUserChain } from "./guild-user-chain.entity";
+import type { GuildBonusObjective, GuildCriteria } from "../guild.constants";
 
 /** An accepted quest tracked through active -> ready_to_claim -> completed (design 1). */
 @Entity()
@@ -44,7 +44,7 @@ export class GuildContract {
         referencedColumnName: "userId",
         foreignKeyConstraintName: "FK_guild_contract_profile",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
 
     @Column({ type: "varchar", length: 36 })
     profileUserId: string;
@@ -54,7 +54,7 @@ export class GuildContract {
         name: "boardEntryId",
         foreignKeyConstraintName: "FK_guild_contract_board_entry",
     })
-    boardEntry: GuildBoardEntry | null;
+    boardEntry: Relation<GuildBoardEntry> | null;
 
     @Column({ type: "varchar", length: 36, nullable: true, default: null })
     boardEntryId: string | null;
@@ -64,7 +64,7 @@ export class GuildContract {
         name: "eventId",
         foreignKeyConstraintName: "FK_guild_contract_event",
     })
-    event: GuildEvent | null;
+    event: Relation<GuildEvent> | null;
 
     @Column({ type: "varchar", length: 36, nullable: true, default: null })
     eventId: string | null;
@@ -106,7 +106,7 @@ export class GuildContract {
         name: "chainProgressId",
         foreignKeyConstraintName: "FK_guild_contract_chain_progress",
     })
-    chainProgress: GuildUserChain | null;
+    chainProgress: Relation<GuildUserChain> | null;
 
     @Column({ type: "varchar", length: 36, nullable: true, default: null })
     chainProgressId: string | null;
@@ -116,7 +116,7 @@ export class GuildContract {
         name: "targetGameId",
         foreignKeyConstraintName: "FK_guild_contract_game",
     })
-    targetGame: Game | null;
+    targetGame: Relation<Game> | null;
 
     @Column({ type: "bigint", nullable: true, default: null })
     targetGameId: number | null;
@@ -139,7 +139,7 @@ export class GuildContract {
         name: "rewardId",
         foreignKeyConstraintName: "FK_guild_contract_reward",
     })
-    reward: GuildReward | null;
+    reward: Relation<GuildReward> | null;
 
     @Column({ type: "varchar", length: 36, nullable: true, default: null })
     rewardId: string | null;

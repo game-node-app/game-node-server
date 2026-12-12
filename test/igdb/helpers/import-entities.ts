@@ -1,10 +1,5 @@
 import "reflect-metadata";
-import {
-    EntitySchema,
-    EntitySchemaColumnOptions,
-    EntitySchemaRelationOptions,
-    getMetadataArgsStorage,
-} from "typeorm";
+import { EntitySchema, getMetadataArgsStorage } from "typeorm";
 import { Game } from "../../../src/game/game-repository/entities/game.entity";
 import { GameCompany } from "../../../src/game/game-repository/entities/game-company.entity";
 import { GameCompanyLogo } from "../../../src/game/game-repository/entities/game-company-logo.entity";
@@ -15,6 +10,10 @@ import { MetricTotal } from "../../../src/statistics/entity/metric-total.entity"
 import { GameCoverOption } from "../../../src/game/game-cover/entities/game-cover-option.entity";
 import { UserGameCover } from "../../../src/game/game-cover/entities/user-game-cover.entity";
 import { Profile } from "../../../src/profile/entities/profile.entity";
+import type {
+    EntitySchemaColumnOptions,
+    EntitySchemaRelationOptions,
+} from "typeorm";
 
 type EntityConstructor = new (...args: any[]) => any;
 

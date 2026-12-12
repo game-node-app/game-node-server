@@ -5,6 +5,7 @@ import {
     PrimaryGeneratedColumn,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Profile } from "../../profile/entities/profile.entity";
 
 /**
@@ -32,7 +33,7 @@ export abstract class UserComment {
         nullable: false,
         onDelete: "CASCADE",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
     /**
      * User id of the author of this comment
      */

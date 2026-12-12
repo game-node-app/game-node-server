@@ -4,7 +4,7 @@ import {
     ApiPropertyOptional,
     getSchemaPath,
 } from "@nestjs/swagger";
-import { NotificationTarget } from "../notifications.types";
+import type { NotificationTarget } from "../notifications.types";
 
 export class NotificationGameContextDto {
     @ApiProperty() id: number;

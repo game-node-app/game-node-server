@@ -10,7 +10,7 @@ import {
 import { InjectRepository } from "@nestjs/typeorm";
 import { ConfigService } from "@nestjs/config";
 import { CACHE_MANAGER } from "@nestjs/cache-manager";
-import { Cache } from "cache-manager";
+import type { Cache } from "cache-manager";
 import { days, minutes } from "@nestjs/throttler";
 import { DataSource, In, LessThan, Repository } from "typeorm";
 import { DailyPuzzle } from "./entity/daily-puzzle.entity";
@@ -23,21 +23,12 @@ import {
     dailyPoints,
     dailyToday,
     DailyMode,
-    DailyPuzzleKind,
     DailyStatus,
     practiceRoundsCutoff,
 } from "./daily.constants";
 import { renderDailyImage } from "./daily-image";
+import { assertProgressCanGrow, evaluateDaily } from "./daily-evaluator";
 import {
-    DailyEvaluation,
-    DailyGameData,
-    DailyNamed,
-    assertProgressCanGrow,
-    evaluateDaily,
-} from "./daily-evaluator";
-import {
-    DailyImageKind,
-    DailyImageTokenPayload,
     signDailyImageToken,
     verifyDailyImageToken,
 } from "./daily-image-token";
@@ -63,6 +54,16 @@ import { GameArtwork } from "../game/game-repository/entities/game-artwork.entit
 import { buildPaginationResponse } from "../utils/pagination/buildPaginationResponse";
 import { DailyRankingService } from "./daily-ranking.service";
 import { GuildQueueService } from "../guild/guild-queue/guild-queue.service";
+import type { DailyPuzzleKind } from "./daily.constants";
+import type {
+    DailyEvaluation,
+    DailyGameData,
+    DailyNamed,
+} from "./daily-evaluator";
+import type {
+    DailyImageKind,
+    DailyImageTokenPayload,
+} from "./daily-image-token";
 
 const MODE_ORDER = Object.values(DailyMode);
 

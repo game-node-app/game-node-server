@@ -10,10 +10,8 @@ import { PlaytimeHistoryService } from "../playtime/playtime-history.service";
 import { GameTimeToBeat } from "./entities/game-time-to-beat.entity";
 import { GuildContract } from "./entities/guild-contract.entity";
 import {
-    GuildBonusObjective,
     GuildCategory,
     GuildContractStatus,
-    GuildCriteria,
     GuildObjectiveType,
     GuildRank,
 } from "./guild.constants";
@@ -21,6 +19,7 @@ import { GUILD_OBJECTIVE_EVALUATORS } from "./evaluators";
 import { gameMatchesGuildCriteria } from "./evaluators/game-criteria";
 import { GuildContractEvaluatorService } from "./guild-contract-evaluator.service";
 import { GuildTimeToBeatService } from "./guild-time-to-beat.service";
+import type { GuildBonusObjective, GuildCriteria } from "./guild.constants";
 
 const NOW = new Date("2026-06-17T12:00:00Z");
 const AN_HOUR = 60 * 60 * 1000;

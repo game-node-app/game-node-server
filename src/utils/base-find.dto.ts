@@ -6,7 +6,7 @@ import {
     Max,
 } from "class-validator";
 import { Expose, Transform } from "class-transformer";
-import { FindOptionsOrder } from "typeorm";
+import type { FindOptionsOrder } from "typeorm";
 import qs from "qs";
 import {
     ClampLimit,

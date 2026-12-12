@@ -5,10 +5,10 @@ import { CollectionEntryStatus } from "../../collections/collections-entries/col
 import { EGameCategory } from "../../game/game-repository/game-repository.constants";
 import {
     LIBRARY_VISIBILITY_LEVELS,
-    LibraryAccess,
     LibraryAudience,
     LibraryVisibility,
 } from "../../libraries/library-visibility.constants";
+import type { LibraryAccess } from "../../libraries/library-visibility.constants";
 
 const EVERYONE_ACCESS: LibraryAccess = {
     audience: LibraryAudience.Everyone,

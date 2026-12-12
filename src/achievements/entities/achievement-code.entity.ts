@@ -6,6 +6,7 @@ import {
     PrimaryColumn,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Profile } from "../../profile/entities/profile.entity";
 
 /**
@@ -52,7 +53,7 @@ export class AchievementCode {
         nullable: true,
         onDelete: "CASCADE",
     })
-    consumedBy: Profile | null;
+    consumedBy: Relation<Profile> | null;
 
     @Column({
         nullable: true,
@@ -63,7 +64,7 @@ export class AchievementCode {
         nullable: false,
         onDelete: "CASCADE",
     })
-    issuedBy: Profile;
+    issuedBy: Relation<Profile>;
     @Column({
         nullable: false,
     })

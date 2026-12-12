@@ -1,6 +1,6 @@
 import { Game } from "../entities/game.entity";
 import { IsObject, IsOptional, IsString } from "class-validator";
-import { FindOptionsRelations } from "typeorm";
+import type { FindOptionsRelations } from "typeorm";
 import { ToBoolean } from "../../../utils/toBoolean";
 import { IsBoundedRelations } from "../../../utils/request-bounds";
 

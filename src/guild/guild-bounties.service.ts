@@ -20,10 +20,7 @@ import {
     Not,
     Repository,
 } from "typeorm";
-import {
-    AchievementsProgressService,
-    GrantedTier,
-} from "../achievements/achievements-progress.service";
+import { AchievementsProgressService } from "../achievements/achievements-progress.service";
 import { LevelService } from "../level/level.service";
 import { appendNotificationIntent } from "../notifications/notifications-outbox.service";
 import { PlaytimeHistoryService } from "../playtime/playtime-history.service";
@@ -49,7 +46,7 @@ import { GuildCommunityBounty } from "./entities/guild-community-bounty.entity";
 import { GuildContract } from "./entities/guild-contract.entity";
 import { GuildProfile } from "./entities/guild-profile.entity";
 import { GuildReward } from "./entities/guild-reward.entity";
-import { GuildEvaluationContext, evaluateGuildObjective } from "./evaluators";
+import { evaluateGuildObjective } from "./evaluators";
 import { GuildRankProgressionService } from "./guild-rank-progression.service";
 import { GuildRewardsService } from "./guild-rewards.service";
 import { GuildSealsService } from "./guild-seals.service";
@@ -60,14 +57,15 @@ import {
     GUILD_BOUNTY_MILESTONES,
     GUILD_GLOBAL_XP_MULTIPLIER,
     GuildBountyStatus,
-    GuildChestTierKey,
-    GuildCriteria,
     GuildLocale,
     GuildObjectiveType,
     GuildRewardKind,
     GuildSealReason,
     computeGuildRank,
 } from "./guild.constants";
+import type { GrantedTier } from "../achievements/achievements-progress.service";
+import type { GuildEvaluationContext } from "./evaluators";
+import type { GuildChestTierKey, GuildCriteria } from "./guild.constants";
 
 /** Bounties stay claimable this long after `endsAt` (spec: community bounties). */
 export const GUILD_BOUNTY_CLAIM_WINDOW_DAYS = 14;

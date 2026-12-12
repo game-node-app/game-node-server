@@ -563,9 +563,10 @@ describe("Sole notifications inbox API and read state (Section 7)", () => {
     it("keeps a review eligible when its entry is only in private collections", async () => {
         const recipient = randomUUID();
         await createProfile(recipient, `review_${recipient.slice(0, 6)}`);
-        await dataSource.query("INSERT IGNORE INTO library (userId) VALUES (?)", [
-            recipient,
-        ]);
+        await dataSource.query(
+            "INSERT IGNORE INTO library (userId) VALUES (?)",
+            [recipient],
+        );
         const collectionId = randomUUID();
         const entryId = randomUUID();
         const reviewId = randomUUID();

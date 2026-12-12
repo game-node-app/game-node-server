@@ -1,11 +1,9 @@
 import { Injectable } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { DataSource, EntityManager } from "typeorm";
-import {
-    CatalogStage,
-    IgdbCatalogState,
-} from "./entities/igdb-catalog-state.entity";
+import { IgdbCatalogState } from "./entities/igdb-catalog-state.entity";
 import { CATALOG_TIMING } from "./igdb-catalog.config";
+import type { CatalogStage } from "./entities/igdb-catalog-state.entity";
 
 export interface CatalogOwner {
     runId: string;

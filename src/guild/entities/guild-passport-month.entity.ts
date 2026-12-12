@@ -6,6 +6,7 @@ import {
     PrimaryColumn,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Profile } from "../../profile/entities/profile.entity";
 
 /** Monthly Guild Passport stamp count and claimed milestones (design 1). */
@@ -20,7 +21,7 @@ export class GuildPassportMonth {
         referencedColumnName: "userId",
         foreignKeyConstraintName: "FK_guild_passport_month_profile",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
 
     /** "YYYY-MM" São Paulo month. */
     @PrimaryColumn({ type: "char", length: 7 })

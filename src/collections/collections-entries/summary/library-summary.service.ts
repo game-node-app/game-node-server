@@ -12,12 +12,10 @@ import {
     isGroupedLibrarySummaryFacet,
     LibrarySummaryFacet,
 } from "./library-summary.constants";
-import {
-    buildCollectionEntriesQuery,
-    CollectionEntriesQueryParams,
-} from "../collection-entries-query.builder";
+import { buildCollectionEntriesQuery } from "../collection-entries-query.builder";
 import { LibraryAccessService } from "../../../libraries/library-access.service";
 import { normalizeGameSearchQuery } from "../../../search/search.service";
+import type { CollectionEntriesQueryParams } from "../collection-entries-query.builder";
 
 @Injectable()
 export class LibrarySummaryService {

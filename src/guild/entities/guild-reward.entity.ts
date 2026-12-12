@@ -8,6 +8,7 @@ import {
     Unique,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { AchievementDefinition } from "../../achievements/entities/achievement-definition.entity";
 import {
     GuildConsumableKey,
@@ -36,7 +37,7 @@ export class GuildReward {
         name: "achievementId",
         foreignKeyConstraintName: "FK_guild_reward_achievement",
     })
-    achievement: AchievementDefinition | null;
+    achievement: Relation<AchievementDefinition> | null;
 
     @Column({ type: "varchar", length: 36, nullable: true, default: null })
     achievementId: string | null;

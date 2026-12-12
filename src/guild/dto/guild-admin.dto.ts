@@ -16,9 +16,7 @@ import {
     ValidateNested,
 } from "class-validator";
 import {
-    GuildBonusObjective,
     GuildConsumableKey,
-    GuildCriteria,
     GuildEventStatus,
     GuildLocale,
     GuildObjectiveType,
@@ -27,6 +25,7 @@ import {
     GuildRewardRarity,
 } from "../guild.constants";
 import { GuildRewardDescriptorDto } from "./guild-rewards.dto";
+import type { GuildBonusObjective, GuildCriteria } from "../guild.constants";
 
 const LOCALES = Object.values(GuildLocale);
 

@@ -47,16 +47,16 @@ The disposable integration test stack (`test/search/docker-compose.yml`) uses Co
 
 ```bash
 # Start disposable MySQL + Manticore 29.9.0 fixture services
-pnpm run test:search:services:up
+bun run test:search:services:up
 
 # Run search unit tests
-pnpm test src/search
+bun test src/search
 
 # Run engine-backed search integration tests
-pnpm run test:search:integration
+bun run test:search:integration
 
 # Stop and remove only the disposable search-api-test containers and volumes
-pnpm run test:search:services:down
+bun run test:search:services:down
 ```
 
 ## Manticore Indexing, Schedules, & Operational Commands

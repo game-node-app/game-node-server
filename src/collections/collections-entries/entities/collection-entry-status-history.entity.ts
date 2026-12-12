@@ -6,12 +6,11 @@ import {
     ManyToOne,
     PrimaryGeneratedColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Library } from "../../../libraries/entities/library.entity";
 import { CollectionEntry } from "./collection-entry.entity";
-import {
-    CollectionEntryStatus,
-    CollectionEntryStatusHistorySource,
-} from "../collections-entries.constants";
+import { CollectionEntryStatus } from "../collections-entries.constants";
+import type { CollectionEntryStatusHistorySource } from "../collections-entries.constants";
 
 /**
  * One status transition of a collection entry, dated by the server clock (design 11).
@@ -39,7 +38,7 @@ export class CollectionEntryStatusHistory {
         name: "libraryUserId",
         foreignKeyConstraintName: "FK_ce_status_history_library",
     })
-    library: Library;
+    library: Relation<Library>;
 
     @Column({ type: "varchar", length: 36 })
     libraryUserId: string;
@@ -53,7 +52,7 @@ export class CollectionEntryStatusHistory {
         name: "collectionEntryId",
         foreignKeyConstraintName: "FK_ce_status_history_entry",
     })
-    collectionEntry: CollectionEntry | null;
+    collectionEntry: Relation<CollectionEntry> | null;
 
     @Column({ type: "varchar", length: 36, nullable: true, default: null })
     collectionEntryId: string | null;

@@ -7,6 +7,7 @@ import {
     PrimaryGeneratedColumn,
     Unique,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Game } from "../../game-repository/entities/game.entity";
 import { GameCoverKind, GameCoverOrigin } from "../game-cover.constants";
 
@@ -29,7 +30,7 @@ export class GameCoverOption {
         name: "gameId",
         foreignKeyConstraintName: "FK_game_cover_option_game",
     })
-    game: Game;
+    game: Relation<Game>;
 
     @Column({ type: "varchar", length: 16 })
     kind: GameCoverKind;

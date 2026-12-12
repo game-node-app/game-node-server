@@ -199,11 +199,9 @@ it("fails cancellation before exposing a library snapshot", async () => {
     );
     try {
         const pending = service.getLibraryItems("profile-1", "amazon-1");
-        const rejected = expect(pending).rejects.toMatchObject({
-            outcome: "failed",
-        });
+        pending.catch(() => undefined);
         await jest.advanceTimersByTimeAsync(30001);
-        await rejected;
+        await expect(pending).rejects.toMatchObject({ outcome: "failed" });
     } finally {
         jest.useRealTimers();
     }

@@ -1,5 +1,6 @@
-import { createParamDecorator, ExecutionContext } from "@nestjs/common";
+import { createParamDecorator } from "@nestjs/common";
 import type { AuthService } from "./auth.service";
+import type { ExecutionContext } from "@nestjs/common";
 
 type BetterAuthSession = NonNullable<
     Awaited<ReturnType<AuthService["getSession"]>>

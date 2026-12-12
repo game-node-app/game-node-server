@@ -2,12 +2,12 @@ import { Injectable } from "@nestjs/common";
 import { GameRepositoryCreateService } from "../../../game/game-repository/create/game-repository-create.service";
 import { StatisticsSourceType } from "../../../statistics/statistics.constants";
 import { ensureStatisticsTarget } from "../../../statistics/statistics-target.repository";
-import { IGDBPartialGame } from "../../../game/game-repository/game-repository.types";
+import type { IGDBPartialGame } from "../../../game/game-repository/game-repository.types";
 import { AsyncLeafLimiter } from "./async-leaf-limiter";
-import {
+import { IgdbCatalogStateService } from "./igdb-catalog-state.service";
+import type {
     CatalogOwner,
     OwnershipAssertion,
-    IgdbCatalogStateService,
 } from "./igdb-catalog-state.service";
 
 @Injectable()

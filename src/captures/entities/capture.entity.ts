@@ -7,18 +7,18 @@ import {
     ManyToOne,
     PrimaryGeneratedColumn,
     UpdateDateColumn,
-    ValueTransformer,
 } from "typeorm";
 import { Profile } from "../../profile/entities/profile.entity";
 import { Game } from "../../game/game-repository/entities/game.entity";
 import {
     CaptureCropAspect,
     CaptureMoment,
-    CaptureProcessingError,
     CaptureProcessingStatus,
     CaptureSource,
     CaptureVisibility,
 } from "../captures.constants";
+import type { ValueTransformer, Relation } from "typeorm";
+import type { CaptureProcessingError } from "../captures.constants";
 
 /** Crop applied to a capture when it is rendered, in source-image coordinates. */
 export interface CaptureCropData {
@@ -114,7 +114,7 @@ export class Capture {
         name: "profileUserId",
         foreignKeyConstraintName: "FK_capture_profile",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
 
     /** Owner; same id as `profile.userId` and Better Auth's user id. */
     @Column({ type: "varchar", length: 36 })
@@ -125,7 +125,7 @@ export class Capture {
         name: "gameId",
         foreignKeyConstraintName: "FK_capture_game",
     })
-    game: Game | null;
+    game: Relation<Game> | null;
 
     /** IGDB id (`game.id` is `bigint`); null when the capture is not linked to a game. */
     @Column({ type: "bigint", nullable: true })

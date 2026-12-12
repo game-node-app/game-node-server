@@ -1,6 +1,9 @@
 import { setPlayerProviderBudget } from "../../player-provider-budget.service";
 jest.mock("axios");
-jest.mock("../../../connection/mark-reauth-required");
+// Explicit factory: Bun cannot auto-mock, and a late mock cannot add named exports.
+jest.mock("../../../connection/mark-reauth-required", () => ({
+    markReauthRequired: jest.fn(),
+}));
 import axios from "axios";
 import { AmazonSyncAuthService } from "./amazon-sync-auth.service";
 import { EConnectionAuthStatus } from "../../../connection/connections.constants";

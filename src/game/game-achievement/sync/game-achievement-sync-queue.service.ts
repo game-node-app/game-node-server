@@ -14,11 +14,11 @@ import {
     GAME_ACHIEVEMENT_STEAM_JOB_NAME,
     GAME_ACHIEVEMENT_SYNC_QUEUE_NAME,
     GAME_ACHIEVEMENT_XBOX_JOB_NAME,
-    GameAchievementObtainedUpdateJob,
 } from "./game-achievement-sync.constants";
 import { Queue } from "bullmq";
 import { EConnectionType } from "../../../connection/connections.constants";
 import { match } from "ts-pattern";
+import type { GameAchievementObtainedUpdateJob } from "./game-achievement-sync.constants";
 
 @Injectable()
 export class GameAchievementSyncQueueService {

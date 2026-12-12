@@ -14,7 +14,7 @@ import {
 import { AuthGuard } from "../auth/auth.guard";
 import { FollowService } from "./follow.service";
 import { FollowRegisterDto } from "./dto/follow-register.dto";
-import { Session, SessionContainer } from "../auth/session.decorator";
+import { Session } from "../auth/session.decorator";
 import { ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { FollowStatusDto } from "./dto/follow-status.dto";
 import { FollowRemoveDto } from "./dto/follow-remove.dto";
@@ -23,6 +23,7 @@ import { FollowInfoRequestDto } from "./dto/follow-info-request.dto";
 import { PaginationInterceptor } from "../interceptor/pagination.interceptor";
 import { FollowInfoResponseDto } from "./dto/follow-info-response.dto";
 import { UserFollow } from "./entity/user-follow.entity";
+import type { SessionContainer } from "../auth/session.decorator";
 
 @Controller("follow")
 @ApiTags("follow")

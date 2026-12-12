@@ -1,9 +1,10 @@
 import { CollectionEntryStatus } from "../../collections/collections-entries/collections-entries.constants";
-import { DAY_MS, GuildCriteria } from "../guild.constants";
+import { DAY_MS } from "../guild.constants";
 import {
     GuildTimeToBeatService,
     getEffectiveTtbSeconds,
 } from "../guild-time-to-beat.service";
+import type { GuildCriteria } from "../guild.constants";
 
 /** `DataSource` and `EntityManager` both satisfy this. */
 export type GuildQueryExecutor = {

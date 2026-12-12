@@ -17,7 +17,7 @@ import {
 import { AuthGuard } from "../auth/auth.guard";
 import { ImporterService } from "./importer.service";
 import { ImporterStatusUpdateRequestDto } from "./dto/importer-status-update-request.dto";
-import { Session, SessionContainer } from "../auth/session.decorator";
+import { Session } from "../auth/session.decorator";
 import { EImporterSource } from "./importer.constants";
 import { ImporterUnprocessedRequestDto } from "./dto/importer-unprocessed-request.dto";
 import { ImporterPaginatedResponseDto } from "./dto/importer-paginated-response.dto";
@@ -27,6 +27,7 @@ import { ImporterBatchStatusRequestDto } from "./dto/importer-batch-status-reque
 import { ImporterBatchImportRequestDto } from "./dto/importer-batch-import-request.dto";
 import { ImporterBatchImportService } from "./importer-batch-import.service";
 import { ImporterBatchImportResponseDto } from "./dto/importer-batch-import-response.dto";
+import type { SessionContainer } from "../auth/session.decorator";
 
 @Controller("importer")
 @ApiTags("importer")

@@ -2,15 +2,15 @@
 
 ## Local verification
 
-Use Node.js, pnpm (or `corepack pnpm`), Docker Engine and Docker Compose.
+Use Bun 1.4.5+ (`bun install`), Docker Engine and Docker Compose.
 The disposable harness runs only MySQL 8 and Redis 8, without application `.env`,
 external authentication or live IGDB credentials.
 
 ```sh
-pnpm test sync/igdb
-pnpm test:services:up
-pnpm test:integration --testPathPatterns=igdb
-pnpm test:services:down
+bun run test sync/igdb
+bun run test:services:up
+bun run test:integration igdb
+bun run test:services:down
 ```
 
 Startup waits for healthy services. Cleanup removes only the `igdb-sync-test`
@@ -104,7 +104,7 @@ See [the fresh statistics installation](statistics.md#fresh-installation) for
 schema ordering. Focused verification:
 
 ```bash
-pnpm test:integration --runTestsByPath test/igdb/igdb-game-import.integration-spec.ts
+bun test test/igdb/igdb-game-import.integration.spec.ts
 ```
 
 That fixture uses and cleans its own `gi_` tables in the existing
@@ -131,10 +131,10 @@ batch size 25, game concurrency 1 and relationship concurrency 2. Reports live a
 `.tmp/igdb-sync/resources-100.json` and `.tmp/igdb-sync/resources-1000.json`.
 Verified commands/results:
 
-- `corepack pnpm test:igdb:unit`: 14 suites, 88 tests passed.
-- `corepack pnpm test:igdb:integration`: 9 suites, 30 tests passed, including
+- IGDB unit suites: 14 suites, 88 tests passed.
+- IGDB integration suites: 9 suites, 30 tests passed, including
   the five two-process recovery cases.
-- `corepack pnpm test:igdb:resources`: both fresh child runs passed. The
+- IGDB resource-budget runs: both fresh child runs passed. The
   100-page/2,500-game fixture completed in 127213 ms; the
   1,000-page/25,000-game fixture completed in 1200468 ms. Both observed one live
   page, one active game, two relationship operations and zero statistics jobs.
@@ -142,11 +142,11 @@ Verified commands/results:
 - Both JSON reports passed field/redaction checks and are ignored by Git.
   Source cursors were 7542 and 75042. Minimal forward references produced 2501
   and 25001 game/statistics rows, as expected, without increasing committed counts.
-- `corepack pnpm build`, direct ESLint without `--fix`, `git diff --check`, and
+- `bun run build`, direct ESLint without `--fix`, `git diff --check`, and
   `openspec validate migrate-igdb-sync-with-bounded-batches --strict`: passed.
 
 Elapsed times and sampled memory are local diagnostics, not server-capacity
-acceptance thresholds. `corepack pnpm test:igdb:services:down` completed successfully, removing both
+acceptance thresholds. `bun run test:services:down` completed successfully, removing both
 disposable containers, their network and volumes. No test worker processes remain;
 the ignored JSON reports are retained.
 
@@ -299,11 +299,11 @@ database settings for the operator command; it intentionally does not load
 `status` opens only MySQL. `resume` also requires queue Redis.
 
 ```sh
-pnpm igdb:catalog status
-pnpm igdb:catalog resume
+bun run igdb:catalog status
+bun run igdb:catalog resume
 # Disposable local fixtures use test-only connection defaults:
-pnpm igdb:catalog status --local
-pnpm igdb:catalog resume --local
+bun run igdb:catalog status --local
+bun run igdb:catalog resume --local
 ```
 
 Paused runs resume automatically after a one-hour cooldown; `resume` only skips
@@ -361,7 +361,7 @@ The recovery suite uses two local child workers with faults after game commit an
 before checkpoint, owner kill/lease takeover, invalid data and Redis disconnection.
 
 ```sh
-pnpm test:services:up
-pnpm test:integration --testPathPatterns=igdb
-pnpm test:services:down
+bun run test:services:up
+bun run test:integration igdb
+bun run test:services:down
 ```

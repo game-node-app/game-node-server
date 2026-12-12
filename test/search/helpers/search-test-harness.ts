@@ -2,24 +2,12 @@ import "reflect-metadata";
 import { execFileSync, spawn } from "child_process";
 import * as path from "path";
 import axios from "axios";
-import {
-    Global,
-    INestApplication,
-    Module,
-    ValidationPipe,
-    VersioningType,
-} from "@nestjs/common";
+import { Global, Module, ValidationPipe, VersioningType } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { getDataSourceToken } from "@nestjs/typeorm";
 import { Test } from "@nestjs/testing";
 import { json } from "express";
-import {
-    DataSource,
-    EntitySchema,
-    EntitySchemaColumnOptions,
-    EntitySchemaRelationOptions,
-    getMetadataArgsStorage,
-} from "typeorm";
+import { DataSource, EntitySchema, getMetadataArgsStorage } from "typeorm";
 import { AxiosExceptionFilter } from "../../../src/filter/axios-exception.filter";
 import { SQLExceptionFilter } from "../../../src/filter/sql-exception.filter";
 import { Game } from "../../../src/game/game-repository/entities/game.entity";
@@ -31,6 +19,11 @@ import { GamePlatform } from "../../../src/game/game-repository/entities/game-pl
 import { GameTheme } from "../../../src/game/game-repository/entities/game-theme.entity";
 import { Profile } from "../../../src/profile/entities/profile.entity";
 import { SearchModule } from "../../../src/search/search.module";
+import type { INestApplication } from "@nestjs/common";
+import type {
+    EntitySchemaColumnOptions,
+    EntitySchemaRelationOptions,
+} from "typeorm";
 
 export const REPO_ROOT = path.resolve(__dirname, "../../..");
 export const SEARCH_TEST_COMPOSE_FILE = path.join(
@@ -533,7 +526,12 @@ export async function seedSearchFixtures(
             targetId = Number(result.insertId);
             await dataSource.query(
                 "INSERT INTO metric_total (targetId, metricCode, metricValue) VALUES (?, 'views', ?), (?, 'likes_current', ?)",
-                [targetId, game.viewsCount ?? 0, targetId, game.likesCount ?? 0],
+                [
+                    targetId,
+                    game.viewsCount ?? 0,
+                    targetId,
+                    game.likesCount ?? 0,
+                ],
             );
         }
 
@@ -597,7 +595,6 @@ export async function seedSearchFixtures(
                 [game.id, keywordId],
             );
         }
-
     }
 
     for (const profile of fixture.profiles ?? []) {

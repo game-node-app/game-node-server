@@ -5,6 +5,7 @@ import {
     PrimaryGeneratedColumn,
     Unique,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { BaseEntity } from "../../utils/db/base.entity";
 import { AwardsCategory } from "./awards-category.entity";
 
@@ -25,7 +26,7 @@ export class AwardsCategoryTranslation extends BaseEntity {
         nullable: false,
         onDelete: "CASCADE",
     })
-    category: AwardsCategory;
+    category: Relation<AwardsCategory>;
     @Column({
         nullable: false,
     })

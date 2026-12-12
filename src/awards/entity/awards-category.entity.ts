@@ -5,6 +5,7 @@ import {
     OneToMany,
     PrimaryGeneratedColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { ApiProperty } from "@nestjs/swagger";
 import { BaseEntity } from "../../utils/db/base.entity";
 import { AwardsCategoryTranslationDto } from "../dto/awards-category-translation.dto";
@@ -20,7 +21,7 @@ export class AwardsCategory extends BaseEntity {
     @PrimaryGeneratedColumn()
     id: number;
     @ManyToOne(() => AwardsEvent)
-    event: AwardsEvent;
+    event: Relation<AwardsEvent>;
     @Column({
         nullable: false,
     })
@@ -75,11 +76,11 @@ export class AwardsCategory extends BaseEntity {
         () => AwardsCategorySuggestion,
         (suggestion) => suggestion.category,
     )
-    suggestions: AwardsCategorySuggestion[];
+    suggestions: Relation<AwardsCategorySuggestion[]>;
     @OneToMany(
         () => AwardsCategoryTranslation,
         (translation) => translation.category,
     )
     @ApiProperty({ type: [AwardsCategoryTranslationDto] })
-    translations: AwardsCategoryTranslation[];
+    translations: Relation<AwardsCategoryTranslation[]>;
 }

@@ -1,7 +1,8 @@
-import { Injectable, Logger, OnModuleInit } from "@nestjs/common";
+import { Injectable, Logger } from "@nestjs/common";
 import { InjectQueue } from "@nestjs/bullmq";
 import { Queue } from "bullmq";
 import { STATISTICS_PROJECTION_QUEUE } from "./statistics-projection.constants";
+import type { OnModuleInit } from "@nestjs/common";
 
 @Injectable()
 export class StatisticsProjectionScheduler implements OnModuleInit {

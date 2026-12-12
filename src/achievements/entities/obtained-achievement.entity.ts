@@ -8,6 +8,7 @@ import {
     Unique,
     UpdateDateColumn,
 } from "typeorm";
+import type { Relation } from "typeorm";
 import { Profile } from "../../profile/entities/profile.entity";
 import { AchievementDefinition } from "./achievement-definition.entity";
 
@@ -29,14 +30,14 @@ export class ObtainedAchievement {
     achievementId: string;
     @ManyToOne(() => AchievementDefinition, { nullable: false })
     @JoinColumn({ name: "achievementId" })
-    definition?: AchievementDefinition;
+    definition?: Relation<AchievementDefinition>;
     @Column({ default: 1 })
     tier: number;
     @ManyToOne(() => Profile, {
         nullable: false,
         onDelete: "CASCADE",
     })
-    profile: Profile;
+    profile: Relation<Profile>;
     @Column({
         nullable: false,
     })

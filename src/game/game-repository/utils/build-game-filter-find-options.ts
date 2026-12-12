@@ -1,6 +1,7 @@
 import { GameRepositoryFilterDto } from "../dto/game-repository-filter.dto";
-import { FindOptionsWhere, In, MoreThanOrEqual } from "typeorm";
+import { In, MoreThanOrEqual } from "typeorm";
 import { Game } from "../entities/game.entity";
+import type { FindOptionsWhere } from "typeorm";
 
 const propertyEntities = ["category", "status"];
 

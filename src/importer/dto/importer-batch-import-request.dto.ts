@@ -11,12 +11,14 @@ import {
     Min,
     Max,
     Validate,
-    ValidationArguments,
     ValidatorConstraint,
-    ValidatorConstraintInterface,
 } from "class-validator";
 import { CollectionEntryStatus } from "../../collections/collections-entries/collections-entries.constants";
 import { MaxListSize } from "../../utils/request-bounds";
+import type {
+    ValidationArguments,
+    ValidatorConstraintInterface,
+} from "class-validator";
 
 @ValidatorConstraint({ name: "importSelection" })
 class ImportSelection implements ValidatorConstraintInterface {

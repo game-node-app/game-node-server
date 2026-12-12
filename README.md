@@ -6,7 +6,7 @@
 
 [circleci-url]: https://circleci.com/gh/nestjs/nest
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
+  <p align="center">A <a href="http://nestjs.com/" target="_blank">NestJS</a> API running on <a href="https://bun.sh" target="_blank">Bun</a>: install, build, tests and runtime all use Bun.</p>
     <p align="center">
 <a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
 <a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
@@ -25,7 +25,10 @@
 
 ## Description
 
-A NestJS API responsible for handling all GameNode requests.
+A NestJS API responsible for handling all GameNode requests. The toolchain is Bun
+only: `bun install`, `bun run build` (TypeScript compiler executed by Bun), `bun run
+test` (Bun's test runner) and the production image (`oven/bun`), with no Node.js
+process anywhere.
 
 ## Docker
 
@@ -60,8 +63,8 @@ Each is a separate Coolify resource, so a code deploy never restarts the infra:
 
 | Resource | What | Deployed by |
 | --- | --- | --- |
-| `gamenode-migration` | `docker-compose.migration.yml`, one-shot `pnpm migration:run` | Deploy workflow, first |
-| `gamenode-api-1`..`gamenode-api-4` | Docker Image, `APP_ROLE=api`, 2 CPU / 1.5 GB each (1 Node process per container) | Deploy workflow, one after the other |
+| `gamenode-migration` | `docker-compose.migration.yml`, one-shot `bun run migration:run` | Deploy workflow, first |
+| `gamenode-api-1`..`gamenode-api-4` | Docker Image, `APP_ROLE=api`, 2 CPU / 1.5 GB each (1 Bun process per container) | Deploy workflow, one after the other |
 | `gamenode-worker` | Docker Image, `APP_ROLE=worker`, 4 CPU / 3 GB (crons, BullMQ, ffmpeg). Keep exactly one | Deploy workflow, last |
 | infra | `docker-compose.prod.yml`: Redis ×2, Manticore, Directus, autoheal | Deploy workflow only when its files change, or `deploy_infra` on a manual run |
 
@@ -104,7 +107,7 @@ image for local development; production uploads use external S3/R2 storage.
 If you are developing locally, you can use this command to spin up your containers and start the server:
 
 ```bash
-$ pnpm start:dev:docker # docker compose up --build -d --wait && pnpm start:dev
+$ bun run start:dev:docker # docker compose up --build -d --wait && bun run start:dev
 ```
 
 You can also attach your editor to the Docker container if it supports remote development (like VS Code, IntelliJ IDEA,
@@ -118,18 +121,14 @@ the [TypeORM team](https://github.com/typeorm/typeorm).
 ## Installation
 
 ```bash
-$ corepack enable
-$ pnpm install --frozen-lockfile
+$ bun install --frozen-lockfile
 ```
 
-When migrating an existing Yarn checkout, delete its `node_modules` before installing.
-Use Node.js 24 (see `.nvmrc`). The pnpm version is pinned in `package.json`.
+The whole toolchain runs on Bun: install, build (`tsc` executed by Bun), tests and
+runtime. Use Bun 1.4.5 or newer; the version is pinned in `package.json`.
 
-For each Git worktree, run `pnpm install --frozen-lockfile` in its directory.
-The [global virtual store](https://pnpm.io/10.x/settings#enableglobalvirtualstore)
-shares dependency files across worktrees while each
-worktree keeps its own dependency links and lockfile. Do not copy `node_modules`
-from another checkout. CI and Docker use a local virtual store.
+For each Git worktree, run `bun install --frozen-lockfile` in its directory. Do not
+copy `node_modules` from another checkout.
 
 Use the `.env.example` file as an example for your own `.env` file.  
 All parameters are required.  
@@ -156,7 +155,7 @@ SUPERTOKENS_CORE_URI=https://try.supertokens.io
 After setting up your database credentials in `.env`, run the migrations:
 
 ```bash
-$ pnpm migration:run
+$ bun run migration:run
 ```
 
 Apply committed migrations on first setup and whenever a release includes pending
@@ -166,7 +165,7 @@ When developing a schema change, first bring a disposable database to the previo
 release's schema, edit the entities, then generate and review a new migration:
 
 ```bash
-$ pnpm typeorm migration:generate ./src/migrations/DescribeChange -d ./data-source.ts
+$ bun run migration:generate
 ```
 
 Test and commit the migration before deployment. Keep applied migrations unchanged
@@ -256,13 +255,13 @@ under `/v1/achievements/admin`.
 
 ```bash
 # development
-$ pnpm start
+$ bun run start
 
 # watch mode
-$ pnpm start:dev
+$ bun run start:dev
 
 # production mode
-$ pnpm start:prod
+$ bun run start:prod
 ```
 
 ## MCP server
@@ -305,7 +304,7 @@ pending authorization after sign-in. The consent page must show the client name,
 URI, verified CIMD domain and requested scopes, and submit accept/deny through
 Better Auth's OAuth client. Discovery works before that companion change ships,
 but users cannot finish connecting. Local end-to-end checks need a stub consent
-page. Run `pnpm migration:run` before starting the updated API.
+page. Run `bun run migration:run` before starting the updated API.
 
 For a [Claude.ai custom connector](https://support.claude.com/en/articles/11176164-use-connectors-to-extend-claude-s-capabilities),
 open Customize → Connectors → **+** → **Add custom connector**, name it GameNode
@@ -335,26 +334,26 @@ curl http://localhost:5000/.well-known/oauth-authorization-server/v1/auth
 ## Test
 
 ```bash
-# TypeScript checks for source and tests (Jest does not type check)
-$ pnpm test:typecheck
+# TypeScript checks for source and tests (the Bun test runner does not type check)
+$ bun run test:typecheck
 
 # unit tests: no services needed
-$ pnpm test
+$ bun run test
 
 # integration tests (*.integration.spec.ts and test/igdb): disposable MySQL and Redis
-$ pnpm test:services:up
-$ pnpm test:integration
-$ pnpm test:services:down
+$ bun run test:services:up
+$ bun run test:integration
+$ bun run test:services:down
 
 # search integration tests, which also need Manticore
-$ pnpm test:search:services:up
-$ pnpm test:search:integration
-$ pnpm test:search:services:down
+$ bun run test:search:services:up
+$ bun run test:search:integration
+$ bun run test:search:services:down
 ```
 
 A spec that needs MySQL, Redis or ffmpeg must be named `*.integration.spec.ts`.
 Integration suites share one database and run in a single worker. Run a subset with
-`pnpm test:integration --testPathPatterns=notifications/`.
+`bun run test:integration notifications/`.
 
 Keep in mind that it's not possible to test Supertokens' routes (nor should we have to).
 

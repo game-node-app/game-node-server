@@ -11,8 +11,8 @@ import { ApiProperty } from "@nestjs/swagger";
 import {
     ContentTranslationSourceType,
     SUPPORTED_LOCALES,
-    SupportedLocale,
 } from "../translation.registry";
+import type { SupportedLocale } from "../translation.registry";
 
 export class FindTranslationsRequestDto {
     @ApiProperty({ enum: ContentTranslationSourceType })

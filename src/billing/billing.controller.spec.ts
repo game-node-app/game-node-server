@@ -1,7 +1,5 @@
 import {
     ConflictException,
-    ExecutionContext,
-    INestApplication,
     NotFoundException,
     ServiceUnavailableException,
     UnauthorizedException,
@@ -12,6 +10,7 @@ import request from "supertest";
 import { AuthGuard } from "../auth/auth.guard";
 import { BillingController } from "./billing.controller";
 import { BillingService } from "./billing.service";
+import type { ExecutionContext, INestApplication } from "@nestjs/common";
 
 describe("BillingController", () => {
     let app: INestApplication;

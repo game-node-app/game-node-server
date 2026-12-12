@@ -10,7 +10,7 @@ import {
 } from "@nestjs/common";
 import { ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { NotificationsService } from "./notifications.service";
-import { Session, SessionContainer } from "../auth/session.decorator";
+import { Session } from "../auth/session.decorator";
 import { AuthGuard } from "../auth/auth.guard";
 import { FindNotificationsDto } from "./dto/find-notifications.dto";
 import {
@@ -19,6 +19,7 @@ import {
 } from "./dto/notification-read-all.dto";
 import { NotificationReadRequestDto } from "./dto/notification-read.dto";
 import { NotificationsResponseDto } from "./dto/notifications-response.dto";
+import type { SessionContainer } from "../auth/session.decorator";
 
 @Controller("notifications")
 @ApiTags("notifications")

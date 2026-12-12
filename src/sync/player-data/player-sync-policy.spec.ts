@@ -41,9 +41,9 @@ describe("achievement refresh selection", () => {
 
     it("selects initial, changed, failed, and due reconciliation work", () => {
         expect(playerGameSelection(undefined, "first", now)).toBe("initial");
-        expect(
-            playerGameSelection(recentlyChecked, "changed", now),
-        ).toBe("activity");
+        expect(playerGameSelection(recentlyChecked, "changed", now)).toBe(
+            "activity",
+        );
         expect(
             playerGameSelection(
                 { ...recentlyChecked, outcome: "failed", retryAt: now } as any,

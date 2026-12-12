@@ -9,10 +9,10 @@ import {
 } from "class-validator";
 import {
     GuildConsumableKey,
-    GuildChestTierKey,
     GuildRewardKind,
     GuildRewardRarity,
 } from "../guild.constants";
+import type { GuildChestTierKey } from "../guild.constants";
 
 export class GuildRewardDescriptorDto {
     @ApiProperty({ example: "ae5accd3-8e22-4aff-aa92-290b32e06cb4" })

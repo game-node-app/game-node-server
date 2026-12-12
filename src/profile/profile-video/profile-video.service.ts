@@ -25,9 +25,8 @@ import { Profile } from "../entities/profile.entity";
 import { ProfileAvatar } from "../entities/profile-avatar.entity";
 import { ProfileBanner } from "../entities/profile-banner.entity";
 import { ProfileVideo } from "../entities/profile-video.entity";
-import { ProfileImageIdentifier } from "../dto/update-profile-image.dto";
+import type { ProfileImageIdentifier } from "../dto/update-profile-image.dto";
 import {
-    ConvertedVideo,
     convert,
     prepareJobDirectory,
     probe,
@@ -35,17 +34,20 @@ import {
 } from "./profile-video-media";
 import { MEDIA_NOBODY_GID, MEDIA_NOBODY_UID } from "./media-process";
 import {
-    ProfileVideoJobData,
-    ProfileVideoUpload,
     PROFILE_VIDEO_STALE_MS,
-    PROFILE_VIDEO_TEMP_ROOT,
+    profileVideoTempRoot,
 } from "./profile-video.constants";
 import { ProfileVideoQueueService } from "./profile-video-queue.service";
+import type { ConvertedVideo } from "./profile-video-media";
+import type {
+    ProfileVideoJobData,
+    ProfileVideoUpload,
+} from "./profile-video.constants";
 
 /** Media tools drop to 65534 when the server is root, so the temp root must stay traversable and the source readable. */
 export async function ensureProfileVideoTempRoot(): Promise<void> {
-    await mkdir(PROFILE_VIDEO_TEMP_ROOT, { recursive: true, mode: 0o755 });
-    await chmod(PROFILE_VIDEO_TEMP_ROOT, 0o755);
+    await mkdir(profileVideoTempRoot(), { recursive: true, mode: 0o755 });
+    await chmod(profileVideoTempRoot(), 0o755);
 }
 
 export type PublishedProfileVideo = {
@@ -241,7 +243,7 @@ export class ProfileVideoService {
 
     async process(data: ProfileVideoJobData): Promise<void> {
         const jobDirectory = join(
-            PROFILE_VIDEO_TEMP_ROOT,
+            profileVideoTempRoot(),
             `job-${randomUUID()}`,
         );
 

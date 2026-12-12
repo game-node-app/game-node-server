@@ -255,13 +255,15 @@ describe("Recap queue selection and goal reminder (integration)", () => {
 
         await (processor as any).findRelevantProfiles(new Date());
 
-        const liveJobs = jobsFor(year).filter((job) => job.data.final === false);
+        const liveJobs = jobsFor(year).filter(
+            (job) => job.data.final === false,
+        );
         expect(liveJobs.map((job) => job.data.userId).sort()).toEqual(
             [missing, playedSince, librarySince, reviewSince].sort(),
         );
-        expect(liveJobs.every((job) => job.name === RECAP_PROCESS_JOB_NAME)).toBe(
-            true,
-        );
+        expect(
+            liveJobs.every((job) => job.name === RECAP_PROCESS_JOB_NAME),
+        ).toBe(true);
     });
 
     it("enqueues only final jobs for the closed year", async () => {
@@ -284,7 +286,9 @@ describe("Recap queue selection and goal reminder (integration)", () => {
 
         await (processor as any).findRelevantProfiles(new Date());
 
-        const closedJobs = jobsFor(year).filter((job) => job.data.final === true);
+        const closedJobs = jobsFor(year).filter(
+            (job) => job.data.final === true,
+        );
         expect(closedJobs.map((job) => job.data.userId).sort()).toEqual(
             [nonFinal, withoutRecap].sort(),
         );
@@ -347,9 +351,9 @@ describe("Recap queue selection and goal reminder (integration)", () => {
                 .filter((job) => job.data.final === true)
                 .map((job) => job.data.userId),
         ).toEqual([nonFinal]);
-        expect(
-            jobsFor(year).filter((job) => job.data.final === false),
-        ).toEqual([]);
+        expect(jobsFor(year).filter((job) => job.data.final === false)).toEqual(
+            [],
+        );
     });
 
     it("forwards the resolved year and final flag to generation", async () => {

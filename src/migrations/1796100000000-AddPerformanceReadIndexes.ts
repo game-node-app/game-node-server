@@ -1,4 +1,4 @@
-import { MigrationInterface, QueryRunner } from "typeorm";
+import type { MigrationInterface, QueryRunner } from "typeorm";
 
 /** Covers release-window collection scans and batched own-library entry lookups. */
 export class AddPerformanceReadIndexes1796100000000

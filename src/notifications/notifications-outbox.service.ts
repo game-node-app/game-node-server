@@ -4,12 +4,12 @@ import { randomUUID } from "node:crypto";
 import {
     AWARDS_MILESTONES,
     MAX_PAYLOAD_BYTES,
-    NotificationEventIntent,
     SUPPORTED_EVENT_TYPES,
     SUPPORTED_EVENT_VERSION,
 } from "./notifications.types";
 import { NotificationOutbox } from "./entity/notification-outbox.entity";
 import { EConnectionType } from "../connection/connections.constants";
+import type { NotificationEventIntent } from "./notifications.types";
 
 export class NotificationIntentValidationError extends Error {
     constructor(message: string) {
