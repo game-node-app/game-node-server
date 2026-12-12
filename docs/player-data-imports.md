@@ -285,7 +285,7 @@ for a 100-row ordered due query without reading libraries.
 
 `player_game_sync` is keyed by `(connectionId, externalGameId)` and stores the
 source account, successful checked time (including empty/unsupported outcomes),
-activity fingerprint, daily eligibility, reconciliation due time, retry timing,
+activity fingerprint, cadence eligibility, reconciliation due time, retry timing,
 and ownership. It can represent a successful empty game without any obtained row.
 Neither table infers success from the existence of obtained achievements.
 
@@ -316,8 +316,9 @@ Connection saves preserve cooldown for unchanged accounts, including settings-on
 updates. Replacing an account invalidates only its synchronization markers; deleting
 a connection cascades its state rows. Existing imported achievements/history remain.
 The new-account state is immediately eligible. Existing accounts without state get
-a deterministic UTC time slot within the next 24 hours, derived from connection
-and source-account identity; persistence prevents restart from resetting it.
+a deterministic UTC time slot within the next 24 hours (one hour for supporter
+accounts), derived from connection and source-account identity; persistence
+prevents restart from resetting it.
 Bootstrap uses pages of 100 connection identities and performs no provider calls.
 Initial game state stays unknown until a complete fetch succeeds, even when old
 obtained rows exist. Game initial work follows account bootstrap; no migration
@@ -355,7 +356,7 @@ removes freshness/admission markers and requires a conservative bootstrap if the
 new version is deployed again. Retain imported/history tables throughout; do not
 roll back additive state while a running worker or pending job depends on it.
 
-## Daily full refreshes and status
+## Full refresh cadence and status
 
 `PlayerDataQueueService` now owns the five-minute due-work tick and
 `player-data-sync` queue (`player-data-refresh` jobs). It queries the indexed
@@ -371,8 +372,11 @@ draining, and acceptance checks; remove that override or set it to `true` after
 acceptance. Onboarding admission remains available under the same durable
 policy.
 
-All current users share a 24-hour successful full-refresh interval from one policy
-constant; there are no tiers, payment checks, or premium frequency. Onboarding
+Accounts without an active entitlement keep a 24-hour successful full-refresh
+interval; supporter accounts use one hour, resolved through the same
+`BillingService.isSupporter` rule that gates other perks. `playerRefreshIntervalMs`
+in `player-sync-policy.ts` is the only cadence selector, and a billing lookup
+failure degrades to the 24-hour interval instead of failing the sync. Onboarding
 uses the same admission/cooldown as the tick. New links and changed source accounts
 are immediately eligible; settings-only updates and restarts preserve eligibility.
 Normal automatic visibility can lag by up to the tick interval plus queue/provider
@@ -385,8 +389,9 @@ snapshots. Each declared stage commits an independent success marker. A queue
 retry runs only still-due declared stages, so one failed persistence stage does
 not repeat a successful stage. A provider that does not support playtime import
 declares and runs discovery only, so no playtime stage is attempted or reported
-for it. A successful full refresh aligns the next interval to 24 hours after the
-combined completion. Failed attempts preserve earlier success timestamps; final
+for it. A successful full refresh aligns the next interval to the account's
+cadence (24 hours, or one hour for supporters) after the combined completion.
+Failed attempts preserve earlier success timestamps; final
 failures use a delayed retry of at least one hour and at least exposed Retry-After.
 
 The new full-refresh queue explicitly keeps five attempts/five-second backoff and
@@ -408,8 +413,8 @@ and a second cycle at exactly 24 hours. They assert one admitted job and one set
 stage writes per cycle, retained history with distinct job IDs, account replacement,
 and independent retry of a failed stage. The provider-boundary tests use fixtures,
 not live accounts. These checks are not measurements of provider quota headroom.
-Future premium cadence remains blocked on workload measurements and cache TTL
-review, including the retained provider caches.
+The supporter hourly cadence shares the same provider caches; measured fleet and
+provider load at that cadence, and any further cache TTL review, remain open.
 
 ## Achievement selection and reconciliation
 
@@ -417,8 +422,9 @@ Achievement work is tracked per provider connection and external game. A game is
 selected when it has no successful check, a supported activity/progress
 fingerprint changes, a previous failed/incomplete attempt reaches `retryAt`, or
 its seven-day reconciliation time is due. Successful game checks have a
-24-hour minimum interval; reconciliation is scheduled seven days after the last
-successful check. A targeted request without a fingerprint uses the `manual`
+cadence minimum interval (24 hours, or one hour for supporter accounts);
+reconciliation stays scheduled seven days after the last successful check for
+every account. A targeted request without a fingerprint uses the `manual`
 reason after the same eligibility and owner checks. Active owner leases
 deduplicate the same connection/game job.
 
@@ -435,7 +441,8 @@ Examples:
 - **Initial:** no successful per-game state exists, so the first eligible
   library scan queues an `initial` check even when playtime is missing.
 - **Active change:** a due game has a different fingerprint, so it queues an
-  `activity` check after its 24-hour minimum interval.
+  `activity` check after its cadence minimum interval (24 hours, or one hour
+  for supporters).
 - **Failed retry:** a prior failed/incomplete result remains retryable; once
   `retryAt` is due, it queues a `retry` without changing the last success time.
 - **Inactive reconciliation:** the fingerprint is unchanged, but seven days
@@ -653,16 +660,17 @@ provider/cache state, selected jobs, leaf calls, database statements, queue age,
 and outcomes before and after the change. Keep snapshots and correctness equal;
 do not compare incomplete provider results with complete imports or count cache
 hits as eliminated provider work. These fixtures assert no production savings
-percentage or provider quota headroom. Premium frequency remains unimplemented
-and requires measured fleet/provider load and a separate TTL review.
+percentage or provider quota headroom. Supporter hourly frequency is implemented;
+its measured fleet/provider load and any further cache TTL review remain open.
 
 ## Achievement reads and owner status
 
 V1/v2 obtained routes and journal playlogs return persisted obtained fields.
 Only the signed-in owner can request a background obtained refresh through a
 read; another user's public achievements remain visible without enqueue authority.
-The shared per-game admission applies the same 24-hour cooldown and pending lease
-across all owner routes. Queue rejection does not discard readable stale rows.
+The shared per-game admission applies the same cadence-based cooldown (24 hours,
+or one hour for supporters) and pending lease across all owner routes. Queue
+rejection does not discard readable stale rows.
 Available catalogue/rarity display paths retain their existing provider caches;
 they are separate from account-specific obtained refreshes.
 
@@ -832,7 +840,7 @@ success. These checks require no provider secrets or raw response bodies.
    must show the additive sync tables and observation indexes. Check that the
    importer entry retry state remains intact. Domain import history is retained.
 3. Start only the new binary with cadence still disabled. Bootstrap runs in
-   bounded pages and persists a deterministic daily spread. Inspect
+   bounded pages and persists a deterministic cadence spread. Inspect
    `SELECT MIN(nextEligibleAt), MAX(nextEligibleAt), COUNT(*) FROM player_connection_sync`
    and use the due/outcome queries above; restarting must preserve these values.
    Existing obtained rows do not prove a complete game check.
@@ -855,7 +863,8 @@ success. These checks require no provider secrets or raw response bodies.
    configuration and restart/reload by the deployment's normal procedure. Observe
    one onboarding run, a cooldown rejection, a second daily cycle, bounded backlog,
    and a controlled-clock seven-day reconciliation/14-day expiry test. Daily
-   activation is the final deployment step; paid cadence remains disabled.
+   activation is the final deployment step; supporter cadence follows the
+   entitlement automatically.
 8. For binary rollback, first disable admission/refresh ingress and stop **all**
    old and new affected workers, then inspect active/waiting jobs and drain or
    isolate incompatible payloads. Preserve local rows and pending delivery flags.
@@ -869,9 +878,9 @@ success. These checks require no provider secrets or raw response bodies.
 Connection account replacement is checked again before writes. Mixed-version
 recovery must pause scheduling and old binaries rather than relying on a new
 worker to protect a concurrently running old worker. Provider quotas, fleet size,
-and higher-frequency TTL safety remain unmeasured deployment inputs. The cold/
+and supporter-cadence TTL safety remain unmeasured deployment inputs. The cold/
 warm fixture methodology above is the baseline; no production percentage or
-premium capacity is inferred from it.
+cadence capacity is inferred from it.
 
 ## Acceptance verification and cleanup
 

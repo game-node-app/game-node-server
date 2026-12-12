@@ -105,7 +105,7 @@ test("the due tick pages 1,001 rows and continues after an enqueue failure", asy
     expect(state.due).toHaveBeenCalledTimes(12);
 });
 
-test("all sources share a daily successful interval and invalid sources fail before database access", async () => {
+test("the default successful interval is daily and invalid sources fail before database access", async () => {
     expect(PLAYER_REFRESH_INTERVAL_MS).toBe(86400000);
     const state = new PlayerSyncStateService({} as any);
     await expect(
