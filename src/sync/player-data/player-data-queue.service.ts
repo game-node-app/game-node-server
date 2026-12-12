@@ -33,6 +33,7 @@ export class PlayerDataQueueService implements OnModuleInit {
         await this.state.initializeExisting(
             connection.id,
             connection.sourceUserId,
+            userId,
         );
         const owner = await this.state.claim(
             connection.id,

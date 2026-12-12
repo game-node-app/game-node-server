@@ -8,11 +8,13 @@ import { TypeOrmModule } from "@nestjs/typeorm";
 import { PlayerConnectionSync } from "./entity/player-connection-sync.entity";
 import { PlayerGameSync } from "./entity/player-game-sync.entity";
 import { ConnectionProviderModule } from "../../connection/connection-provider.module";
+import { BillingModule } from "../../billing/billing.module";
 
 @Module({
     imports: [
         ConfigModule,
         ConnectionProviderModule,
+        BillingModule,
         BullModule.registerQueue({
             name: PLAYER_DATA_QUEUE,
             defaultJobOptions: {
