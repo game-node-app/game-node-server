@@ -1,11 +1,10 @@
-import { ReportHandleAction } from "../report.constants";
-import { IsBoolean, IsEnum, IsNotEmpty } from "class-validator";
+import { ReportContentAction, ReportUserAction } from "../report.constants";
+import { IsEnum } from "class-validator";
 
 export class HandleReportRequestDto {
-    @IsNotEmpty()
-    @IsEnum(ReportHandleAction)
-    action: ReportHandleAction;
-    @IsNotEmpty()
-    @IsBoolean()
-    deleteReportedContent: boolean = true;
+    @IsEnum(ReportContentAction)
+    contentAction: ReportContentAction;
+
+    @IsEnum(ReportUserAction)
+    userAction: ReportUserAction;
 }

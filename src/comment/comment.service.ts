@@ -6,7 +6,7 @@ import {
     Optional,
 } from "@nestjs/common";
 import { ReviewComment } from "./entity/review-comment.entity";
-import { DataSource, IsNull, Repository } from "typeorm";
+import { DataSource, EntityManager, IsNull, Repository } from "typeorm";
 import { CreateCommentDto } from "./dto/create-comment.dto";
 import {
     CommentSourceToStatisticsSource,
@@ -508,9 +508,14 @@ export class CommentService {
             );
     }
 
-    async delete(userId: string, commentId: string, dto: DeleteCommentDto) {
+    async delete(
+        userId: string,
+        commentId: string,
+        dto: DeleteCommentDto,
+        manager?: EntityManager,
+    ) {
         const targetRepository = this.getTargetRepository(dto.sourceType);
-        await this.dataSource.transaction(async (manager) => {
+        const exec = async (manager: EntityManager) => {
             const repository = manager.getRepository(targetRepository.target);
             const comment = await repository.findOne({
                 where: { profileUserId: userId, id: commentId } as any,
@@ -532,6 +537,8 @@ export class CommentService {
                     manager,
                 );
             }
-        });
+        };
+        if (manager) await exec(manager);
+        else await this.dataSource.transaction(exec);
     }
 }

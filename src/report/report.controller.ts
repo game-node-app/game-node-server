@@ -19,6 +19,7 @@ import { PaginationInterceptor } from "../interceptor/pagination.interceptor";
 import { PaginatedReportResponseDto } from "./dto/paginated-report-response.dto";
 import { FindLatestReportRequestDto } from "./dto/find-report-request.dto";
 import { HandleReportRequestDto } from "./dto/handle-report-request.dto";
+import { ReportDetailDto } from "./dto/report-response.dto";
 import type { SessionContainer } from "../auth/session.decorator";
 
 @Controller("report")
@@ -38,8 +39,11 @@ export class ReportController {
     }
 
     @Get(":id")
+    @ApiOkResponse({
+        type: ReportDetailDto,
+    })
     async findOneById(@Param("id") reportId: number) {
-        return this.reportService.findOneByIdOrFail(reportId);
+        return this.reportService.findDetailById(reportId);
     }
 
     @Post()

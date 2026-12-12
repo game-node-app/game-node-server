@@ -122,8 +122,15 @@ export class NotificationGuildBountyTargetDto {
 
 export class NotificationTextPreviewDto {
     @ApiProperty({ maxLength: 240 }) text: string;
-    @ApiPropertyOptional({ enum: ["alert", "suspension", "ban"] })
+    @ApiPropertyOptional({
+        enum: ["alert", "suspension", "ban", "content_removed"],
+    })
     action?: string;
+    @ApiPropertyOptional({
+        description:
+            "Whether the moderation outcome removed content, for moderation alerts",
+    })
+    contentRemoved?: boolean;
     @ApiPropertyOptional({ maxLength: 240 }) reason?: string;
     @ApiPropertyOptional({ description: "Goal target, for goal reminders" })
     target?: number;

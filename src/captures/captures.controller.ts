@@ -49,7 +49,6 @@ import {
     PaginatedCaptureFeedResponseDto,
     PaginatedCapturesResponseDto,
     PaginatedSavedCapturesResponseDto,
-    ReportCaptureDto,
     SteamImportPreviewQueryDto,
     SteamImportPreviewResponseDto,
     UpdateCaptureDto,
@@ -59,7 +58,6 @@ import {
 import {
     CaptureCommentRemovedResponseDto,
     CaptureLikeResponseDto,
-    CaptureReportReceiptResponseDto,
     CaptureSaveResponseDto,
     CaptureSpoilerFlagResponseDto,
     FindCaptureCommentsQueryDto,
@@ -336,16 +334,5 @@ export class CapturesController {
         @Param("id") id: string,
     ) {
         return this.capturesService.flagSpoiler(session.getUserId(), id);
-    }
-
-    @Post(":id/report")
-    @HttpCode(HttpStatus.OK)
-    @ApiOkResponse({ type: CaptureReportReceiptResponseDto })
-    async reportCapture(
-        @Session() session: SessionContainer,
-        @Param("id") id: string,
-        @Body() dto: ReportCaptureDto,
-    ) {
-        return this.capturesService.reportCapture(session.getUserId(), id, dto);
     }
 }

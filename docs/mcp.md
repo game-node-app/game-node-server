@@ -256,8 +256,8 @@ returns `{ "applied": false, "preview": ... }`, recording the audit row as
   `revoke_user_sessions`, `remove_awards_category_suggestion`,
   `delete_blog_article`.
 - Conditional:
-  - `handle_report` when the action is `suspend` or `ban`, or when
-    `delete_reported_content` is true (the default).
+  - `handle_report` when `content_action` is `remove` or `user_action` is
+    `suspend` or `ban`.
   - `manage_achievement_definition` and `manage_achievement_event` when the
     action is `delete`.
   - `submit_external_game_mapping` when replacing a curated or agent mapping to
@@ -278,8 +278,8 @@ These checks run in the handlers, before any write:
 
 - `lock_out_user` refuses the acting user's own id.
 - `set_user_roles` refuses the acting user's own id and an empty role list.
-- `handle_report` refuses a report the acting user filed, a report targeting the
-  acting user, and deleting the acting user's own reported content.
+- `handle_report` refuses a target whose open reports include one the acting
+  user filed, and content authored by the acting user.
 - `update_my_profile`, comments, reviews and posts are scoped to the acting
   user's own rows.
 - `revoke_user_sessions` signs a user out; it is not a lockout and is not
