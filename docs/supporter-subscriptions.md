@@ -2,8 +2,9 @@
 
 Server-side Stripe subscription for the `supporter` plan. The Better Auth Stripe plugin owns
 customer creation, Checkout, webhook verification and the `subscription` table; `BillingModule`
-exposes the GameNode API and entitlement. Client UI, the supporter badge and feature gating are
-separate changes.
+exposes the GameNode API and entitlement. Client UI, the supporter badge and other visible
+benefits are separate changes; entitlement already drives server-side behavior such as the
+player-sync cadence.
 
 ## Plan and prices
 
@@ -21,6 +22,15 @@ the final total.
 `GET /v1/billing/offers` selects BRL from `CF-IPCountry: BR`, then from a `pt*` `Accept-Language`,
 then USD. Checkout uses the same rule and sends the selected currency to Stripe; Stripe Checkout
 does not localize a multi-currency Price on its own.
+
+## Player sync benefit
+
+Active supporters get an hourly player sync instead of the standard 24-hour cadence: the same
+full refresh (playtime plus library discovery) and per-game achievement checks. Seven-day
+achievement reconciliation and the admission/ownership rules are unchanged for everyone.
+Entitlement is the same `BillingService.isSupporter` rule used elsewhere; if the billing lookup
+fails, the sync falls back to the 24-hour cadence instead of failing. See
+`docs/player-data-imports.md` for the scheduling policy and its operational bounds.
 
 ## Environment
 
