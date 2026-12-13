@@ -30,19 +30,21 @@ FROM "default" s JOIN r ON s.trace_id = r.trace_id WHERE s.span_kind = '3'
 GROUP BY s.operation_name, s.server_address, substr(s.db_query_text, 1, 200) ORDER BY sum(s.duration) DESC
 ```
 
-Repeated queries inside one request or job (N+1):
+Repeated queries inside one handler or job run (N+1). Group by the parent span, not only the trace: every run of a
+repeating job (notification relay, statistics projection) shares the trace of the call that scheduled it.
 
 ```sql
-SELECT trace_id, substr(db_query_text, 1, 200) AS query, count(*) AS n, round(sum(duration) / 1000) AS total_ms
+SELECT trace_id, reference_parent_span_id, substr(db_query_text, 1, 200) AS query, count(*) AS n,
+       round(sum(duration) / 1000) AS total_ms
 FROM "default" WHERE db_query_text IS NOT NULL
-GROUP BY trace_id, substr(db_query_text, 1, 200) HAVING count(*) >= 10 ORDER BY n DESC
+GROUP BY trace_id, reference_parent_span_id, substr(db_query_text, 1, 200) HAVING count(*) >= 10 ORDER BY n DESC
 ```
 
-Background jobs:
+Background jobs (a failed job has a `job failed` event with the reason; its `span_status` stays `UNSET`):
 
 ```sql
 SELECT operation_name, count(*) AS n, round(approx_percentile_cont(duration, 0.95) / 1000) AS p95_ms,
-       sum(CASE WHEN span_status = 'ERROR' THEN 1 ELSE 0 END) AS failed
+       sum(CASE WHEN events LIKE '%job failed%' THEN 1 ELSE 0 END) AS failed
 FROM "default" WHERE span_kind = '5' GROUP BY operation_name ORDER BY p95_ms DESC
 ```
 
@@ -75,7 +77,7 @@ Local dev and tests leave the endpoint unset, so the SDK and BullMQ telemetry st
   BullMQ uses its [official telemetry adapter](https://docs.bullmq.io/guide/telemetry/getting-started)
   in the shared Nest configuration, so every registered queue and worker participates. Trace context
   and sampling decisions travel with jobs, connecting requests to background processing and its
-  MySQL/HTTP calls. Scheduled jobs without a parent start their own sampled traces.
+  MySQL/HTTP calls. Runs of a repeating job all join the trace that scheduled it.
   Job failures appear as `job failed` events on processing spans.
 - **Bun:** the production runtime needs two workarounds in `src/tracing.ts`. `https` has to load before `http`,
   or incoming requests get no span; and native `fetch` (used by psn-api, Better Auth and Stripe) is wrapped by
