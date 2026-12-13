@@ -103,6 +103,7 @@ async function bootstrap() {
 
     app.useStaticAssets(publicImagesDir, {
         prefix: "/v1/public",
+        maxAge: "30d",
     });
 
     await app.listen(process.env.SERVER_PORT || 5000);
