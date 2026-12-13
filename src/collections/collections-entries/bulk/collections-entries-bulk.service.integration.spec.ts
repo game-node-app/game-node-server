@@ -297,6 +297,8 @@ describe("CollectionsEntriesBulkService (MySQL)", () => {
             collections,
             libraryAccess,
             achievements as any,
+            levels as any,
+            activities as any,
             notifications as any,
             guild as any,
         );

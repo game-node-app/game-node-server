@@ -10,7 +10,9 @@ import {
 import { UpdateProfileDto } from "./dto/update-profile.dto";
 import { InjectRepository } from "@nestjs/typeorm";
 import { Profile } from "./entities/profile.entity";
-import { In, Repository } from "typeorm";
+import { In, Not, Repository } from "typeorm";
+import { UserOnboarding } from "../onboarding/entities/user-onboarding.entity";
+import { isDuplicateProfileKeyError } from "./profile-errors";
 import { ProfileAvatar } from "./entities/profile-avatar.entity";
 import { generateUsername } from "unique-username-generator";
 import {
@@ -28,6 +30,21 @@ import { cleanupStatisticsProfile } from "../statistics/statistics-target.reposi
 import { LIBRARY_VISIBILITY_RANK } from "../libraries/library-visibility.constants";
 import { ContentTranslationQueueService } from "../translation/content-translation-queue.service";
 import { ContentTranslationSourceType } from "../translation/translation.registry";
+import {
+    isReservedProfileSlug,
+    PROFILE_USERNAME_MAX_LENGTH,
+    PROFILE_USERNAME_MIN_LENGTH,
+    toProfileSlug,
+} from "./profile-slug";
+import type { SlugAvailabilityDto } from "./dto/slug-availability.dto";
+import { length } from "class-validator";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** A generated candidate can lose a rare race for its username or address; retry it this often. */
+const PROFILE_CREATE_ATTEMPTS = 5;
+/** Username changes in the first 7 days of a profile neither check nor start the cooldown. */
+const USERNAME_COOLDOWN_GRACE_MS = 7 * DAY_MS;
+const USERNAME_COOLDOWN_MS = 30 * DAY_MS;
 
 @Injectable()
 export class ProfileService {
@@ -47,22 +64,50 @@ export class ProfileService {
     ) {}
 
     /**
-     * Called at initial user registration
+     * Called at initial user registration: the profile and its onboarding state are created or
+     * neither, so a retried sign-in can never see a profile that skipped onboarding forever.
      * @param userId
      */
     async create(userId: string) {
-        let usernameInUse = true;
-        let placeholderUsername = "";
-        while (usernameInUse) {
-            placeholderUsername = generateUsername("-", 4, 20);
-            usernameInUse = await this.existsByUserName(placeholderUsername);
+        for (let attempt = 1; attempt <= PROFILE_CREATE_ATTEMPTS; attempt++) {
+            const username = generateUsername("-", 4, 20);
+            const slug = toProfileSlug(username);
+            // Two unique keys may be taken: the username and the address derived from it.
+            const candidateInUse =
+                (await this.existsByUserName(username)) ||
+                (slug !== null &&
+                    (isReservedProfileSlug(slug) ||
+                        (await this.existsBySlug(slug))));
+            if (candidateInUse) continue;
+
+            try {
+                await this.profileRepository.manager.transaction(
+                    async (manager) => {
+                        await manager
+                            .getRepository(Profile)
+                            .insert({ userId, username, slug });
+                        await manager
+                            .getRepository(UserOnboarding)
+                            .createQueryBuilder()
+                            .insert()
+                            .into(UserOnboarding)
+                            .values({ profileUserId: userId, focusModes: [] })
+                            .orIgnore()
+                            .execute();
+                    },
+                );
+                return;
+            } catch (error) {
+                if (!isDuplicateProfileKeyError(error)) throw error;
+                // The user's own profile: a concurrent init won, onboarding row included.
+                if (await this.existsByUserId(userId)) return;
+            }
         }
 
-        const profile = this.profileRepository.create({
-            userId: userId,
-            username: placeholderUsername,
-        });
-        await this.profileRepository.insert(profile);
+        throw new HttpException(
+            "Could not create a profile",
+            HttpStatus.INTERNAL_SERVER_ERROR,
+        );
     }
 
     private async storeImage(
@@ -213,6 +258,58 @@ export class ProfileService {
         });
     }
 
+    /** Public profile read by its address; the column's collation makes the lookup case-insensitive. */
+    async findOneBySlugOrFail(slug: string) {
+        const profile = await this.profileRepository.findOne({
+            where: { slug },
+            relations: { avatar: true, banner: true },
+        });
+        if (!profile) {
+            throw new HttpException("Profile not found", HttpStatus.NOT_FOUND);
+        }
+        return profile;
+    }
+
+    /**
+     * Live check for the onboarding identity step: the viewer's own username is available, and an
+     * out-of-rule length is reported instead of thrown so every keystroke can ask.
+     */
+    async checkSlugAvailability(
+        userId: string,
+        username: string,
+    ): Promise<SlugAvailabilityDto> {
+        // `update` stores this username unchanged, so its stored address is what the user keeps.
+        const ownProfile = await this.profileRepository.findOne({
+            where: { userId },
+        });
+        if (ownProfile?.username === username) {
+            return { available: true, slug: ownProfile.slug, reason: null };
+        }
+
+        const slug = toProfileSlug(username);
+        // Same predicate as the @Length on the update DTO: surrogate pairs count as one character.
+        if (
+            !length(
+                username,
+                PROFILE_USERNAME_MIN_LENGTH,
+                PROFILE_USERNAME_MAX_LENGTH,
+            )
+        ) {
+            return { available: false, slug, reason: "invalid" };
+        }
+        if (isReservedProfileSlug(slug)) {
+            return { available: false, slug, reason: "reserved" };
+        }
+        // Two unique-key lookups: an OR of both with `userId <>` makes MySQL scan every profile.
+        const [usernameTaken, slugTaken] = await Promise.all([
+            this.existsByUserName(username, userId),
+            slug ? this.existsBySlug(slug, userId) : false,
+        ]);
+        return usernameTaken || slugTaken
+            ? { available: false, slug, reason: "taken" }
+            : { available: true, slug, reason: null };
+    }
+
     /** Batch counterpart of `findOneById`; missing ids are simply not returned. */
     async findManyByIds(userIds: string[]): Promise<Profile[]> {
         if (userIds.length === 0) return [];
@@ -236,10 +333,24 @@ export class ProfileService {
         return profile;
     }
 
-    private async existsByUserName(username: string) {
+    private async existsByUserName(username: string, excludeUserId?: string) {
         return await this.profileRepository.exists({
             where: {
                 username,
+                ...(excludeUserId ? { userId: Not(excludeUserId) } : {}),
+            },
+        });
+    }
+
+    private async existsByUserId(userId: string) {
+        return await this.profileRepository.exists({ where: { userId } });
+    }
+
+    private async existsBySlug(slug: string, excludeUserId?: string) {
+        return await this.profileRepository.exists({
+            where: {
+                slug,
+                ...(excludeUserId ? { userId: Not(excludeUserId) } : {}),
             },
         });
     }
@@ -253,9 +364,12 @@ export class ProfileService {
             );
         }
 
-        if (updateProfileDto.username) {
+        // Resending the current username is not a change: it must not start the cooldown again.
+        const requestedUsername = updateProfileDto.username;
+        if (requestedUsername && requestedUsername !== profile.username) {
             const usernameInUse = await this.existsByUserName(
-                updateProfileDto.username,
+                requestedUsername,
+                userId,
             );
             if (usernameInUse) {
                 throw new HttpException(
@@ -263,21 +377,36 @@ export class ProfileService {
                     HttpStatus.BAD_REQUEST,
                 );
             }
-            if (profile.usernameLastUpdatedAt) {
-                const thirtyDaysAgo = new Date();
-                thirtyDaysAgo.setDate(-30);
-                if (
-                    profile.usernameLastUpdatedAt.getTime() >
-                    thirtyDaysAgo.getTime()
-                ) {
-                    throw new HttpException(
-                        "Username updated in the last 30 days. Please try again later.",
-                        HttpStatus.BAD_REQUEST,
-                    );
-                }
+            const slug = toProfileSlug(requestedUsername);
+            if (isReservedProfileSlug(slug)) {
+                throw new HttpException(
+                    "This username is reserved.",
+                    HttpStatus.BAD_REQUEST,
+                );
             }
-            profile.username = updateProfileDto.username;
-            profile.usernameLastUpdatedAt = new Date();
+            if (slug && (await this.existsBySlug(slug, userId))) {
+                throw new HttpException(
+                    "The profile address of this username is already taken",
+                    HttpStatus.BAD_REQUEST,
+                );
+            }
+            const inGrace =
+                Date.now() <
+                profile.createdAt?.getTime() + USERNAME_COOLDOWN_GRACE_MS;
+            if (
+                !inGrace &&
+                profile.usernameLastUpdatedAt &&
+                profile.usernameLastUpdatedAt.getTime() >
+                    Date.now() - USERNAME_COOLDOWN_MS
+            ) {
+                throw new HttpException(
+                    "Username updated in the last 30 days. Please try again later.",
+                    HttpStatus.BAD_REQUEST,
+                );
+            }
+            profile.username = requestedUsername;
+            profile.slug = slug;
+            if (!inGrace) profile.usernameLastUpdatedAt = new Date();
         }
         profile.bio = updateProfileDto.bio ?? profile.bio;
         profile.customCoverMode =
@@ -290,7 +419,18 @@ export class ProfileService {
         profile.libraryVisibility =
             libraryVisibility ?? profile.libraryVisibility;
 
-        await this.profileRepository.save(profile);
+        try {
+            await this.profileRepository.save(profile);
+        } catch (error) {
+            // A concurrent profile took the same username or address between the checks above.
+            if (isDuplicateProfileKeyError(error)) {
+                throw new HttpException(
+                    "A profile with the same username already exists",
+                    HttpStatus.BAD_REQUEST,
+                );
+            }
+            throw error;
+        }
 
         if (updateProfileDto.bio !== undefined)
             void this.contentTranslationQueue.enqueue(

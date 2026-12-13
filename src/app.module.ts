@@ -42,6 +42,7 @@ import { DataSource } from "typeorm";
 import { AwardsModule } from "./awards/awards.module";
 import { UserAccountModule } from "./user/user-account/user-account.module";
 import { PreferredPlatformModule } from "./preferred-platform/preferred-platform.module";
+import { OnboardingModule } from "./onboarding/onboarding.module";
 import { LoggerModule } from "nestjs-pino";
 import { RecapModule } from "./recap/recap.module";
 import { SearchModule } from "./search/search.module";
@@ -231,6 +232,7 @@ import type { MiddlewareConsumer, NestModule } from "@nestjs/common";
         AwardsModule,
         UserAccountModule,
         PreferredPlatformModule,
+        OnboardingModule,
         RecapModule,
         SearchModule,
         PlayerDataWorkerModule,
