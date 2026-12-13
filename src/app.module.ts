@@ -76,7 +76,17 @@ import type { MiddlewareConsumer, NestModule } from "@nestjs/common";
         }),
         // Without ScheduleModule the @Cron/@Interval decorators stay inert.
         ...(RUNS_BACKGROUND_WORK ? [ScheduleModule.forRoot()] : []),
-        LoggerModule.forRoot(),
+        LoggerModule.forRoot({
+            pinoHttp: {
+                // Session credentials must not reach stdout or the log store.
+                redact: [
+                    "req.headers.authorization",
+                    "req.headers.cookie",
+                    'res.headers["set-cookie"]',
+                    'res.headers["set-auth-token"]',
+                ],
+            },
+        }),
         AuthModule,
         HealthModule,
         TypeOrmModule.forRootAsync({
