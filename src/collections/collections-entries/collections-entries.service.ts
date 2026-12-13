@@ -778,6 +778,14 @@ export class CollectionsEntriesService {
         const upsertedEntry =
             await this.collectionEntriesRepository.save(updatedPartialEntity);
 
+        // History outlives deleted entries, so re-adding a game earns nothing. Read before appending.
+        const isFirstManualAdd =
+            !possibleExistingEntry &&
+            source === "manual" &&
+            !(await this.statusHistoryRepository().existsBy({
+                libraryUserId: userId,
+                gameId,
+            }));
         const previousStatus = possibleExistingEntry?.status ?? null;
         const statusChanged =
             !possibleExistingEntry ||
@@ -826,7 +834,7 @@ export class CollectionsEntriesService {
             );
         }
 
-        if (!possibleExistingEntry) {
+        if (isFirstManualAdd) {
             this.levelService.registerLevelExpIncreaseActivity(
                 userId,
                 LevelIncreaseActivities.COLLECTION_ENTRY_CREATED,
