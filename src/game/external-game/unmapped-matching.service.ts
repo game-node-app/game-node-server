@@ -96,10 +96,12 @@ export function classifyTitleMatch(
 export function compareCandidates(
     a: UnmappedCandidateDraft,
     b: UnmappedCandidateDraft,
+    ratingCounts: ReadonlyMap<number, number>,
 ): number {
     return (
         MATCH_RANK[a.match] - MATCH_RANK[b.match] ||
         b.ownersOwning - a.ownersOwning ||
+        (ratingCounts.get(b.gameId) ?? 0) - (ratingCounts.get(a.gameId) ?? 0) ||
         a.gameId - b.gameId
     );
 }
@@ -107,6 +109,7 @@ export function compareCandidates(
 /** Merges drafts by game id, keeping the strongest match and the largest owner count. */
 export function mergeCandidates(
     drafts: readonly UnmappedCandidateDraft[],
+    ratingCounts: ReadonlyMap<number, number>,
 ): UnmappedCandidateDraft[] {
     const merged = new Map<number, UnmappedCandidateDraft>();
     for (const draft of drafts) {
@@ -122,7 +125,9 @@ export function mergeCandidates(
         if (MATCH_RANK[draft.match] < MATCH_RANK[existing.match])
             existing.match = draft.match;
     }
-    return [...merged.values()].sort(compareCandidates);
+    return [...merged.values()].sort((a, b) =>
+        compareCandidates(a, b, ratingCounts),
+    );
 }
 
 interface OwnerOverlapRow {
@@ -221,11 +226,18 @@ export class UnmappedMatchingService {
             this.findGames(gameIds),
             this.findMappings(gameIds),
         ]);
+        const ratingCounts = new Map(
+            [...games].map(([id, game]) => [
+                id,
+                game.totalRatingCount ?? game.aggregatedRatingCount ?? 0,
+            ]),
+        );
 
         for (const entry of entries) {
             const context = contexts.get(entry.id)!;
             context.suggestedGames = mergeCandidates(
                 draftsByEntry.get(entry.id) ?? [],
+                ratingCounts,
             )
                 .slice(0, MAX_SUGGESTED_GAMES)
                 .flatMap((draft) => {
@@ -303,6 +315,8 @@ export class UnmappedMatchingService {
                 name: true,
                 category: true,
                 firstReleaseDate: true,
+                totalRatingCount: true,
+                aggregatedRatingCount: true,
             },
             where: { id: In(gameIds) },
         });

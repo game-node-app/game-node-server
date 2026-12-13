@@ -71,6 +71,7 @@ function collectionFixture(result: [Game[], number] = [[], 0]) {
         "addSelect",
         "leftJoinAndSelect",
         "orderBy",
+        "addOrderBy",
         "offset",
         "limit",
         "whereInIds",
@@ -177,6 +178,17 @@ describe("GameRepositoryService.findGamesByCollectionType", () => {
         expected.setUTCHours(0, 0, 0, 0);
         expect(from.getTime()).toBe(expected.getTime());
         expect(findBound(query, "<= :to")).toBeUndefined();
+        expect(query.orderBy).toHaveBeenCalledWith(
+            "game.firstReleaseDate",
+            "ASC",
+        );
+        expect(query.addOrderBy.mock.calls).toEqual([
+            [
+                "COALESCE(game.totalRatingCount, game.aggregatedRatingCount, 0)",
+                "DESC",
+            ],
+            ["game.id", "ASC"],
+        ]);
     });
 
     it("applies provided bounds inclusively", async () => {

@@ -3411,6 +3411,7 @@ export class CapturesService {
             name: string;
             searchName: string;
             coverUrl: string | null;
+            ratingCount: number;
         }[] = [];
 
         for (
@@ -3429,6 +3430,10 @@ export class CapturesService {
                 .select("game.id", "id")
                 .addSelect("game.name", "name")
                 .addSelect("game.searchName", "searchName")
+                .addSelect(
+                    "COALESCE(game.totalRatingCount, game.aggregatedRatingCount, 0)",
+                    "ratingCount",
+                )
                 .addSelect("cover.url", "coverUrl")
                 .where("entry.libraryUserId = :userId", { userId })
                 .andWhere(
@@ -3447,6 +3452,7 @@ export class CapturesService {
                 name: string;
                 searchName: string;
                 coverUrl: string | null;
+                ratingCount: string | number;
             }>();
             for (const row of rows) {
                 candidates.push({
@@ -3454,12 +3460,17 @@ export class CapturesService {
                     name: row.name,
                     searchName: (row.searchName ?? "").toLowerCase(),
                     coverUrl: igdbCoverUrl(row.coverUrl ?? undefined),
+                    ratingCount: Number(row.ratingCount),
                 });
             }
         }
 
         if (candidates.length === 0) return result;
-        candidates.sort((left, right) => left.name.length - right.name.length);
+        candidates.sort(
+            (left, right) =>
+                left.name.length - right.name.length ||
+                right.ratingCount - left.ratingCount,
+        );
 
         for (const { raw, normalized } of pairs) {
             const best = candidates.find((candidate) =>

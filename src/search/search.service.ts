@@ -91,6 +91,7 @@ export interface ManticoreSearchRequest {
     options: {
         max_matches: number;
         ranker?: string;
+        field_weights?: Record<string, number>;
     };
 }
 
@@ -145,11 +146,18 @@ const GAME_ALIAS_BOUNDARY_TOKEN = "gnaliasboundary" as const;
 const USER_MATCH_FIELD = "username" as const;
 const MAX_MATCHES_WINDOW = SEARCH_MAX_OFFSET + SEARCH_MAX_LIMIT;
 const DECIMAL_ID_REGEX = /^\d+$/;
+// The title is always first in `exact_names`, so position 1 there is a title match (1e9); later positions are aliases (5e8).
+// The field weights only identify `exact_names` inside the ranker; they do not affect text relevance.
+const GAME_FIELD_WEIGHTS = {
+    [GAME_EXACT_MATCH_FIELD]: 2,
+    [GAME_MATCH_FIELD]: 1,
+};
 const GAME_RANKER =
-    "expr(IF(field_mask & 1, 1000000000, 0) + sum(lcs*user_weight)*1000 + bm25)";
-const EXACT_MATCH_EXPRESSION = "IF(WEIGHT() >= 1000000000, 1, 0)";
-const TEXT_RELEVANCE_EXPRESSION =
-    "IF(WEIGHT() >= 1000000000, WEIGHT() - 1000000000, WEIGHT())";
+    "expr(IF(field_mask & 1, IF(sum((user_weight>1)*(min_hit_pos==1))>0, 1000000000, 500000000), 0) + sum(lcs)*1000 + bm25)";
+// IGDB lists popular titles as aliases of unrated fan games and mods, so an alias needs a rating to count as exact.
+const EXACT_MATCH_EXPRESSION =
+    "IF(WEIGHT() >= 1000000000 OR (WEIGHT() >= 500000000 AND total_rating_count > 0), 1, 0)";
+const TEXT_RELEVANCE_EXPRESSION = "WEIGHT() % 500000000";
 
 export function normalizeGameSearchQuery(query: string): string {
     return query
@@ -566,7 +574,12 @@ export class SearchService {
                 : {}),
             options: {
                 max_matches: MAX_MATCHES_WINDOW,
-                ...(normalizedQuery.length > 0 ? { ranker: GAME_RANKER } : {}),
+                ...(normalizedQuery.length > 0
+                    ? {
+                          ranker: GAME_RANKER,
+                          field_weights: GAME_FIELD_WEIGHTS,
+                      }
+                    : {}),
             },
         };
     }
