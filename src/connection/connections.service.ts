@@ -383,6 +383,32 @@ export class ConnectionsService {
         return toDto(saved);
     }
 
+    /**
+     * Manual retry after a failed sync, e.g. once the user fixed their Steam privacy settings.
+     * A healthy connection, a live run or one needing reauthorization does not enqueue again.
+     */
+    public async retrySync(
+        userId: string,
+        type: EConnectionType,
+    ): Promise<void> {
+        const connection = await this.findOneByUserIdAndTypeOrFail(
+            userId,
+            type,
+        );
+        if (connection.authStatus === EConnectionAuthStatus.REAUTH_REQUIRED) {
+            throw new HttpException(
+                "Connection requires reauthorization",
+                HttpStatus.BAD_REQUEST,
+            );
+        }
+        const shouldEnqueue = await this.syncState.resetFailed(
+            connection.id,
+            connection.sourceUserId,
+        );
+        if (shouldEnqueue)
+            await this.playtimeWatchService.registerJob(userId, type);
+    }
+
     public async delete(userId: string, id: number) {
         const connection = await this.findOneById(id);
 
