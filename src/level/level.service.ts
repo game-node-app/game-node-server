@@ -1,4 +1,4 @@
-import { HttpException, Injectable, Logger } from "@nestjs/common";
+import { HttpException, Injectable } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { UserLevel } from "./entities/user-level.entity";
 import { EntityManager, Repository } from "typeorm";
@@ -10,7 +10,6 @@ import {
 
 @Injectable()
 export class LevelService {
-    private readonly logger = new Logger(LevelService.name);
     private readonly currentMaximumLevel = 50;
     /**
      * The base amount to multiply the current user-level requirement when a user levels up
@@ -64,11 +63,10 @@ export class LevelService {
     }
 
     /**
-     * @param manager - when given, exp is persisted in its transaction
+     * @param manager - must be in a transaction: the row lock keeps concurrent grants from overwriting each other
      */
-    async increaseExp(userId: string, amount: number, manager?: EntityManager) {
-        const repository =
-            manager?.getRepository(UserLevel) ?? this.userLevelRepository;
+    async increaseExp(userId: string, amount: number, manager: EntityManager) {
+        const repository = manager.getRepository(UserLevel);
         const userLevelEntity = await this.findOneOrCreateByUserId(
             userId,
             repository,
@@ -100,23 +98,16 @@ export class LevelService {
         await repository.save(updatedUserLevelEntity);
     }
 
-    registerLevelExpIncreaseActivity(
+    async registerLevelExpIncreaseActivity(
         userId: string,
         activity: LevelIncreaseActivities,
+        manager: EntityManager,
     ) {
-        const activityIncreaseAmount =
-            LevelActivitiesToIncreaseAmountMap[activity];
-        if (activityIncreaseAmount == undefined) {
-            throw new Error(
-                `Invalid activity when registering level increase: '${activity}' not valid.`,
-            );
-        }
-
-        this.increaseExp(userId, activityIncreaseAmount)
-            .then()
-            .catch((err) => {
-                this.logger.error(err);
-            });
+        await this.increaseExp(
+            userId,
+            LevelActivitiesToIncreaseAmountMap[activity],
+            manager,
+        );
     }
 
     /**
