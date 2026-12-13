@@ -634,6 +634,12 @@ export class GameRepositoryService {
             })
             .andWhere("game.firstReleaseDate >= :from", { from })
             .orderBy("game.firstReleaseDate", "ASC")
+            // Many games share a date (e.g. year-end placeholders); ID keeps pages stable.
+            .addOrderBy(
+                "COALESCE(game.totalRatingCount, game.aggregatedRatingCount, 0)",
+                "DESC",
+            )
+            .addOrderBy("game.id", "ASC")
             .offset(skip)
             .limit(take);
 
