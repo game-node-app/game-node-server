@@ -2,6 +2,7 @@ import {
     Body,
     Controller,
     Get,
+    Header,
     Param,
     ParseIntPipe,
     Put,
@@ -30,6 +31,7 @@ export class RecapController {
      * Returns the current Recap year, its phase and its opening and closing dates.
      */
     @Get("current")
+    @Header("Cache-Control", "public, max-age=60, stale-while-revalidate=300")
     public async getCurrentRecap() {
         return this.recapWindowService.getCurrentRecap();
     }
