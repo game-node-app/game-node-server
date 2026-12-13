@@ -1,0 +1,38 @@
+# Trace and log store. Its own Coolify service ("openobserve"), so changing it never restarts Redis, Manticore or the CMS.
+# Reachable from app containers as http://openobserve:5080 and from the VPS itself on 127.0.0.1:5080; never public.
+# Coolify keeps its own copy of this file: apply changes there too. See docs/observability.md.
+services:
+  openobserve:
+    image: openobserve/openobserve:v1.2.0
+    environment:
+      # Only read on the first start, when the data volume is empty.
+      # Coolify generates the SERVICE_* value.
+      ZO_ROOT_USER_EMAIL: openobserve@gamenode.app
+      ZO_ROOT_USER_PASSWORD: ${SERVICE_PASSWORDWITHSYMBOLS_OPENOBSERVE}
+      ZO_DATA_DIR: /data
+      ZO_TELEMETRY: "false"
+      ZO_MMDB_DISABLE_DOWNLOAD: "true"
+      ZO_COMPACT_DATA_RETENTION_DAYS: 14
+      # Keeps `req`/`res` as JSON text; flattened, every header or query param a bot invents becomes a column.
+      ZO_INGEST_FLATTEN_LEVEL: 1
+      # In MB. The defaults are shares of the host's memory, not of mem_limit.
+      ZO_MEMORY_CACHE_MAX_SIZE: 256
+      ZO_MEMORY_CACHE_DATAFUSION_MAX_SIZE: 512
+      ZO_MEM_TABLE_MAX_SIZE: 256
+    volumes:
+      - openobserve-data:/data
+    ports:
+      - "127.0.0.1:5080:5080"
+    networks:
+      gamenode:
+        aliases: [openobserve]
+    cpus: 2
+    mem_limit: 1536m
+    restart: unless-stopped
+
+networks:
+  gamenode:
+    external: true
+
+volumes:
+  openobserve-data:
