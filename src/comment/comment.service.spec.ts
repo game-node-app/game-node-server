@@ -326,6 +326,119 @@ describe("CommentService read visibility", () => {
         ).resolves.toEqual([[{ id: "c-rev" }], 1]);
         expect(query).not.toHaveBeenCalled();
     });
+
+    it("filters activity comment ids in batch without per-owner queries", async () => {
+        const { service, query, libraryAccess } = makeHarness();
+        const batchRows = [
+            {
+                commentId: "c-public",
+                ...makeActivityRow({
+                    collectionEntryId: "entry-pub",
+                    entryLibraryUserId: "owner-1",
+                    entryVisibility: LibraryVisibility.Public,
+                }),
+                collectionLibraryVisibility: null,
+                entryLibraryVisibility: LibraryVisibility.Public,
+                achievementLibraryVisibility: null,
+                achievementEntryVisibility: null,
+            },
+            {
+                commentId: "c-followers",
+                ...makeActivityRow({
+                    collectionEntryId: "entry-fol",
+                    entryLibraryUserId: "owner-1",
+                    entryVisibility: LibraryVisibility.Followers,
+                }),
+                collectionLibraryVisibility: null,
+                entryLibraryVisibility: LibraryVisibility.Public,
+                achievementLibraryVisibility: null,
+                achievementEntryVisibility: null,
+            },
+            {
+                commentId: "c-private-col",
+                ...makeActivityRow({
+                    collectionId: "col-priv",
+                    collectionIsPublic: 0,
+                    collectionLibraryUserId: "owner-1",
+                }),
+                collectionLibraryVisibility: LibraryVisibility.Public,
+                entryLibraryVisibility: null,
+                achievementLibraryVisibility: null,
+                achievementEntryVisibility: null,
+            },
+            {
+                commentId: "c-deleted-post",
+                ...makeActivityRow({
+                    postId: "post-del",
+                    visiblePostId: null,
+                }),
+                collectionLibraryVisibility: null,
+                entryLibraryVisibility: null,
+                achievementLibraryVisibility: null,
+                achievementEntryVisibility: null,
+            },
+            {
+                commentId: "c-hidden-ach",
+                ...makeActivityRow({
+                    profileUserId: "owner-2",
+                    obtainedGameAchievementActivityId: 7,
+                    achievementGameId: 99,
+                }),
+                collectionLibraryVisibility: null,
+                entryLibraryVisibility: null,
+                achievementLibraryVisibility: LibraryVisibility.Public,
+                achievementEntryVisibility: LibraryVisibility.Followers,
+            },
+        ];
+        const ids = batchRows.map((row) => row.commentId);
+
+        // Anonymous: 1 SQL query total, no user_follow lookup.
+        query.mockResolvedValueOnce(batchRows);
+        await expect(
+            service.filterVisibleCommentIds(
+                CommentSourceType.ACTIVITY,
+                undefined,
+                ids,
+            ),
+        ).resolves.toEqual(["c-public"]);
+        expect(query).toHaveBeenCalledTimes(1);
+
+        // Signed-in follower: 1 join query + 1 batched user_follow query across distinct owners.
+        query
+            .mockResolvedValueOnce(batchRows)
+            .mockResolvedValueOnce([{ followedUserId: "owner-1" }]);
+        await expect(
+            service.filterVisibleCommentIds(
+                CommentSourceType.ACTIVITY,
+                "follower-1",
+                ids,
+            ),
+        ).resolves.toEqual(["c-public", "c-followers"]);
+        expect(query).toHaveBeenCalledTimes(3);
+        expect(query).toHaveBeenNthCalledWith(
+            3,
+            expect.stringContaining("FROM user_follow"),
+            ["follower-1", ["owner-1", "owner-2"]],
+        );
+        expect(libraryAccess.resolve).not.toHaveBeenCalled();
+        expect(libraryAccess.hiddenGameIdsForViewer).not.toHaveBeenCalled();
+    });
+
+    it("filters post comment ids to comments on non-deleted posts", async () => {
+        const { service, query } = makeHarness();
+        query.mockResolvedValue([{ id: "c-live" }]);
+
+        await expect(
+            service.filterVisibleCommentIds(CommentSourceType.POST, undefined, [
+                "c-live",
+                "c-deleted",
+            ]),
+        ).resolves.toEqual(["c-live"]);
+        expect(query).toHaveBeenCalledWith(
+            expect.stringContaining("p.deletedAt IS NULL"),
+            [["c-live", "c-deleted"]],
+        );
+    });
 });
 
 describe("CommentController viewer forwarding", () => {
