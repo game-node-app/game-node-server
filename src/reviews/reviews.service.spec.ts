@@ -3,8 +3,19 @@ import { ReviewsService } from "./reviews.service";
 import { CreateReviewDto } from "./dto/create-review.dto";
 import { ContentTranslationSourceType } from "../translation/translation.registry";
 
-function fixture(existing: any = null) {
+function fixture(existing: any = null, reviewedBefore = false) {
     const events: string[] = [];
+    const levels = { registerLevelExpIncreaseActivity: jest.fn() };
+    const historyInsert: any = {
+        insert: () => historyInsert,
+        into: () => historyInsert,
+        values: () => historyInsert,
+        orIgnore: () => historyInsert,
+        updateEntity: () => historyInsert,
+        execute: async () => ({
+            raw: { affectedRows: reviewedBefore ? 0 : 1 },
+        }),
+    };
     const repository = {
         findOne: jest.fn().mockResolvedValue(existing),
         merge: jest.fn((review, input) => Object.assign(review, input)),
@@ -19,6 +30,7 @@ function fixture(existing: any = null) {
                         queryRunner: { isTransactionActive: true },
                         connection: { options: {} },
                         query: async () => ({ insertId: 1 }),
+                        createQueryBuilder: () => historyInsert,
                         getRepository: () => ({
                             save: async (review: any) => {
                                 events.push("inserted");
@@ -46,12 +58,19 @@ function fixture(existing: any = null) {
             findOneByUserIdAndGameIdOrFail: async () => ({ id: "entry" }),
         } as any,
         { addTrackingJob: jest.fn() } as any,
-        { registerLevelExpIncreaseActivity: jest.fn() } as any,
+        levels as any,
         contentTranslation as any,
         undefined,
         guildQueue as any,
     );
-    return { service, repository, guildQueue, contentTranslation, events };
+    return {
+        service,
+        repository,
+        guildQueue,
+        contentTranslation,
+        events,
+        levels,
+    };
 }
 
 describe("guild contract evaluation hook", () => {
@@ -110,6 +129,23 @@ describe("guild contract evaluation hook", () => {
             ContentTranslationSourceType.REVIEW,
             "review",
         );
+    });
+});
+
+describe("review XP", () => {
+    test("is granted only for the first review of a game", async () => {
+        const first = fixture();
+        const again = fixture(null, true);
+
+        await first.service.createOrUpdate("user", { gameId: 1, rating: 5 });
+        await again.service.createOrUpdate("user", { gameId: 1, rating: 5 });
+
+        expect(
+            first.levels.registerLevelExpIncreaseActivity,
+        ).toHaveBeenCalledTimes(1);
+        expect(
+            again.levels.registerLevelExpIncreaseActivity,
+        ).not.toHaveBeenCalled();
     });
 });
 

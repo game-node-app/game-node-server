@@ -3,6 +3,7 @@ import { minutes } from "@nestjs/throttler";
 import { CreateReviewDto } from "./dto/create-review.dto";
 import { InjectRepository } from "@nestjs/typeorm";
 import { Review } from "./entities/review.entity";
+import { ReviewHistory } from "./entities/review-history.entity";
 import { EntityManager, In, MoreThan, Repository } from "typeorm";
 import { Cacheable } from "../utils/cacheable";
 import { ActivitiesQueueService } from "../activities/activities-queue/activities-queue.service";
@@ -242,6 +243,25 @@ export class ReviewsService {
                 const review = await manager
                     .getRepository(Review)
                     .save(reviewEntity);
+                const history = await manager
+                    .createQueryBuilder()
+                    .insert()
+                    .into(ReviewHistory)
+                    .values({
+                        profileUserId: userId,
+                        gameId: createReviewDto.gameId,
+                    })
+                    .orIgnore()
+                    .updateEntity(false)
+                    .execute();
+                // Only the first review of a game earns XP, even after a delete.
+                if (history.raw.affectedRows > 0) {
+                    await this.levelService.registerLevelExpIncreaseActivity(
+                        userId,
+                        LevelIncreaseActivities.REVIEW_CREATED,
+                        manager,
+                    );
+                }
                 return review;
             },
         );
@@ -263,11 +283,6 @@ export class ReviewsService {
             userId,
             metric: "reviews_written",
         });
-
-        this.levelService.registerLevelExpIncreaseActivity(
-            userId,
-            LevelIncreaseActivities.REVIEW_CREATED,
-        );
     }
 
     async delete(userId: string, reviewId: string, manager?: EntityManager) {
