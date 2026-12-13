@@ -1,10 +1,7 @@
 import { DataSource } from "typeorm";
 import { CommentService } from "../comment/comment.service";
 import { LibraryAccessService } from "../libraries/library-access.service";
-import {
-    LibraryAudience,
-    LibraryVisibility,
-} from "../libraries/library-visibility.constants";
+import { LibraryVisibility } from "../libraries/library-visibility.constants";
 import { TranslationReadService } from "./translation-read.service";
 import { ContentTranslationSourceType } from "./translation.registry";
 
@@ -57,7 +54,7 @@ function makeHarness() {
 
 describe("TranslationReadService comment visibility", () => {
     it("hides translations of activity comments on hidden activities from unauthorized viewers and returns them to followers", async () => {
-        const { service, query, libraryAccess } = makeHarness();
+        const { service, query } = makeHarness();
         const activityRows = [
             {
                 commentId: "c-public",
@@ -67,11 +64,15 @@ describe("TranslationReadService comment visibility", () => {
                 collectionId: null,
                 collectionIsPublic: null,
                 collectionLibraryUserId: null,
+                collectionLibraryVisibility: null,
                 collectionEntryId: "entry-public",
                 entryLibraryUserId: "owner-1",
                 entryVisibility: LibraryVisibility.Public,
+                entryLibraryVisibility: LibraryVisibility.Public,
                 obtainedGameAchievementActivityId: null,
                 achievementGameId: null,
+                achievementLibraryVisibility: null,
+                achievementEntryVisibility: null,
             },
             {
                 commentId: "c-followers",
@@ -81,11 +82,15 @@ describe("TranslationReadService comment visibility", () => {
                 collectionId: null,
                 collectionIsPublic: null,
                 collectionLibraryUserId: null,
+                collectionLibraryVisibility: null,
                 collectionEntryId: "entry-followers",
                 entryLibraryUserId: "owner-1",
                 entryVisibility: LibraryVisibility.Followers,
+                entryLibraryVisibility: LibraryVisibility.Public,
                 obtainedGameAchievementActivityId: null,
                 achievementGameId: null,
+                achievementLibraryVisibility: null,
+                achievementEntryVisibility: null,
             },
             {
                 commentId: "c-private",
@@ -95,11 +100,15 @@ describe("TranslationReadService comment visibility", () => {
                 collectionId: "col-private",
                 collectionIsPublic: 0,
                 collectionLibraryUserId: "owner-1",
+                collectionLibraryVisibility: LibraryVisibility.Public,
                 collectionEntryId: null,
                 entryLibraryUserId: null,
                 entryVisibility: null,
+                entryLibraryVisibility: null,
                 obtainedGameAchievementActivityId: null,
                 achievementGameId: null,
+                achievementLibraryVisibility: null,
+                achievementEntryVisibility: null,
             },
         ];
 
@@ -114,6 +123,7 @@ describe("TranslationReadService comment visibility", () => {
                 },
             ])
             .mockResolvedValueOnce(activityRows)
+            .mockResolvedValueOnce([{ followedUserId: "owner-1" }])
             .mockResolvedValueOnce([
                 {
                     sourceId: "c-public",
@@ -128,22 +138,6 @@ describe("TranslationReadService comment visibility", () => {
                     content: "Followers comment",
                 },
             ]);
-        libraryAccess.resolve
-            .mockResolvedValueOnce({
-                audience: LibraryAudience.Everyone,
-                libraryVisibility: LibraryVisibility.Public,
-                canViewLibrary: true,
-                visibleEntryLevels: [LibraryVisibility.Public],
-            })
-            .mockResolvedValueOnce({
-                audience: LibraryAudience.Follower,
-                libraryVisibility: LibraryVisibility.Public,
-                canViewLibrary: true,
-                visibleEntryLevels: [
-                    LibraryVisibility.Public,
-                    LibraryVisibility.Followers,
-                ],
-            });
 
         const dto = {
             sourceType: ContentTranslationSourceType.ACTIVITY_COMMENT,
@@ -168,7 +162,7 @@ describe("TranslationReadService comment visibility", () => {
             "c-followers",
         ]);
         expect(query).toHaveBeenNthCalledWith(
-            4,
+            5,
             expect.stringContaining("FROM `content_translation`"),
             [["c-public", "c-followers"], "en"],
         );

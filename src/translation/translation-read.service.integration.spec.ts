@@ -656,6 +656,187 @@ describe("TranslationReadService (MySQL)", () => {
         );
     });
 
+    it("respects activity comment visibility through its parent activity", async () => {
+        const ownerId = await createProfile();
+        const viewerId = await createProfile();
+        await dataSource.query("INSERT INTO `library` (`userId`) VALUES (?)", [
+            ownerId,
+        ]);
+
+        const gamePublic = 980_001;
+        const gameFollowers = 980_002;
+        const gamePrivate = 980_003;
+        for (const id of [gamePublic, gameFollowers, gamePrivate]) {
+            await dataSource.query(
+                "INSERT IGNORE INTO `game` (`id`, `name`, `slug`, `category`, `status`) VALUES (?, ?, ?, 0, 0)",
+                [id, `TR Game ${id}`, `tr-game-${id}`],
+            );
+        }
+
+        const entryPubId = randomUUID();
+        const entryFolId = randomUUID();
+        const entryPrivId = randomUUID();
+        await dataSource.query(
+            "INSERT INTO `collection_entry` (`id`, `libraryUserId`, `gameId`, `status`, `visibility`) VALUES (?, ?, ?, 'playing', 'public'), (?, ?, ?, 'playing', 'followers'), (?, ?, ?, 'playing', 'private')",
+            [
+                entryPubId,
+                ownerId,
+                gamePublic,
+                entryFolId,
+                ownerId,
+                gameFollowers,
+                entryPrivId,
+                ownerId,
+                gamePrivate,
+            ],
+        );
+
+        const deletedPostId = randomUUID();
+        await dataSource.query(
+            "INSERT INTO `post` (`id`, `profileUserId`, `content`, `gameId`, `deletedAt`) VALUES (?, ?, 'Apagado', ?, NOW())",
+            [deletedPostId, ownerId, gamePublic],
+        );
+
+        const makeActComment = async (
+            column: string,
+            targetId: string,
+            type: string,
+            text: string,
+        ) => {
+            const actId = randomUUID();
+            await dataSource.query(
+                `INSERT INTO \`activity\` (\`id\`, \`type\`, \`profileUserId\`, \`${column}\`) VALUES (?, ?, ?, ?)`,
+                [actId, type, ownerId, targetId],
+            );
+            const commentId = randomUUID();
+            await dataSource.query(
+                "INSERT INTO `activity_comment` (`id`, `activityId`, `profileUserId`, `content`) VALUES (?, ?, ?, ?)",
+                [commentId, actId, ownerId, text],
+            );
+            await storeTranslation(
+                ContentTranslationSourceType.ACTIVITY_COMMENT,
+                "activityCommentId",
+                commentId,
+                text,
+                "en",
+                `EN ${commentId}`,
+            );
+            return commentId;
+        };
+
+        const pubCommentId = await makeActComment(
+            "collectionEntryId",
+            entryPubId,
+            "COLLECTION_ENTRY",
+            "Comentário público.",
+        );
+        const folCommentId = await makeActComment(
+            "collectionEntryId",
+            entryFolId,
+            "COLLECTION_ENTRY",
+            "Comentário para seguidores.",
+        );
+        const privCommentId = await makeActComment(
+            "collectionEntryId",
+            entryPrivId,
+            "COLLECTION_ENTRY",
+            "Comentário privado.",
+        );
+        const delPostActCommentId = await makeActComment(
+            "postId",
+            deletedPostId,
+            "POST",
+            "Comentário em post apagado.",
+        );
+        const ids = [
+            pubCommentId,
+            folCommentId,
+            privCommentId,
+            delPostActCommentId,
+        ];
+
+        const guest = await findAs(
+            undefined,
+            ContentTranslationSourceType.ACTIVITY_COMMENT,
+            ids,
+            "en",
+        );
+        expect(guest.map(({ sourceId }) => sourceId)).toEqual([pubCommentId]);
+
+        await follow(viewerId, ownerId);
+        const follower = await findAs(
+            viewerId,
+            ContentTranslationSourceType.ACTIVITY_COMMENT,
+            ids,
+            "en",
+        );
+        expect(follower.map(({ sourceId }) => sourceId).sort()).toEqual(
+            [pubCommentId, folCommentId].sort(),
+        );
+
+        const owner = await findAs(
+            ownerId,
+            ContentTranslationSourceType.ACTIVITY_COMMENT,
+            ids,
+            "en",
+        );
+        expect(owner.map(({ sourceId }) => sourceId).sort()).toEqual(
+            [pubCommentId, folCommentId, privCommentId].sort(),
+        );
+    });
+
+    it("omits post comment translations when the parent post is soft-deleted", async () => {
+        const ownerId = await createProfile();
+        const gameId = 980_004;
+        await dataSource.query(
+            "INSERT IGNORE INTO `game` (`id`, `name`, `slug`, `category`, `status`) VALUES (?, ?, ?, 0, 0)",
+            [gameId, "TR Post Game", "tr-post-game"],
+        );
+        const livePostId = randomUUID();
+        const deletedPostId = randomUUID();
+        await dataSource.query(
+            "INSERT INTO `post` (`id`, `profileUserId`, `content`, `gameId`, `deletedAt`) VALUES (?, ?, 'Ativo', ?, NULL), (?, ?, 'Apagado', ?, NOW())",
+            [livePostId, ownerId, gameId, deletedPostId, ownerId, gameId],
+        );
+        const liveCommentId = randomUUID();
+        const deletedCommentId = randomUUID();
+        await dataSource.query(
+            "INSERT INTO `post_comment` (`id`, `postId`, `profileUserId`, `content`) VALUES (?, ?, ?, 'Comentário ativo.'), (?, ?, ?, 'Comentário apagado.')",
+            [
+                liveCommentId,
+                livePostId,
+                ownerId,
+                deletedCommentId,
+                deletedPostId,
+                ownerId,
+            ],
+        );
+        await storeTranslation(
+            ContentTranslationSourceType.POST_COMMENT,
+            "postCommentId",
+            liveCommentId,
+            "Comentário ativo.",
+            "en",
+            "Active comment.",
+        );
+        await storeTranslation(
+            ContentTranslationSourceType.POST_COMMENT,
+            "postCommentId",
+            deletedCommentId,
+            "Comentário apagado.",
+            "en",
+            "Deleted post comment.",
+        );
+
+        const result = await findAs(
+            undefined,
+            ContentTranslationSourceType.POST_COMMENT,
+            [liveCommentId, deletedCommentId],
+            "en",
+        );
+        expect(result.map(({ sourceId }) => sourceId)).toEqual([liveCommentId]);
+    });
+
     it("rejects more than 50 source ids", async () => {
         const body = {
             sourceType: ContentTranslationSourceType.PROFILE_BIO,

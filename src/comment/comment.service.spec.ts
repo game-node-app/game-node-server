@@ -327,9 +327,9 @@ describe("CommentService read visibility", () => {
         expect(query).not.toHaveBeenCalled();
     });
 
-    it("filters activity comment ids by parent activity visibility and caches owner checks per batch", async () => {
+    it("filters activity comment ids in batch without per-owner queries", async () => {
         const { service, query, libraryAccess } = makeHarness();
-        query.mockResolvedValue([
+        const batchRows = [
             {
                 commentId: "c-public",
                 ...makeActivityRow({
@@ -337,6 +337,10 @@ describe("CommentService read visibility", () => {
                     entryLibraryUserId: "owner-1",
                     entryVisibility: LibraryVisibility.Public,
                 }),
+                collectionLibraryVisibility: null,
+                entryLibraryVisibility: LibraryVisibility.Public,
+                achievementLibraryVisibility: null,
+                achievementEntryVisibility: null,
             },
             {
                 commentId: "c-followers",
@@ -345,6 +349,10 @@ describe("CommentService read visibility", () => {
                     entryLibraryUserId: "owner-1",
                     entryVisibility: LibraryVisibility.Followers,
                 }),
+                collectionLibraryVisibility: null,
+                entryLibraryVisibility: LibraryVisibility.Public,
+                achievementLibraryVisibility: null,
+                achievementEntryVisibility: null,
             },
             {
                 commentId: "c-private-col",
@@ -353,6 +361,10 @@ describe("CommentService read visibility", () => {
                     collectionIsPublic: 0,
                     collectionLibraryUserId: "owner-1",
                 }),
+                collectionLibraryVisibility: LibraryVisibility.Public,
+                entryLibraryVisibility: null,
+                achievementLibraryVisibility: null,
+                achievementEntryVisibility: null,
             },
             {
                 commentId: "c-deleted-post",
@@ -360,38 +372,56 @@ describe("CommentService read visibility", () => {
                     postId: "post-del",
                     visiblePostId: null,
                 }),
+                collectionLibraryVisibility: null,
+                entryLibraryVisibility: null,
+                achievementLibraryVisibility: null,
+                achievementEntryVisibility: null,
             },
             {
                 commentId: "c-hidden-ach",
                 ...makeActivityRow({
+                    profileUserId: "owner-2",
                     obtainedGameAchievementActivityId: 7,
                     achievementGameId: 99,
                 }),
+                collectionLibraryVisibility: null,
+                entryLibraryVisibility: null,
+                achievementLibraryVisibility: LibraryVisibility.Public,
+                achievementEntryVisibility: LibraryVisibility.Followers,
             },
-        ]);
-        libraryAccess.resolve.mockResolvedValue({
-            audience: LibraryAudience.Everyone,
-            libraryVisibility: LibraryVisibility.Public,
-            canViewLibrary: true,
-            visibleEntryLevels: [LibraryVisibility.Public],
-        });
-        libraryAccess.hiddenGameIdsForViewer.mockResolvedValue([99]);
+        ];
+        const ids = batchRows.map((row) => row.commentId);
 
+        // Anonymous: 1 SQL query total, no user_follow lookup.
+        query.mockResolvedValueOnce(batchRows);
         await expect(
             service.filterVisibleCommentIds(
                 CommentSourceType.ACTIVITY,
                 undefined,
-                [
-                    "c-public",
-                    "c-followers",
-                    "c-private-col",
-                    "c-deleted-post",
-                    "c-hidden-ach",
-                ],
+                ids,
             ),
         ).resolves.toEqual(["c-public"]);
-        expect(libraryAccess.resolve).toHaveBeenCalledTimes(1);
-        expect(libraryAccess.hiddenGameIdsForViewer).toHaveBeenCalledTimes(1);
+        expect(query).toHaveBeenCalledTimes(1);
+
+        // Signed-in follower: 1 join query + 1 batched user_follow query across distinct owners.
+        query
+            .mockResolvedValueOnce(batchRows)
+            .mockResolvedValueOnce([{ followedUserId: "owner-1" }]);
+        await expect(
+            service.filterVisibleCommentIds(
+                CommentSourceType.ACTIVITY,
+                "follower-1",
+                ids,
+            ),
+        ).resolves.toEqual(["c-public", "c-followers"]);
+        expect(query).toHaveBeenCalledTimes(3);
+        expect(query).toHaveBeenNthCalledWith(
+            3,
+            expect.stringContaining("FROM user_follow"),
+            ["follower-1", ["owner-1", "owner-2"]],
+        );
+        expect(libraryAccess.resolve).not.toHaveBeenCalled();
+        expect(libraryAccess.hiddenGameIdsForViewer).not.toHaveBeenCalled();
     });
 
     it("filters post comment ids to comments on non-deleted posts", async () => {

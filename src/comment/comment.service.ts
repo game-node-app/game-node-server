@@ -36,7 +36,12 @@ import {
 } from "../notifications/notifications-lifecycle.service";
 import { AchievementsQueueService } from "../achievements/achievements-queue/achievements-queue.service";
 import { LibraryAccessService } from "../libraries/library-access.service";
-import { LibraryVisibility } from "../libraries/library-visibility.constants";
+import {
+    audienceSatisfiesLevel,
+    isEntryVisible,
+    LibraryAudience,
+    LibraryVisibility,
+} from "../libraries/library-visibility.constants";
 import { ContentTranslationQueueService } from "../translation/content-translation-queue.service";
 import { ContentTranslationSourceType } from "../translation/translation.registry";
 
@@ -60,12 +65,24 @@ interface ActivityVisibilityRow {
     achievementGameId: number | string | null;
 }
 
-interface ActivityVisibilityCache {
-    accessByOwner: Map<
-        string,
-        Awaited<ReturnType<LibraryAccessService["resolve"]>>
-    >;
-    hiddenByOwner: Map<string, number[] | null>;
+interface BatchActivityCommentVisibilityRow extends ActivityVisibilityRow {
+    commentId: string;
+    collectionLibraryVisibility: LibraryVisibility | null;
+    entryLibraryVisibility: LibraryVisibility | null;
+    achievementLibraryVisibility: LibraryVisibility | null;
+    achievementEntryVisibility: LibraryVisibility | null;
+}
+
+function needsFollowCheck(
+    libraryVisibility: LibraryVisibility,
+    entryVisibility: LibraryVisibility = LibraryVisibility.Public,
+): boolean {
+    return (
+        libraryVisibility !== LibraryVisibility.Private &&
+        entryVisibility !== LibraryVisibility.Private &&
+        (libraryVisibility === LibraryVisibility.Followers ||
+            entryVisibility === LibraryVisibility.Followers)
+    );
 }
 
 const ACTIVITY_VISIBILITY_COLUMNS = `a.profileUserId,
@@ -123,67 +140,6 @@ export class CommentService {
             .exhaustive();
     }
 
-    private async isActivityRowReadable(
-        activity: ActivityVisibilityRow,
-        viewerId: string | undefined,
-        cache: ActivityVisibilityCache = {
-            accessByOwner: new Map(),
-            hiddenByOwner: new Map(),
-        },
-    ): Promise<boolean> {
-        if (activity.postId && !activity.visiblePostId) return false;
-
-        const resolveAccess = async (ownerId: string) => {
-            if (!cache.accessByOwner.has(ownerId)) {
-                cache.accessByOwner.set(
-                    ownerId,
-                    await this.libraryAccessService.resolve(viewerId, ownerId),
-                );
-            }
-            return cache.accessByOwner.get(ownerId)!;
-        };
-
-        if (activity.collectionId) {
-            if (!activity.collectionLibraryUserId) return false;
-            if (viewerId !== activity.collectionLibraryUserId) {
-                if (!Number(activity.collectionIsPublic)) return false;
-                const access = await resolveAccess(
-                    activity.collectionLibraryUserId,
-                );
-                if (!access.canViewLibrary) return false;
-            }
-        }
-        if (activity.collectionEntryId) {
-            if (!activity.entryLibraryUserId || !activity.entryVisibility) {
-                return false;
-            }
-            const access = await resolveAccess(activity.entryLibraryUserId);
-            if (!access.visibleEntryLevels.includes(activity.entryVisibility)) {
-                return false;
-            }
-        }
-        if (activity.obtainedGameAchievementActivityId != null) {
-            if (!cache.hiddenByOwner.has(activity.profileUserId)) {
-                cache.hiddenByOwner.set(
-                    activity.profileUserId,
-                    await this.libraryAccessService.hiddenGameIdsForViewer(
-                        viewerId,
-                        activity.profileUserId,
-                    ),
-                );
-            }
-            const hidden = cache.hiddenByOwner.get(activity.profileUserId)!;
-            if (
-                hidden === null ||
-                activity.achievementGameId == null ||
-                hidden.includes(Number(activity.achievementGameId))
-            ) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     private async isSourceReadable(
         sourceType: CommentSourceType,
         sourceId: string,
@@ -209,13 +165,62 @@ export class CommentService {
             [sourceId],
         );
         if (!activity) return false;
+        if (activity.postId && !activity.visiblePostId) return false;
 
-        return this.isActivityRowReadable(activity, viewerId);
+        let cachedOwnerId: string | undefined;
+        let cachedAccess:
+            | Awaited<ReturnType<LibraryAccessService["resolve"]>>
+            | undefined;
+        const resolveAccess = async (ownerId: string) => {
+            if (cachedAccess && cachedOwnerId === ownerId) return cachedAccess;
+            cachedOwnerId = ownerId;
+            cachedAccess = await this.libraryAccessService.resolve(
+                viewerId,
+                ownerId,
+            );
+            return cachedAccess;
+        };
+
+        if (activity.collectionId) {
+            if (!activity.collectionLibraryUserId) return false;
+            if (viewerId !== activity.collectionLibraryUserId) {
+                if (!Number(activity.collectionIsPublic)) return false;
+                const access = await resolveAccess(
+                    activity.collectionLibraryUserId,
+                );
+                if (!access.canViewLibrary) return false;
+            }
+        }
+        if (activity.collectionEntryId) {
+            if (!activity.entryLibraryUserId || !activity.entryVisibility) {
+                return false;
+            }
+            const access = await resolveAccess(activity.entryLibraryUserId);
+            if (!access.visibleEntryLevels.includes(activity.entryVisibility)) {
+                return false;
+            }
+        }
+        if (activity.obtainedGameAchievementActivityId != null) {
+            const hidden =
+                await this.libraryAccessService.hiddenGameIdsForViewer(
+                    viewerId,
+                    activity.profileUserId,
+                );
+            if (
+                hidden === null ||
+                activity.achievementGameId == null ||
+                hidden.includes(Number(activity.achievementGameId))
+            ) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
      * Comment ids whose parent post or activity the viewer may read.
-     * Batched for the translation read endpoint (up to 50 ids).
+     * Batched for the translation read endpoint (up to 50 ids): one indexed join query,
+     * plus at most one batched `user_follow` query when a signed-in viewer hits followers-only items.
      */
     async filterVisibleCommentIds(
         sourceType: CommentSourceType,
@@ -236,27 +241,160 @@ export class CommentService {
             return rows.map((row) => row.id);
         }
 
-        const rows: Array<ActivityVisibilityRow & { commentId: string }> =
+        const rows: BatchActivityCommentVisibilityRow[] =
             await this.dataSource.query(
                 `SELECT ac.id AS commentId,
-                        ${ACTIVITY_VISIBILITY_COLUMNS}
+                        ${ACTIVITY_VISIBILITY_COLUMNS},
+                        cp.libraryVisibility AS collectionLibraryVisibility,
+                        ep.libraryVisibility AS entryLibraryVisibility,
+                        ap.libraryVisibility AS achievementLibraryVisibility,
+                        ace.visibility AS achievementEntryVisibility
                  FROM activity_comment ac
                  INNER JOIN activity a ON a.id = ac.activityId
                  ${ACTIVITY_VISIBILITY_JOINS}
+                 LEFT JOIN profile cp ON cp.userId = c.libraryUserId
+                 LEFT JOIN profile ep ON ep.userId = ce.libraryUserId
+                 LEFT JOIN profile ap ON ap.userId = a.profileUserId
+                 LEFT JOIN collection_entry ace ON ace.libraryUserId = a.profileUserId AND ace.gameId = eg.gameId
                  WHERE ac.id IN (?)`,
                 [commentIds],
             );
-        const cache: ActivityVisibilityCache = {
-            accessByOwner: new Map(),
-            hiddenByOwner: new Map(),
-        };
-        const visible: string[] = [];
+
+        const followedOwnerIds = await this.loadFollowedActivityOwners(
+            viewerId,
+            rows,
+        );
+
+        return rows
+            .filter((row) =>
+                this.isBatchActivityRowReadable(
+                    row,
+                    viewerId,
+                    followedOwnerIds,
+                ),
+            )
+            .map((row) => row.commentId);
+    }
+
+    private async loadFollowedActivityOwners(
+        viewerId: string | undefined,
+        rows: BatchActivityCommentVisibilityRow[],
+    ): Promise<Set<string>> {
+        if (!viewerId) return new Set();
+
+        const ownersToCheck = new Set<string>();
         for (const row of rows) {
-            if (await this.isActivityRowReadable(row, viewerId, cache)) {
-                visible.push(row.commentId);
+            if (row.postId && !row.visiblePostId) continue;
+
+            if (
+                row.collectionId &&
+                row.collectionLibraryUserId &&
+                row.collectionLibraryUserId !== viewerId &&
+                Number(row.collectionIsPublic) &&
+                needsFollowCheck(
+                    row.collectionLibraryVisibility ?? LibraryVisibility.Public,
+                )
+            ) {
+                ownersToCheck.add(row.collectionLibraryUserId);
+            }
+            if (
+                row.collectionEntryId &&
+                row.entryLibraryUserId &&
+                row.entryLibraryUserId !== viewerId &&
+                row.entryVisibility &&
+                needsFollowCheck(
+                    row.entryLibraryVisibility ?? LibraryVisibility.Public,
+                    row.entryVisibility,
+                )
+            ) {
+                ownersToCheck.add(row.entryLibraryUserId);
+            }
+            if (
+                row.obtainedGameAchievementActivityId != null &&
+                row.achievementGameId != null &&
+                row.profileUserId !== viewerId &&
+                needsFollowCheck(
+                    row.achievementLibraryVisibility ??
+                        LibraryVisibility.Public,
+                    row.achievementEntryVisibility ?? LibraryVisibility.Public,
+                )
+            ) {
+                ownersToCheck.add(row.profileUserId);
             }
         }
-        return visible;
+        if (ownersToCheck.size === 0) return new Set();
+
+        const follows: Array<{ followedUserId: string }> =
+            await this.dataSource.query(
+                `SELECT followedUserId
+                 FROM user_follow
+                 WHERE followerUserId = ? AND followedUserId IN (?)`,
+                [viewerId, [...ownersToCheck]],
+            );
+        return new Set(follows.map((follow) => follow.followedUserId));
+    }
+
+    private isBatchActivityRowReadable(
+        row: BatchActivityCommentVisibilityRow,
+        viewerId: string | undefined,
+        followedOwnerIds: ReadonlySet<string>,
+    ): boolean {
+        if (row.postId && !row.visiblePostId) return false;
+
+        const audienceFor = (ownerId: string) =>
+            ownerId === viewerId
+                ? LibraryAudience.Owner
+                : followedOwnerIds.has(ownerId)
+                  ? LibraryAudience.Follower
+                  : LibraryAudience.Everyone;
+
+        if (row.collectionId) {
+            if (!row.collectionLibraryUserId) return false;
+            if (viewerId !== row.collectionLibraryUserId) {
+                if (!Number(row.collectionIsPublic)) return false;
+                const libVis =
+                    row.collectionLibraryVisibility ?? LibraryVisibility.Public;
+                if (
+                    !audienceSatisfiesLevel(
+                        audienceFor(row.collectionLibraryUserId),
+                        libVis,
+                    )
+                ) {
+                    return false;
+                }
+            }
+        }
+        if (row.collectionEntryId) {
+            if (!row.entryLibraryUserId || !row.entryVisibility) return false;
+            const libVis =
+                row.entryLibraryVisibility ?? LibraryVisibility.Public;
+            if (
+                !isEntryVisible(
+                    audienceFor(row.entryLibraryUserId),
+                    libVis,
+                    row.entryVisibility,
+                )
+            ) {
+                return false;
+            }
+        }
+        if (row.obtainedGameAchievementActivityId != null) {
+            if (row.achievementGameId == null) return false;
+            const libVis =
+                row.achievementLibraryVisibility ?? LibraryVisibility.Public;
+            const entryVis =
+                row.achievementEntryVisibility ?? LibraryVisibility.Public;
+            if (
+                !isEntryVisible(
+                    audienceFor(row.profileUserId),
+                    libVis,
+                    entryVis,
+                )
+            ) {
+                return false;
+            }
+        }
+        return true;
     }
 
     async findAll(
