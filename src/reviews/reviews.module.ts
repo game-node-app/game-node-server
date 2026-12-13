@@ -3,6 +3,7 @@ import { ReviewsService } from "./reviews.service";
 import { ReviewsController } from "./reviews.controller";
 import { TypeOrmModule } from "@nestjs/typeorm";
 import { Review } from "./entities/review.entity";
+import { ReviewHistory } from "./entities/review-history.entity";
 import { ProfileModule } from "../profile/profile.module";
 import { ActivitiesQueueModule } from "../activities/activities-queue/activities-queue.module";
 import { CollectionEntry } from "../collections/collections-entries/entities/collection-entry.entity";
@@ -15,7 +16,7 @@ import { ContentTranslationQueueModule } from "../translation/content-translatio
 
 @Module({
     imports: [
-        TypeOrmModule.forFeature([Review, CollectionEntry]),
+        TypeOrmModule.forFeature([Review, ReviewHistory, CollectionEntry]),
         ProfileModule,
         forwardRef(() => ActivitiesQueueModule),
         AchievementsModule,

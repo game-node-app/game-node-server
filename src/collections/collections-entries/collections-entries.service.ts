@@ -785,6 +785,14 @@ export class CollectionsEntriesService {
         const upsertedEntry =
             await this.collectionEntriesRepository.save(updatedPartialEntity);
 
+        // History outlives deleted entries, so re-adding a game earns nothing. Read before appending.
+        const isFirstManualAdd =
+            !possibleExistingEntry &&
+            source === "manual" &&
+            !(await this.statusHistoryRepository().existsBy({
+                libraryUserId: userId,
+                gameId,
+            }));
         const previousStatus = possibleExistingEntry?.status ?? null;
         const statusChanged =
             !possibleExistingEntry ||
@@ -833,17 +841,19 @@ export class CollectionsEntriesService {
             );
         }
 
-        if (!possibleExistingEntry) {
-            this.levelService.registerLevelExpIncreaseActivity(
+        if (isFirstManualAdd) {
+            await this.levelService.registerLevelExpIncreaseActivity(
                 userId,
                 LevelIncreaseActivities.COLLECTION_ENTRY_CREATED,
+                this.collectionEntriesRepository.manager,
             );
         }
 
         if (isFirstFinish) {
-            this.levelService.registerLevelExpIncreaseActivity(
+            await this.levelService.registerLevelExpIncreaseActivity(
                 userId,
                 LevelIncreaseActivities.GAME_FINISHED,
+                this.collectionEntriesRepository.manager,
             );
         }
 
@@ -1290,6 +1300,22 @@ export class CollectionsEntriesService {
         status: CollectionEntryStatus,
     ) {
         return this.inferStatusAndAssociatedDates(userId, [], status, null);
+    }
+
+    /** Games the user ever had in the library, deleted entries included; re-adding them earns no XP. */
+    async findEverAddedGameIdsForBulk(
+        userId: string,
+        gameIds: number[],
+    ): Promise<number[]> {
+        if (gameIds.length === 0) return [];
+        const rows = await this.statusHistoryRepository().find({
+            select: { gameId: true },
+            where: {
+                libraryUserId: userId,
+                gameId: In([...new Set(gameIds)]),
+            },
+        });
+        return rows.map(({ gameId }) => Number(gameId));
     }
 
     /** Game ids of these that already have a stored finish, so a batch resolves it with one read. */

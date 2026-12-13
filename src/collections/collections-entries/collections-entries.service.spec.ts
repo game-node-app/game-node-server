@@ -320,12 +320,43 @@ describe("library status history", () => {
         ]);
     });
 
+    test("grants entry XP only for a manual first add", async () => {
+        const planned = dto({ status: CollectionEntryStatus.PLANNED });
+
+        const first = fixture();
+        await first.service.createOrUpdate("owner", planned);
+        expect(
+            first.levels.registerLevelExpIncreaseActivity,
+        ).toHaveBeenCalledWith(
+            "owner",
+            LevelIncreaseActivities.COLLECTION_ENTRY_CREATED,
+            expect.anything(),
+        );
+
+        const reAdded = fixture();
+        reAdded.statusHistory.existsBy.mockResolvedValue(true);
+        await reAdded.service.createOrUpdate("owner", planned);
+        expect(
+            reAdded.levels.registerLevelExpIncreaseActivity,
+        ).not.toHaveBeenCalled();
+
+        const imported = fixture();
+        await imported.service.createForImport("owner", 7, 6);
+        expect(
+            imported.levels.registerLevelExpIncreaseActivity,
+        ).not.toHaveBeenCalled();
+    });
+
     test("grants game-finished XP only for the first finish", async () => {
         const first = fixture();
         await first.service.createOrUpdate("owner", dto());
         expect(
             first.levels.registerLevelExpIncreaseActivity,
-        ).toHaveBeenCalledWith("owner", LevelIncreaseActivities.GAME_FINISHED);
+        ).toHaveBeenCalledWith(
+            "owner",
+            LevelIncreaseActivities.GAME_FINISHED,
+            expect.anything(),
+        );
 
         const reFinish = fixture({
             id: "entry",

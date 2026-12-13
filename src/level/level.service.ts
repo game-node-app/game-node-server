@@ -1,8 +1,7 @@
-import { HttpException, Injectable, Logger } from "@nestjs/common";
+import { HttpException, Injectable } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { UserLevel } from "./entities/user-level.entity";
 import { EntityManager, Repository } from "typeorm";
-import { runInTransaction } from "typeorm-transactional";
 import {
     BASE_LEVEL_UP_COST,
     LevelActivitiesToIncreaseAmountMap,
@@ -11,7 +10,6 @@ import {
 
 @Injectable()
 export class LevelService {
-    private readonly logger = new Logger(LevelService.name);
     private readonly currentMaximumLevel = 50;
     /**
      * The base amount to multiply the current user-level requirement when a user levels up
@@ -32,7 +30,17 @@ export class LevelService {
         userId: string,
         repository = this.userLevelRepository,
     ): Promise<UserLevel> {
-        const entity = await repository.findOne({
+        const entity = await this.findByUserId(userId, repository);
+
+        if (entity == undefined) {
+            return this.create(userId, repository);
+        }
+
+        return entity;
+    }
+
+    private findByUserId(userId: string, repository: Repository<UserLevel>) {
+        return repository.findOne({
             where: {
                 userId,
             },
@@ -41,12 +49,6 @@ export class LevelService {
                 ? { mode: "pessimistic_write" }
                 : undefined,
         });
-
-        if (entity == undefined) {
-            return this.create(userId, repository);
-        }
-
-        return entity;
     }
 
     async findOneByUserIdOrFail(userId: string) {
@@ -65,79 +67,58 @@ export class LevelService {
             });
         } catch (error) {
             // Two concurrent first grants can both miss the row; the loser reads the winner's.
-            const existing = await repository.findOne({ where: { userId } });
+            const existing = await this.findByUserId(userId, repository);
             if (existing) return existing;
             throw error;
         }
     }
 
     /**
-     * @param manager - when given, exp is persisted in its transaction
+     * @param manager - must be in a transaction: the row lock keeps concurrent grants from overwriting each other
      */
-    async increaseExp(userId: string, amount: number, manager?: EntityManager) {
-        if (manager) {
-            await this.applyExpIncrease(userId, amount, manager);
-            return;
-        }
-        // Without a transaction the pessimistic lock does not serialize concurrent grants.
-        await runInTransaction(() =>
-            this.applyExpIncrease(
-                userId,
-                amount,
-                this.userLevelRepository.manager,
-            ),
-        );
-    }
-
-    private async applyExpIncrease(
-        userId: string,
-        amount: number,
-        manager: EntityManager | undefined,
-    ) {
-        const repository =
-            manager?.getRepository(UserLevel) ?? this.userLevelRepository;
+    async increaseExp(userId: string, amount: number, manager: EntityManager) {
+        const repository = manager.getRepository(UserLevel);
         const userLevelEntity = await this.findOneOrCreateByUserId(
             userId,
             repository,
         );
-        let currentLevel = userLevelEntity.currentLevel;
-        let levelUpExpCost = userLevelEntity.levelUpExpCost;
-        // Everything still owed to the user, including the exp already banked in this level.
-        let remainingExp =
-            userLevelEntity.currentLevelExp +
+        const updatedUserLevelEntity = repository.create(userLevelEntity);
+        updatedUserLevelEntity.currentLevelExp +=
             amount * userLevelEntity.expMultiplier;
 
-        while (levelUpExpCost > 0 && remainingExp >= levelUpExpCost) {
-            remainingExp -= levelUpExpCost;
-            currentLevel += 1;
-            levelUpExpCost = this.getLevelUpExpCost(currentLevel);
+        while (
+            updatedUserLevelEntity.currentLevel < this.currentMaximumLevel &&
+            updatedUserLevelEntity.currentLevelExp >=
+                updatedUserLevelEntity.levelUpExpCost
+        ) {
+            updatedUserLevelEntity.currentLevelExp -=
+                updatedUserLevelEntity.levelUpExpCost;
+            updatedUserLevelEntity.currentLevel += 1;
+            updatedUserLevelEntity.levelUpExpCost = this.getLevelUpExpCost(
+                updatedUserLevelEntity.currentLevel,
+            );
         }
-
-        await repository.save({
-            ...userLevelEntity,
-            currentLevel,
-            currentLevelExp: remainingExp,
-            levelUpExpCost,
-        });
-    }
-
-    registerLevelExpIncreaseActivity(
-        userId: string,
-        activity: LevelIncreaseActivities,
-    ) {
-        const activityIncreaseAmount =
-            LevelActivitiesToIncreaseAmountMap[activity];
-        if (activityIncreaseAmount == undefined) {
-            throw new Error(
-                `Invalid activity when registering level increase: '${activity}' not valid.`,
+        // At the maximum level the bar stays full instead of banking exp.
+        if (updatedUserLevelEntity.currentLevel >= this.currentMaximumLevel) {
+            updatedUserLevelEntity.currentLevelExp = Math.min(
+                updatedUserLevelEntity.currentLevelExp,
+                updatedUserLevelEntity.levelUpExpCost,
             );
         }
 
-        this.increaseExp(userId, activityIncreaseAmount)
-            .then()
-            .catch((err) => {
-                this.logger.error(err);
-            });
+        await repository.save(updatedUserLevelEntity);
+    }
+
+    async registerLevelExpIncreaseActivity(
+        userId: string,
+        activity: LevelIncreaseActivities,
+        manager: EntityManager,
+    ) {
+        await this.increaseExp(
+            userId,
+            LevelActivitiesToIncreaseAmountMap[activity],
+            manager,
+        );
     }
 
     /**
@@ -148,9 +129,10 @@ export class LevelService {
     private getLevelUpExpCost(level: number) {
         const maxLevelCostMultiplier = level / this.currentMaximumLevel - 0.5;
         const baseCurrentLevelCost = level * BASE_LEVEL_UP_COST;
-        return (
+        // Whole by construction; rounding drops float dust.
+        return Math.round(
             baseCurrentLevelCost *
-            (this.baseLevelUpCostMultiplier + maxLevelCostMultiplier)
+                (this.baseLevelUpCostMultiplier + maxLevelCostMultiplier),
         );
     }
 }

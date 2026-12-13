@@ -230,7 +230,7 @@ describe("OnboardingService (integration)", () => {
             ds.getRepository(CollectionEntryToCollection),
             { register: jest.fn() } as any,
             { addTrackingJob: jest.fn() } as any,
-            // Its fire-and-forget exp call would outlive the entry transaction, as in the app.
+            // Only the onboarding grant is under test.
             { registerLevelExpIncreaseActivity: jest.fn() } as any,
             collections,
             { findOneByIdOrFail: jest.fn() } as any,
@@ -768,7 +768,11 @@ describe("OnboardingService (integration)", () => {
         expect(guildQueue.enqueueEvaluation).toHaveBeenCalledTimes(1);
         // Three creations and two first finishes, in one increase.
         expect(increaseExp).toHaveBeenCalledTimes(1);
-        expect(increaseExp).toHaveBeenCalledWith(userId, 150);
+        expect(increaseExp).toHaveBeenCalledWith(
+            userId,
+            150,
+            expect.anything(),
+        );
         expect(activities.register).toHaveBeenCalledTimes(1);
         expect(activities.register).toHaveBeenCalledWith({
             sourceId: movedEntryId,
@@ -778,13 +782,48 @@ describe("OnboardingService (integration)", () => {
         });
     });
 
+    it("grants no exp for a game the user already had in the library", async () => {
+        const userId = await f.user();
+        const gameId = await f.game();
+        await givePlatforms(gameId, [6]);
+        const save = () =>
+            onboarding.saveGames(userId, {
+                picks: [
+                    {
+                        gameId,
+                        status: CollectionEntryStatus.FINISHED,
+                        isFavorite: false,
+                    },
+                ],
+            });
+        const level = () =>
+            ds.getRepository(UserLevel).findOneByOrFail({ userId });
+
+        await save();
+        const { currentLevel, currentLevelExp } = await level();
+        expect({ currentLevel, currentLevelExp }).toEqual({
+            currentLevel: 1,
+            currentLevelExp: 60,
+        });
+
+        // The history outlives the entry, so adding it again is not a first add.
+        await ds.query("DELETE FROM collection_entry WHERE libraryUserId = ?", [
+            userId,
+        ]);
+        expect((await save()).createdGameIds).toEqual([gameId]);
+        expect(await level()).toMatchObject({ currentLevel, currentLevelExp });
+    });
+
     it("sums exp into the same level as the individual grants", async () => {
         const single = await f.user();
         const split = await f.user();
 
-        await levelService.increaseExp(single, 300);
-        for (let index = 0; index < 6; index += 1)
-            await levelService.increaseExp(split, 50);
+        const grant = (userId: string, amount: number) =>
+            ds.transaction((manager) =>
+                levelService.increaseExp(userId, amount, manager),
+            );
+        await grant(single, 300);
+        for (let index = 0; index < 6; index += 1) await grant(split, 50);
 
         const one = await ds
             .getRepository(UserLevel)
@@ -883,7 +922,7 @@ describe("OnboardingService (integration)", () => {
     });
 
     it("issues the same number of statements for 5 and for 50 picks", async () => {
-        // The post-commit exp call must not add statements to the measured window.
+        // The exp grant must not add statements to the measured window.
         jest.spyOn(levelService, "increaseExp").mockResolvedValue(undefined);
         const run = async (pickCount: number) => {
             const userId = await f.user();

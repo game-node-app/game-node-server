@@ -3,7 +3,6 @@ import {
     HttpStatus,
     Inject,
     Injectable,
-    Logger,
     Optional,
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
@@ -104,8 +103,6 @@ type StatusEntry = Pick<
  */
 @Injectable()
 export class CollectionsEntriesBulkService {
-    private readonly logger = new Logger(CollectionsEntriesBulkService.name);
-
     constructor(
         @InjectRepository(CollectionEntry)
         private readonly collectionEntriesRepository: Repository<CollectionEntry>,
@@ -319,6 +316,16 @@ export class CollectionsEntriesBulkService {
             (gameId) => !finishedBefore.has(gameId),
         );
 
+        const addedBefore = new Set(
+            await this.collectionsEntriesService.findEverAddedGameIdsForBulk(
+                userId,
+                created.map(({ pick }) => pick.gameId),
+            ),
+        );
+        const firstAdds = created.filter(
+            ({ pick }) => !addedBefore.has(pick.gameId),
+        );
+
         // One read for the collections of the entries whose status moved (their feed activity).
         const collectionMaps = statusChanged.length
             ? await manager.getRepository(CollectionEntryToCollection).find({
@@ -354,9 +361,9 @@ export class CollectionsEntriesBulkService {
             ),
         );
         if (changed.size > 0) {
-            // Once per request, after commit, from the summed per-entry amounts the flow used to grant.
+            // One grant per request, with the same first-time rules as a single manual add.
             const exp =
-                created.length *
+                firstAdds.length *
                     LevelActivitiesToIncreaseAmountMap[
                         LevelIncreaseActivities.COLLECTION_ENTRY_CREATED
                     ] +
@@ -364,6 +371,8 @@ export class CollectionsEntriesBulkService {
                     LevelActivitiesToIncreaseAmountMap[
                         LevelIncreaseActivities.GAME_FINISHED
                     ];
+            if (exp > 0)
+                await this.levelService.increaseExp(userId, exp, manager);
             runOnTransactionCommit(() => {
                 for (const metric of [
                     "library_games",
@@ -377,10 +386,6 @@ export class CollectionsEntriesBulkService {
                     userId,
                     "collection_entry",
                 );
-                if (exp > 0)
-                    this.levelService
-                        .increaseExp(userId, exp)
-                        .catch((error) => this.logger.error(error));
                 for (const map of collectionMaps)
                     this.activitiesQueueService.register({
                         sourceId: map.collectionEntryId,
