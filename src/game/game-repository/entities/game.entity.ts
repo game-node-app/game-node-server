@@ -57,6 +57,16 @@ import { ApiHideProperty, ApiProperty } from "@nestjs/swagger";
 ])
 @Index("IDX_game_release_category", ["firstReleaseDate", "category"])
 @Index("IDX_game_id_category_release", ["id", "category", "firstReleaseDate"])
+@Index("IDX_game_category_aggregated_rating_count", [
+    "category",
+    "aggregatedRatingCount",
+    "firstReleaseDate",
+])
+@Index("IDX_game_category_total_rating_count", [
+    "category",
+    "totalRatingCount",
+    "firstReleaseDate",
+])
 export class Game {
     /**
      * Should be mapped to the IGDB ID of the game.
