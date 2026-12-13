@@ -243,6 +243,59 @@ export class PlayerSyncStateService {
         });
     }
 
+    /**
+     * Clears a failed outcome so the caller can enqueue a manual retry, after the user fixed
+     * whatever blocked the provider for example. A live run, a healthy connection or a
+     * connection requiring reauthorization is left untouched.
+     */
+    async resetFailed(
+        connectionId: number,
+        sourceUserId: string,
+    ): Promise<boolean> {
+        return this.source.transaction(async (manager) => {
+            const connection = await this.connection(
+                manager,
+                connectionId,
+                sourceUserId,
+            );
+            if (connection.authStatus === EConnectionAuthStatus.REAUTH_REQUIRED)
+                return false;
+            const repo = manager.getRepository(PlayerConnectionSync);
+            const state = await repo.findOne({
+                where: { connectionId },
+                lock: { mode: "pessimistic_write" },
+            });
+            const now = await this.now(manager);
+            // Nothing stored yet: the caller can initialize and enqueue.
+            if (!state || state.sourceUserId !== sourceUserId) return true;
+            // A run holding the lease is already doing the work.
+            if (state.leaseExpiresAt && state.leaseExpiresAt > now)
+                return false;
+            const failed = (outcome: PlayerSyncOutcome | undefined) =>
+                !!outcome && outcome !== "unknown" && !successful(outcome);
+            if (
+                !failed(state.stages?.discovery?.outcome) &&
+                !failed(state.outcome)
+            )
+                return false; // Healthy connections keep their normal cooldown.
+            state.outcome = "unknown";
+            state.retryAt = null;
+            state.nextEligibleAt = now;
+            for (const stage of Object.values(state.stages ?? {})) {
+                if (
+                    stage &&
+                    stage.outcome !== "unknown" &&
+                    !successful(stage.outcome)
+                ) {
+                    stage.outcome = "unknown";
+                    stage.nextEligibleAt = now.toISOString();
+                }
+            }
+            await repo.save(state);
+            return true;
+        });
+    }
+
     async initializeExisting(
         connectionId: number,
         sourceUserId: string,
