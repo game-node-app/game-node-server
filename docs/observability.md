@@ -60,7 +60,7 @@ Set these on each API replica and the worker in Coolify, then redeploy:
 
 | Variable | Value |
 |---|---|
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://openobserve:5080/api/default`. Also the on/off switch for `src/tracing.ts` (empty = telemetry off). Do not set the `_TRACES_`/`_LOGS_` variants: they override it. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://openobserve:5080/api/default`. Also the on/off switch for `src/tracing.ts` (empty = telemetry off). The `_TRACES_ENDPOINT`/`_LOGS_ENDPOINT` variants override it and need the full path (`.../v1/traces`, `.../v1/logs`). |
 | `OTEL_EXPORTER_OTLP_HEADERS` | `Authorization=Basic%20<base64 of email:passcode>`, with `=` written as `%3D`. Use the passcode from `GET /api/default/passcode`: it can only write. |
 | `OTEL_METRICS_EXPORTER` | `none` |
 | `OTEL_SERVICE_NAME` | `game-node-server` for the API, `game-node-worker` for the worker |
