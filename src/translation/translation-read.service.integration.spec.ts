@@ -10,6 +10,7 @@ import {
 } from "../../test/notifications/notification-test-harness";
 import { CollectionsService } from "../collections/collections.service";
 import { Collection } from "../collections/entities/collection.entity";
+import { CommentService } from "../comment/comment.service";
 import { CapturesAlbumsService } from "../captures/captures-albums.service";
 import { CapturesService } from "../captures/captures.service";
 import { CapturesHydrationHelper } from "../captures/captures-hydration.util";
@@ -44,11 +45,12 @@ describe("TranslationReadService (MySQL)", () => {
 
     beforeAll(async () => {
         dataSource = await createNotificationTestDataSource();
+        const libraryAccessService = createLibraryAccessService(dataSource);
         const collectionsService = new CollectionsService(
             dataSource.getRepository(Collection),
             {} as any,
             undefined,
-            createLibraryAccessService(dataSource),
+            libraryAccessService,
             { enqueue } as any,
         );
         const billingStub = {
@@ -88,11 +90,17 @@ describe("TranslationReadService (MySQL)", () => {
             billingStub as any,
             { enqueue } as any,
         );
+        const commentService = new CommentService(
+            dataSource,
+            libraryAccessService,
+            { enqueue } as any,
+        );
         service = new TranslationReadService(
             dataSource,
             collectionsService,
             capturesService,
             capturesAlbumsService,
+            commentService,
         );
         queue = new Queue(CONTENT_TRANSLATION_QUEUE, {
             connection: testEnvironment(process.env).redis,

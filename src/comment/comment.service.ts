@@ -46,6 +46,46 @@ const COMMENT_TRANSLATION_SOURCE = {
     [CommentSourceType.POST]: ContentTranslationSourceType.POST_COMMENT,
 } satisfies Record<CommentSourceType, ContentTranslationSourceType>;
 
+interface ActivityVisibilityRow {
+    profileUserId: string;
+    postId: string | null;
+    visiblePostId: string | null;
+    collectionId: string | null;
+    collectionIsPublic: number | boolean | null;
+    collectionLibraryUserId: string | null;
+    collectionEntryId: string | null;
+    entryLibraryUserId: string | null;
+    entryVisibility: LibraryVisibility | null;
+    obtainedGameAchievementActivityId: number | null;
+    achievementGameId: number | string | null;
+}
+
+interface ActivityVisibilityCache {
+    accessByOwner: Map<
+        string,
+        Awaited<ReturnType<LibraryAccessService["resolve"]>>
+    >;
+    hiddenByOwner: Map<string, number[] | null>;
+}
+
+const ACTIVITY_VISIBILITY_COLUMNS = `a.profileUserId,
+                    a.postId,
+                    p.id AS visiblePostId,
+                    a.collectionId,
+                    c.isPublic AS collectionIsPublic,
+                    c.libraryUserId AS collectionLibraryUserId,
+                    a.collectionEntryId,
+                    ce.libraryUserId AS entryLibraryUserId,
+                    ce.visibility AS entryVisibility,
+                    a.obtainedGameAchievementActivityId,
+                    eg.gameId AS achievementGameId`;
+
+const ACTIVITY_VISIBILITY_JOINS = `LEFT JOIN post p ON p.id = a.postId AND p.deletedAt IS NULL
+             LEFT JOIN collection c ON c.id = a.collectionId
+             LEFT JOIN collection_entry ce ON ce.id = a.collectionEntryId
+             LEFT JOIN obtained_game_achievement_activity ogaa ON ogaa.id = a.obtainedGameAchievementActivityId
+             LEFT JOIN game_external_game eg ON eg.id = ogaa.externalGameId`;
+
 @Injectable()
 export class CommentService {
     private logger = new Logger(CommentService.name);
@@ -83,71 +123,24 @@ export class CommentService {
             .exhaustive();
     }
 
-    private async isSourceReadable(
-        sourceType: CommentSourceType,
-        sourceId: string,
-        viewerId?: string,
+    private async isActivityRowReadable(
+        activity: ActivityVisibilityRow,
+        viewerId: string | undefined,
+        cache: ActivityVisibilityCache = {
+            accessByOwner: new Map(),
+            hiddenByOwner: new Map(),
+        },
     ): Promise<boolean> {
-        if (sourceType === CommentSourceType.REVIEW) {
-            return true;
-        }
-        if (sourceType === CommentSourceType.POST) {
-            const rows: unknown[] = await this.dataSource.query(
-                "SELECT 1 FROM post WHERE id = ? AND deletedAt IS NULL LIMIT 1",
-                [sourceId],
-            );
-            return rows.length > 0;
-        }
-
-        const [activity]: Array<{
-            profileUserId: string;
-            postId: string | null;
-            visiblePostId: string | null;
-            collectionId: string | null;
-            collectionIsPublic: number | boolean | null;
-            collectionLibraryUserId: string | null;
-            collectionEntryId: string | null;
-            entryLibraryUserId: string | null;
-            entryVisibility: LibraryVisibility | null;
-            obtainedGameAchievementActivityId: number | null;
-            achievementGameId: number | string | null;
-        }> = await this.dataSource.query(
-            `SELECT a.profileUserId,
-                    a.postId,
-                    p.id AS visiblePostId,
-                    a.collectionId,
-                    c.isPublic AS collectionIsPublic,
-                    c.libraryUserId AS collectionLibraryUserId,
-                    a.collectionEntryId,
-                    ce.libraryUserId AS entryLibraryUserId,
-                    ce.visibility AS entryVisibility,
-                    a.obtainedGameAchievementActivityId,
-                    eg.gameId AS achievementGameId
-             FROM activity a
-             LEFT JOIN post p ON p.id = a.postId AND p.deletedAt IS NULL
-             LEFT JOIN collection c ON c.id = a.collectionId
-             LEFT JOIN collection_entry ce ON ce.id = a.collectionEntryId
-             LEFT JOIN obtained_game_achievement_activity ogaa ON ogaa.id = a.obtainedGameAchievementActivityId
-             LEFT JOIN game_external_game eg ON eg.id = ogaa.externalGameId
-             WHERE a.id = ?
-             LIMIT 1`,
-            [sourceId],
-        );
-        if (!activity) return false;
         if (activity.postId && !activity.visiblePostId) return false;
 
-        let cachedOwnerId: string | undefined;
-        let cachedAccess:
-            | Awaited<ReturnType<LibraryAccessService["resolve"]>>
-            | undefined;
         const resolveAccess = async (ownerId: string) => {
-            if (cachedAccess && cachedOwnerId === ownerId) return cachedAccess;
-            cachedOwnerId = ownerId;
-            cachedAccess = await this.libraryAccessService.resolve(
-                viewerId,
-                ownerId,
-            );
-            return cachedAccess;
+            if (!cache.accessByOwner.has(ownerId)) {
+                cache.accessByOwner.set(
+                    ownerId,
+                    await this.libraryAccessService.resolve(viewerId, ownerId),
+                );
+            }
+            return cache.accessByOwner.get(ownerId)!;
         };
 
         if (activity.collectionId) {
@@ -170,11 +163,16 @@ export class CommentService {
             }
         }
         if (activity.obtainedGameAchievementActivityId != null) {
-            const hidden =
-                await this.libraryAccessService.hiddenGameIdsForViewer(
-                    viewerId,
+            if (!cache.hiddenByOwner.has(activity.profileUserId)) {
+                cache.hiddenByOwner.set(
                     activity.profileUserId,
+                    await this.libraryAccessService.hiddenGameIdsForViewer(
+                        viewerId,
+                        activity.profileUserId,
+                    ),
                 );
+            }
+            const hidden = cache.hiddenByOwner.get(activity.profileUserId)!;
             if (
                 hidden === null ||
                 activity.achievementGameId == null ||
@@ -184,6 +182,81 @@ export class CommentService {
             }
         }
         return true;
+    }
+
+    private async isSourceReadable(
+        sourceType: CommentSourceType,
+        sourceId: string,
+        viewerId?: string,
+    ): Promise<boolean> {
+        if (sourceType === CommentSourceType.REVIEW) {
+            return true;
+        }
+        if (sourceType === CommentSourceType.POST) {
+            const rows: unknown[] = await this.dataSource.query(
+                "SELECT 1 FROM post WHERE id = ? AND deletedAt IS NULL LIMIT 1",
+                [sourceId],
+            );
+            return rows.length > 0;
+        }
+
+        const [activity]: ActivityVisibilityRow[] = await this.dataSource.query(
+            `SELECT ${ACTIVITY_VISIBILITY_COLUMNS}
+             FROM activity a
+             ${ACTIVITY_VISIBILITY_JOINS}
+             WHERE a.id = ?
+             LIMIT 1`,
+            [sourceId],
+        );
+        if (!activity) return false;
+
+        return this.isActivityRowReadable(activity, viewerId);
+    }
+
+    /**
+     * Comment ids whose parent post or activity the viewer may read.
+     * Batched for the translation read endpoint (up to 50 ids).
+     */
+    async filterVisibleCommentIds(
+        sourceType: CommentSourceType,
+        viewerId: string | undefined,
+        commentIds: string[],
+    ): Promise<string[]> {
+        if (commentIds.length === 0) return [];
+        if (sourceType === CommentSourceType.REVIEW) return commentIds;
+
+        if (sourceType === CommentSourceType.POST) {
+            const rows: Array<{ id: string }> = await this.dataSource.query(
+                `SELECT pc.id
+                 FROM post_comment pc
+                 INNER JOIN post p ON p.id = pc.postId AND p.deletedAt IS NULL
+                 WHERE pc.id IN (?)`,
+                [commentIds],
+            );
+            return rows.map((row) => row.id);
+        }
+
+        const rows: Array<ActivityVisibilityRow & { commentId: string }> =
+            await this.dataSource.query(
+                `SELECT ac.id AS commentId,
+                        ${ACTIVITY_VISIBILITY_COLUMNS}
+                 FROM activity_comment ac
+                 INNER JOIN activity a ON a.id = ac.activityId
+                 ${ACTIVITY_VISIBILITY_JOINS}
+                 WHERE ac.id IN (?)`,
+                [commentIds],
+            );
+        const cache: ActivityVisibilityCache = {
+            accessByOwner: new Map(),
+            hiddenByOwner: new Map(),
+        };
+        const visible: string[] = [];
+        for (const row of rows) {
+            if (await this.isActivityRowReadable(row, viewerId, cache)) {
+                visible.push(row.commentId);
+            }
+        }
+        return visible;
     }
 
     async findAll(

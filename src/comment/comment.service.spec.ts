@@ -326,6 +326,89 @@ describe("CommentService read visibility", () => {
         ).resolves.toEqual([[{ id: "c-rev" }], 1]);
         expect(query).not.toHaveBeenCalled();
     });
+
+    it("filters activity comment ids by parent activity visibility and caches owner checks per batch", async () => {
+        const { service, query, libraryAccess } = makeHarness();
+        query.mockResolvedValue([
+            {
+                commentId: "c-public",
+                ...makeActivityRow({
+                    collectionEntryId: "entry-pub",
+                    entryLibraryUserId: "owner-1",
+                    entryVisibility: LibraryVisibility.Public,
+                }),
+            },
+            {
+                commentId: "c-followers",
+                ...makeActivityRow({
+                    collectionEntryId: "entry-fol",
+                    entryLibraryUserId: "owner-1",
+                    entryVisibility: LibraryVisibility.Followers,
+                }),
+            },
+            {
+                commentId: "c-private-col",
+                ...makeActivityRow({
+                    collectionId: "col-priv",
+                    collectionIsPublic: 0,
+                    collectionLibraryUserId: "owner-1",
+                }),
+            },
+            {
+                commentId: "c-deleted-post",
+                ...makeActivityRow({
+                    postId: "post-del",
+                    visiblePostId: null,
+                }),
+            },
+            {
+                commentId: "c-hidden-ach",
+                ...makeActivityRow({
+                    obtainedGameAchievementActivityId: 7,
+                    achievementGameId: 99,
+                }),
+            },
+        ]);
+        libraryAccess.resolve.mockResolvedValue({
+            audience: LibraryAudience.Everyone,
+            libraryVisibility: LibraryVisibility.Public,
+            canViewLibrary: true,
+            visibleEntryLevels: [LibraryVisibility.Public],
+        });
+        libraryAccess.hiddenGameIdsForViewer.mockResolvedValue([99]);
+
+        await expect(
+            service.filterVisibleCommentIds(
+                CommentSourceType.ACTIVITY,
+                undefined,
+                [
+                    "c-public",
+                    "c-followers",
+                    "c-private-col",
+                    "c-deleted-post",
+                    "c-hidden-ach",
+                ],
+            ),
+        ).resolves.toEqual(["c-public"]);
+        expect(libraryAccess.resolve).toHaveBeenCalledTimes(1);
+        expect(libraryAccess.hiddenGameIdsForViewer).toHaveBeenCalledTimes(1);
+    });
+
+    it("filters post comment ids to comments on non-deleted posts", async () => {
+        const { service, query } = makeHarness();
+        query.mockResolvedValue([{ id: "c-live" }]);
+
+        await expect(
+            service.filterVisibleCommentIds(CommentSourceType.POST, undefined, [
+                "c-live",
+                "c-deleted",
+            ]),
+        ).resolves.toEqual(["c-live"]);
+        expect(query).toHaveBeenCalledWith(
+            expect.stringContaining("p.deletedAt IS NULL"),
+            [["c-live", "c-deleted"]],
+        );
+    });
 });
 
 describe("CommentController viewer forwarding", () => {
