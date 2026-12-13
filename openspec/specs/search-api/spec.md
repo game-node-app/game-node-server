@@ -14,7 +14,7 @@ The API SHALL accept unauthenticated JSON POST requests at `/search/games`, `/se
 - **THEN** the main API handles the request directly without a redirect, session requirement, or Go API dependency
 
 ### Requirement: Game matching and ordering
-Game search SHALL match the complete normalized input phrase within a title or individual alternative name. Results SHALL order by normalized exact title-or-alias match first, IGDB combined rating count descending (`COALESCE(totalRatingCount, aggregatedRatingCount, 0)`), textual relevance descending, release timestamp descending, then game ID ascending. Rating coverage SHALL NOT restrict eligibility. Empty or omitted queries SHALL browse supplied filters with no exact-match or textual preference.
+Game search SHALL match the complete normalized input phrase within a title or individual alternative name. Results SHALL order by normalized exact title-or-alias match first (an exact alias SHALL count only when the game has a combined rating count above zero), IGDB combined rating count descending (`COALESCE(totalRatingCount, aggregatedRatingCount, 0)`), textual relevance descending, release timestamp descending, then game ID ascending. Rating coverage SHALL NOT restrict eligibility. Empty or omitted queries SHALL browse supplied filters with no exact-match or textual preference.
 
 #### Scenario: Alternative name and equal scores
 - **WHEN** several matching games have equal exact-match priority, combined rating counts, and textual relevance
@@ -25,8 +25,12 @@ Game search SHALL match the complete normalized input phrase within a title or i
 - **THEN** matching category games are returned without requiring a full-text term, ordered by combined rating count descending, release timestamp descending, and ID ascending
 
 #### Scenario: Exact name outranks a popular partial match
-- **WHEN** a game has a normalized title or individual alias equal to the query and another game only contains that phrase with more combined ratings
-- **THEN** the exact match appears first even when it has no ratings
+- **WHEN** a game has a normalized title equal to the query, or a rated game has an individual alias equal to it, and another game only contains that phrase with more combined ratings
+- **THEN** the exact match appears first, even when an exact title has no ratings
+
+#### Scenario: Unrated exact alias does not outrank rated partial matches
+- **WHEN** an unrated game named Fated Souls has alias Dark Souls and Dark Souls III has combined ratings
+- **THEN** searching Dark Souls places Dark Souls III ahead of Fated Souls, which remains in the results
 
 #### Scenario: Exact alternative name identifies the original game
 - **WHEN** a fixture named Minecraft: Java Edition has alias Minecraft and 500 combined ratings, Minecraft: Legends has 80, and another game named Minecraft has no ratings

@@ -14,8 +14,9 @@ IGDB rating counts can be sorted independently; null and zero counts remain
 eligible. A fresh installation needs no statistics conversion or MySQL schema
 change. Rebuild the games index when deploying this changed search template.
 
-Nonblank game searches are sorted in Manticore by exact normalized title/alias,
-combined rating count (`total_rating_count`), textual relevance, release
+Nonblank game searches are sorted in Manticore by exact normalized title/alias
+(an exact alias counts only when the game has at least one rating), combined
+rating count (`total_rating_count`), textual relevance, release
 timestamp, then game ID. Browse requests without a search phrase use combined
 rating count, release timestamp, then game ID; views and likes do not affect
 either order.

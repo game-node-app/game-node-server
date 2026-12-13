@@ -499,13 +499,14 @@ describe("SearchService", () => {
                 track_total_hits: true,
                 track_scores: true,
                 expressions: {
-                    exact_match: "IF(WEIGHT() >= 1000000000, 1, 0)",
-                    text_relevance:
-                        "IF(WEIGHT() >= 1000000000, WEIGHT() - 1000000000, WEIGHT())",
+                    exact_match:
+                        "IF(WEIGHT() >= 1000000000 OR (WEIGHT() >= 500000000 AND total_rating_count > 0), 1, 0)",
+                    text_relevance: "WEIGHT() % 500000000",
                 },
                 options: {
                     max_matches: 10100,
-                    ranker: "expr(IF(field_mask & 1, 1000000000, 0) + sum(lcs*user_weight)*1000 + bm25)",
+                    ranker: "expr(IF(field_mask & 1, IF(sum((user_weight>1)*(min_hit_pos==1))>0, 1000000000, 500000000), 0) + sum(lcs)*1000 + bm25)",
+                    field_weights: { exact_names: 2, name_search: 1 },
                 },
             });
         });
