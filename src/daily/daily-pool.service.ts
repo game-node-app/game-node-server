@@ -36,8 +36,12 @@ const MODE_FILTERS: Record<DailyMode, string> = {
         "EXISTS (SELECT 1 FROM game_cover c WHERE c.gameId = g.id AND c.url IS NOT NULL)",
     [DailyMode.ARTWORK]:
         "EXISTS (SELECT 1 FROM game_artwork a WHERE a.gameId = g.id AND a.url IS NOT NULL)",
-    [DailyMode.KEYWORDS]: `(SELECT COUNT(*) FROM game_keywords_game_keyword gk JOIN game_keyword k ON k.id = gk.gameKeywordId
-        WHERE gk.gameId = g.id AND ${USABLE_KEYWORD_SQL}) >= ${DAILY_KEYWORDS_COUNT}`,
+    [DailyMode.KEYWORDS]: `EXISTS (
+        SELECT 1 FROM game_keywords_game_keyword gk
+        WHERE gk.gameId = g.id
+            AND NOT EXISTS (SELECT /*+ NO_MERGE(nk) */ 1 FROM noise_keywords nk WHERE nk.id = gk.gameKeywordId)
+        LIMIT 1 OFFSET ${DAILY_KEYWORDS_COUNT - 1}
+    )`,
     [DailyMode.SPECS]: `EXISTS (SELECT 1 FROM game_genres_game_genre x WHERE x.gameId = g.id)
         AND EXISTS (SELECT 1 FROM game_platform_games_game x WHERE x.gameId = g.id)
         AND EXISTS (SELECT 1 FROM game_involved_companies_game_involved_company x
@@ -204,30 +208,62 @@ export class DailyPoolService {
                 + LN(1 + g.aggregatedRatingCount) * 6
                 + ${SHARED_SCORE_SQL}
                 + ${ratingBonus}`;
-        const recognitionGateSql = useTotalRating
-            ? `(g.aggregatedRatingCount >= ? OR g.totalRatingCount >= ?) AND ${effectiveRating} >= ?`
-            : `g.aggregatedRatingCount >= ? AND g.aggregatedRating >= ?`;
-        const recognitionParams = useTotalRating
+        // Union the two selective rating-count covering indexes instead of scanning `game`
+        // (OR across two columns otherwise forces a full scan of the catalog).
+        const fromSql = useTotalRating
+            ? `FROM (
+                    SELECT id FROM game
+                    WHERE category = ${EGameCategory.Main}
+                        AND aggregatedRatingCount >= ?
+                        AND firstReleaseDate >= ?
+                        AND firstReleaseDate <= NOW()
+                    UNION
+                    SELECT id FROM game
+                    WHERE category = ${EGameCategory.Main}
+                        AND totalRatingCount >= ?
+                        AND firstReleaseDate >= ?
+                        AND firstReleaseDate <= NOW()
+                ) candidate
+                INNER JOIN game g ON g.id = candidate.id`
+            : "FROM game g";
+        const baseFilterSql = useTotalRating
+            ? `${effectiveRating} >= ?`
+            : `g.category = ${EGameCategory.Main}
+                    AND g.aggregatedRatingCount >= ?
+                    AND g.aggregatedRating >= ?
+                    AND g.firstReleaseDate >= ?
+                    AND g.firstReleaseDate <= NOW()`;
+        const baseParams = useTotalRating
             ? [
                   MINIMUM_CRITIC_REVIEWS,
+                  DAILY_MIN_RELEASE_DATE,
                   DAILY_MIN_TOTAL_RATING_COUNT,
+                  DAILY_MIN_RELEASE_DATE,
                   DAILY_MIN_RATING,
               ]
-            : [MINIMUM_CRITIC_REVIEWS, DAILY_MIN_RATING];
+            : [
+                  MINIMUM_CRITIC_REVIEWS,
+                  DAILY_MIN_RATING,
+                  DAILY_MIN_RELEASE_DATE,
+              ];
         const tieBreakSql = useTotalRating
             ? "COALESCE(g.totalRatingCount, g.aggregatedRatingCount, 0)"
             : "g.aggregatedRatingCount";
+        // Materialize noise keyword IDs once per query instead of re-running the regexes per join row.
+        const cteSql =
+            mode === DailyMode.KEYWORDS
+                ? `WITH noise_keywords AS (
+                    SELECT id FROM game_keyword k WHERE NOT (${USABLE_KEYWORD_SQL})
+                )\n                `
+                : "";
 
         const rows: { id: number | string }[] = await this.dataSource.query(
-            `SELECT g.id,
+            `${cteSql}SELECT g.id,
                     (${scoreSql}) AS recognitionScore,
                     ${tieBreakSql} AS recognitionCount
-                FROM game g
+                ${fromSql}
                 LEFT JOIN game_time_to_beat ttb ON ttb.gameId = g.id
-                WHERE g.category = ${EGameCategory.Main}
-                    AND ${recognitionGateSql}
-                    AND g.firstReleaseDate >= ?
-                    AND g.firstReleaseDate <= NOW()
+                WHERE ${baseFilterSql}
                     AND ${MODE_FILTERS[mode]}
                     AND NOT EXISTS (SELECT 1 FROM game_themes_game_theme m WHERE m.gameId = g.id AND m.gameThemeId = ${MATURE_THEME_ID})
                     AND NOT (
@@ -237,7 +273,7 @@ export class DailyPoolService {
                     ${reservation}
                 ORDER BY recognitionScore DESC, recognitionCount DESC, g.id DESC
                 LIMIT ${window.offset}, ${window.size}`,
-            [...recognitionParams, DAILY_MIN_RELEASE_DATE, ...params],
+            [...baseParams, ...params],
         );
         return rows.map((row) => Number(row.id));
     }

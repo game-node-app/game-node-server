@@ -1,13 +1,16 @@
 import {
+    choosePickerPool,
     createSeededRandom,
     fitsPlaytime,
     hashSeed,
     longestQueuedIndexes,
     PICKER_DAILY_QUEUED_WINDOW,
     PICKER_MOOD_IDS,
+    pickerDuelSlots,
     pickerQuality,
     pickerWeight,
     pickLongestQueuedIndex,
+    shuffleInPlace,
     weightedRandomIndex,
     weightedRandomIndexes,
 } from "./picker-selection.util";
@@ -139,6 +142,70 @@ describe("picker selection helpers", () => {
                     now,
                 ),
             ).toBeCloseTo(0.0625);
+        });
+
+        it("gives a game outside the library no queue bonus", () => {
+            expect(pickerWeight({ plannedAt: null }, false, now)).toBeCloseTo(
+                0.0625,
+            );
+            expect(pickerWeight({ plannedAt: null }, true, now)).toBeCloseTo(
+                0.125,
+            );
+        });
+    });
+
+    describe("pool choice", () => {
+        it("picks one of two non-empty pools 50/50", () => {
+            expect(choosePickerPool(3, 5, () => 0.49)).toBe("library");
+            expect(choosePickerPool(3, 5, () => 0.5)).toBe("external");
+            expect(choosePickerPool(3, 5, () => 0)).toBe("library");
+            expect(choosePickerPool(3, 5, () => 0.999)).toBe("external");
+        });
+
+        it("uses the only non-empty pool and returns null when both are empty", () => {
+            expect(choosePickerPool(0, 5, () => 0)).toBe("external");
+            expect(choosePickerPool(5, 0, () => 0.999)).toBe("library");
+            expect(choosePickerPool(0, 0, () => 0.5)).toBeNull();
+        });
+
+        it("keeps the flag-off path on the library pool alone", () => {
+            // includeExternal false means the service never fetches the external
+            // pool, so the library is the only non-empty one here.
+            expect(choosePickerPool(3, 0, () => 0.999)).toBe("library");
+        });
+
+        it("splits duel slots 4/4 and lets the other pool fill a shortfall", () => {
+            expect(pickerDuelSlots(10, 10, 8)).toEqual({
+                library: 4,
+                external: 4,
+            });
+            expect(pickerDuelSlots(2, 10, 8)).toEqual({
+                library: 2,
+                external: 6,
+            });
+            expect(pickerDuelSlots(10, 2, 8)).toEqual({
+                library: 6,
+                external: 2,
+            });
+            expect(pickerDuelSlots(10, 0, 8)).toEqual({
+                library: 8,
+                external: 0,
+            });
+            expect(pickerDuelSlots(0, 10, 8)).toEqual({
+                library: 0,
+                external: 8,
+            });
+            expect(pickerDuelSlots(3, 3, 8)).toEqual({
+                library: 3,
+                external: 3,
+            });
+        });
+
+        it("shuffles the duel order without dropping or duplicating items", () => {
+            const items = [1, 2, 3, 4, 5, 6, 7, 8];
+            const shuffled = shuffleInPlace([...items], createSeededRandom(7));
+            expect([...shuffled].sort((a, b) => a - b)).toEqual(items);
+            expect(shuffled).not.toEqual(items);
         });
     });
 

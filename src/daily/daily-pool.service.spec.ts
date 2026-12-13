@@ -121,4 +121,62 @@ describe("DailyPoolService practice pool", () => {
         cache.set.mockRejectedValueOnce(new Error("redis down"));
         expect(await pool.pickPractice(DailyMode.COVER)).not.toBeNull();
     });
+
+    it("unions both rating-count index branches once totalRating backfill is ready", async () => {
+        query.mockImplementation(async (sql: string) => {
+            if (sql.includes("AS ready")) return [{ ready: 1 }];
+            if (sql.includes("recognitionScore")) return [{ id: "1" }];
+            if (sql.includes("FROM daily_puzzle")) return [];
+            throw new Error(`Unexpected query: ${sql}`);
+        });
+
+        await pool.pickPractice(DailyMode.COVER);
+
+        const [sql, params] = query.mock.calls.find(([q]) =>
+            q.includes("recognitionScore"),
+        )!;
+        expect(sql).toContain("UNION");
+        expect(sql).toContain("INNER JOIN game g ON g.id = candidate.id");
+        expect(sql).not.toContain("WITH noise_keywords");
+        expect(params).toEqual([1, "1995-01-01", 50, "1995-01-01", 70]);
+    });
+
+    it("keeps a single game scan before totalRating backfill is ready", async () => {
+        await pool.pickPractice(DailyMode.COVER);
+
+        const [sql, params] = query.mock.calls.find(([q]) =>
+            q.includes("recognitionScore"),
+        )!;
+        expect(sql).not.toContain("UNION");
+        expect(sql).toContain("FROM game g");
+        expect(params).toEqual([1, 70, "1995-01-01"]);
+    });
+
+    it("materializes noise keywords once and short-circuits at DAILY_KEYWORDS_COUNT in keywords mode", async () => {
+        query.mockImplementation(async (sql: string) => {
+            if (sql.includes("AS ready")) return [{ ready: 1 }];
+            if (sql.includes("recognitionScore")) return [{ id: "1" }];
+            if (sql.includes("FROM game_keywords_game_keyword")) return [];
+            throw new Error(`Unexpected query: ${sql}`);
+        });
+
+        await pool.pick(DailyMode.KEYWORDS, "2026-12-12");
+
+        const [sql, params] = query.mock.calls.find(([q]) =>
+            q.includes("recognitionScore"),
+        )!;
+        expect(sql).toMatch(/^\s*WITH noise_keywords AS \(/);
+        expect(sql).toContain("/*+ NO_MERGE(nk) */");
+        expect(sql).toContain("LIMIT 1 OFFSET 7");
+        expect(params).toEqual([
+            1,
+            "1995-01-01",
+            50,
+            "1995-01-01",
+            70,
+            DailyMode.KEYWORDS,
+            "2026-12-12",
+            "2026-12-12",
+        ]);
+    });
 });

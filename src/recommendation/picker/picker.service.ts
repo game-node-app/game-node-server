@@ -1,9 +1,11 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { InjectDataSource, InjectRepository } from "@nestjs/typeorm";
-import { DataSource, Repository } from "typeorm";
+import { DataSource, Repository, SelectQueryBuilder } from "typeorm";
 import { CollectionEntry } from "../../collections/collections-entries/entities/collection-entry.entity";
 import { CollectionEntryStatus } from "../../collections/collections-entries/collections-entries.constants";
+import { EGameCategory } from "../../game/game-repository/game-repository.constants";
 import { Game } from "../../game/game-repository/entities/game.entity";
+import { MATURE_THEME_ID } from "../../game/game-filter/game-filter.constants";
 import { GameTimeToBeat } from "../../guild/entities/game-time-to-beat.entity";
 import { PickerSnooze } from "./entities/picker-snooze.entity";
 import {
@@ -25,6 +27,7 @@ import {
     PickerSuggestionDto,
 } from "./dto/picker-response.dto";
 import {
+    choosePickerPool,
     createSeededRandom,
     fitsPlaytime,
     hashSeed,
@@ -35,8 +38,10 @@ import {
     PICKER_PLAYTIME_MEDIUM_MAX_SECONDS,
     PICKER_PLAYTIME_SHORT_MAX_SECONDS,
     pickerDrawQuality,
+    pickerDuelSlots,
     pickerWeight,
     pickLongestQueuedIndex,
+    shuffleInPlace,
     weightedRandomIndex,
     weightedRandomIndexes,
 } from "./picker-selection.util";
@@ -47,10 +52,19 @@ const DUEL_SIZE = 8;
 const DAILY_SIZE = 3;
 /** Below this many planned games the home block is hidden, so the daily endpoint returns no items. */
 const MIN_DAILY_PLANNED = 5;
+/** A game outside the library needs this many ratings before it is suggested. */
+const EXTERNAL_MIN_RATING_COUNT = 10;
+const EXTERNAL_GAME_CATEGORIES = [
+    EGameCategory.Main,
+    EGameCategory.Remake,
+    EGameCategory.Remaster,
+    EGameCategory.ExpandedGame,
+];
 
 type PickerCandidate = {
     gameId: number;
-    plannedAt: Date;
+    /** Null when the game is outside the library, which has no queue entry. */
+    plannedAt: Date | null;
     totalRating: number | null;
     ratingCount: number;
     ownersCount: number;
@@ -58,14 +72,19 @@ type PickerCandidate = {
     ttbSubmitCount: number;
 };
 
+/** A game from the user's own library always has a queue date. */
+type LibraryPickerCandidate = PickerCandidate & { plannedAt: Date };
+
 type Affinity = {
+    /** For a library candidate, the game the user rated; for an external one, the base game. */
     similarGameId: number;
-    rating: number;
+    /** Null when the base game was only finished or favorited, not rated 4+. */
+    rating: number | null;
 };
 
 type CandidateRow = {
     gameId: number | string;
-    plannedAt: Date | string;
+    plannedAt: Date | string | null;
     totalRating: number | string | null;
     ratingCount: number | string | null;
     ownersCount: number | string | null;
@@ -88,12 +107,22 @@ function toNumber(value: number | string | null): number {
 function toCandidate(row: CandidateRow): PickerCandidate {
     return {
         gameId: Number(row.gameId),
-        plannedAt: toDate(row.plannedAt),
+        plannedAt:
+            row.plannedAt === null || row.plannedAt === undefined
+                ? null
+                : toDate(row.plannedAt),
         totalRating: toNumberOrNull(row.totalRating),
         ratingCount: toNumber(row.ratingCount),
         ownersCount: toNumber(row.ownersCount),
         ttbMainSeconds: toNumberOrNull(row.ttbMainSeconds),
         ttbSubmitCount: toNumber(row.ttbSubmitCount),
+    };
+}
+
+function toLibraryCandidate(row: CandidateRow): LibraryPickerCandidate {
+    return {
+        ...toCandidate(row),
+        plannedAt: toDate(row.plannedAt as Date | string),
     };
 }
 
@@ -104,16 +133,20 @@ function toCandidate(row: CandidateRow): PickerCandidate {
  * stops at the score's cap (15), so a game owned by thousands of libraries
  * costs the same as one owned by fifteen.
  */
-const QUALITY_COLUMNS = [
-    "COALESCE(game.totalRatingCount, game.aggregatedRatingCount) AS ratingCount",
-    "(SELECT COUNT(*) FROM (SELECT 1 FROM collection_entry owners WHERE owners.gameId = ce.gameId LIMIT 15) cappedOwners) AS ownersCount",
-    "COALESCE(ttb.submitCount, 0) AS ttbSubmitCount",
-];
+function qualityColumns(gameAlias: string, gameIdColumn: string): string[] {
+    return [
+        `COALESCE(${gameAlias}.totalRatingCount, ${gameAlias}.aggregatedRatingCount) AS ratingCount`,
+        `(SELECT COUNT(*) FROM (SELECT 1 FROM collection_entry owners WHERE owners.gameId = ${gameIdColumn} LIMIT 15) cappedOwners) AS ownersCount`,
+        "COALESCE(ttb.submitCount, 0) AS ttbSubmitCount",
+    ];
+}
 
 /**
  * "What to play?": filters, weighted draw, duel candidates, the per-day suggestions and the
- * persisted "Agora não". Every query is set-based on the user's own library; no Game entity is
- * hydrated for the candidate set and the cached TTB table is the only time-to-beat source.
+ * persisted "Agora não". Queries are set-based; no Game entity is hydrated for the candidate set
+ * and the cached TTB table is the only time-to-beat source. Count, draw and duel may also read a
+ * second pool of games outside the library ("Outside the library") that are similar to games the
+ * user liked; daily and every other path stay on the library only.
  */
 @Injectable()
 export class RecommendationPickerService {
@@ -126,6 +159,7 @@ export class RecommendationPickerService {
         private readonly dataSource: DataSource,
     ) {}
 
+    /** The library pool; the filters below are shared with the external pool. */
     private buildCandidatesQuery(userId: string, dto: PickerFiltersDto) {
         const statuses =
             dto.statuses && dto.statuses.length > 0
@@ -140,15 +174,13 @@ export class RecommendationPickerService {
             .addSelect("COALESCE(ce.plannedAt, ce.createdAt)", "plannedAt")
             .addSelect("game.totalRating", "totalRating")
             .addSelect("ttb.hastilySeconds", "ttbMainSeconds");
-        for (const column of QUALITY_COLUMNS) {
+        for (const column of qualityColumns("game", "ce.gameId")) {
             query.addSelect(column);
         }
         query
             .where("ce.libraryUserId = :userId", { userId })
-            .andWhere("ce.status IN (:...statuses)", { statuses })
-            .andWhere(
-                "NOT EXISTS (SELECT 1 FROM picker_snooze snooze WHERE snooze.userId = :userId AND snooze.gameId = ce.gameId AND snooze.snoozedUntil > UTC_TIMESTAMP())",
-            );
+            .andWhere("ce.status IN (:...statuses)", { statuses });
+        this.applySnoozeFilter(query, "ce.gameId");
 
         if (dto.collectionId) {
             query.andWhere(
@@ -164,6 +196,109 @@ export class RecommendationPickerService {
             );
         }
 
+        this.applySharedFilters(query, dto, "ce.gameId");
+
+        return query;
+    }
+
+    /**
+     * The pool outside the library: released, rated-enough, non-mature games
+     * similar to a game the user liked (rated 4+, finished or favorited), minus
+     * everything already in the library in any status. The derived `base` table
+     * keeps the scan on the user's own liked games instead of the catalog.
+     */
+    private buildExternalCandidatesQuery(
+        userId: string,
+        dto: PickerFiltersDto,
+        options: { gameId?: number; ignoreSnooze?: boolean } = {},
+    ) {
+        const query = this.dataSource
+            .createQueryBuilder()
+            .select("candidate.id", "gameId")
+            .addSelect("NULL", "plannedAt")
+            .addSelect("candidate.totalRating", "totalRating")
+            .addSelect("ttb.hastilySeconds", "ttbMainSeconds");
+        for (const column of qualityColumns("candidate", "candidate.id")) {
+            query.addSelect(column);
+        }
+        query
+            .from(
+                `(SELECT review.gameId AS gameId FROM review
+                    WHERE review.profileUserId = :userId AND review.rating >= 4
+                  UNION
+                  SELECT entry.gameId AS gameId FROM collection_entry entry
+                    WHERE entry.libraryUserId = :userId AND (entry.status = :finishedStatus OR entry.isFavorite = 1))`,
+                "base",
+            )
+            .innerJoin(
+                "game_similar_games_game",
+                "similar",
+                "similar.gameId_1 = base.gameId",
+            )
+            .innerJoin(Game, "candidate", "candidate.id = similar.gameId_2")
+            .leftJoin(GameTimeToBeat, "ttb", "ttb.gameId = candidate.id")
+            .where("candidate.firstReleaseDate IS NOT NULL")
+            .andWhere("candidate.firstReleaseDate <= UTC_TIMESTAMP()")
+            .andWhere("candidate.category IN (:...externalCategories)", {
+                externalCategories: EXTERNAL_GAME_CATEGORIES,
+            })
+            .andWhere(
+                "COALESCE(candidate.totalRatingCount, candidate.aggregatedRatingCount) >= :minimumRatingCount",
+                { minimumRatingCount: EXTERNAL_MIN_RATING_COUNT },
+            )
+            .andWhere(
+                "NOT EXISTS (SELECT 1 FROM collection_entry own WHERE own.libraryUserId = :userId AND own.gameId = candidate.id)",
+            )
+            .andWhere(
+                "NOT EXISTS (SELECT 1 FROM game_themes_game_theme theme WHERE theme.gameId = candidate.id AND theme.gameThemeId = :matureThemeId)",
+                { matureThemeId: MATURE_THEME_ID },
+            )
+            .setParameters({
+                userId,
+                finishedStatus: CollectionEntryStatus.FINISHED,
+            })
+            .distinct(true);
+
+        if (!options.ignoreSnooze) {
+            this.applySnoozeFilter(query, "candidate.id");
+        }
+
+        if (dto.platformIds && dto.platformIds.length > 0) {
+            query.andWhere(
+                "EXISTS (SELECT 1 FROM game_platform_games_game released WHERE released.gameId = candidate.id AND released.gamePlatformId IN (:...platformIds))",
+                { platformIds: dto.platformIds },
+            );
+        }
+
+        if (options.gameId !== undefined) {
+            query.andWhere("candidate.id = :gameId", {
+                gameId: options.gameId,
+            });
+        }
+
+        this.applySharedFilters(query, dto, "candidate.id");
+
+        return query;
+    }
+
+    private includeExternal(dto: PickerFiltersDto): boolean {
+        return Boolean(dto.includeExternal && !dto.collectionId);
+    }
+
+    private applySnoozeFilter(
+        query: SelectQueryBuilder<any>,
+        gameIdColumn: string,
+    ): void {
+        query.andWhere(
+            `NOT EXISTS (SELECT 1 FROM picker_snooze snooze WHERE snooze.userId = :userId AND snooze.gameId = ${gameIdColumn} AND snooze.snoozedUntil > UTC_TIMESTAMP())`,
+        );
+    }
+
+    private applySharedFilters(
+        query: SelectQueryBuilder<any>,
+        dto: PickerFiltersDto,
+        gameIdColumn: string,
+    ): void {
         if (dto.playtime && dto.playtime !== PickerPlaytime.ANY) {
             if (dto.playtime === PickerPlaytime.SHORT) {
                 query.andWhere(
@@ -189,13 +324,13 @@ export class RecommendationPickerService {
             const clauses: string[] = [];
             if (mood.genreIds.length > 0) {
                 clauses.push(
-                    "EXISTS (SELECT 1 FROM game_genres_game_genre genre WHERE genre.gameId = ce.gameId AND genre.gameGenreId IN (:...moodGenreIds))",
+                    `EXISTS (SELECT 1 FROM game_genres_game_genre genre WHERE genre.gameId = ${gameIdColumn} AND genre.gameGenreId IN (:...moodGenreIds))`,
                 );
                 query.setParameter("moodGenreIds", mood.genreIds);
             }
             if (mood.themeIds.length > 0) {
                 clauses.push(
-                    "EXISTS (SELECT 1 FROM game_themes_game_theme theme WHERE theme.gameId = ce.gameId AND theme.gameThemeId IN (:...moodThemeIds))",
+                    `EXISTS (SELECT 1 FROM game_themes_game_theme theme WHERE theme.gameId = ${gameIdColumn} AND theme.gameThemeId IN (:...moodThemeIds))`,
                 );
                 query.setParameter("moodThemeIds", mood.themeIds);
             }
@@ -203,28 +338,39 @@ export class RecommendationPickerService {
         }
 
         if (dto.excludeGameIds && dto.excludeGameIds.length > 0) {
-            query.andWhere("ce.gameId NOT IN (:...excludeGameIds)", {
+            query.andWhere(`${gameIdColumn} NOT IN (:...excludeGameIds)`, {
                 excludeGameIds: dto.excludeGameIds,
             });
         }
-
-        return query;
     }
 
     private async findCandidates(
         userId: string,
         dto: PickerFiltersDto,
-    ): Promise<PickerCandidate[]> {
+    ): Promise<LibraryPickerCandidate[]> {
         const rows = await this.buildCandidatesQuery(
             userId,
             dto,
         ).getRawMany<CandidateRow>();
         return (
             rows
-                .map(toCandidate)
+                .map(toLibraryCandidate)
                 // Stable order: the daily picks must not depend on the row order MySQL returns.
                 .sort((a, b) => a.gameId - b.gameId)
         );
+    }
+
+    private async findExternalCandidates(
+        userId: string,
+        dto: PickerFiltersDto,
+        options: { gameId?: number; ignoreSnooze?: boolean } = {},
+    ): Promise<PickerCandidate[]> {
+        const rows = await this.buildExternalCandidatesQuery(
+            userId,
+            dto,
+            options,
+        ).getRawMany<CandidateRow>();
+        return rows.map(toCandidate).sort((a, b) => a.gameId - b.gameId);
     }
 
     /**
@@ -263,6 +409,57 @@ export class RecommendationPickerService {
         return affinity;
     }
 
+    /**
+     * The base game explaining each external suggestion. The direction is the
+     * opposite of `findAffinity`: here the liked game is `gameId_1` and the
+     * candidate is `gameId_2`. Rating-desc (rated beats finished-only) then
+     * game id, so the first row per candidate is its best base.
+     */
+    private async findExternalAffinity(
+        userId: string,
+        onlyGameId?: number,
+    ): Promise<Map<number, Affinity>> {
+        const rows: Array<{
+            gameId: number | string;
+            similarGameId: number | string;
+            rating: number | string | null;
+        }> = await this.dataSource.query(
+            `SELECT similar.gameId_2 AS gameId, base.gameId AS similarGameId, base.rating AS rating
+             FROM (
+                 SELECT liked.gameId AS gameId, MAX(liked.rating) AS rating
+                 FROM (
+                     SELECT review.gameId AS gameId, review.rating AS rating
+                     FROM review WHERE review.profileUserId = ? AND review.rating >= 4
+                     UNION ALL
+                     SELECT entry.gameId AS gameId, NULL AS rating
+                     FROM collection_entry entry
+                     WHERE entry.libraryUserId = ? AND (entry.status = ? OR entry.isFavorite = 1)
+                 ) liked
+                 GROUP BY liked.gameId
+             ) base
+             JOIN game_similar_games_game similar ON similar.gameId_1 = base.gameId
+             ${onlyGameId === undefined ? "" : "WHERE similar.gameId_2 = ?"}
+             ORDER BY (base.rating IS NULL) ASC, base.rating DESC, base.gameId ASC`,
+            onlyGameId === undefined
+                ? [userId, userId, CollectionEntryStatus.FINISHED]
+                : [userId, userId, CollectionEntryStatus.FINISHED, onlyGameId],
+        );
+
+        const affinity = new Map<number, Affinity>();
+        for (const row of rows) {
+            const gameId = Number(row.gameId);
+            if (affinity.has(gameId)) continue;
+            affinity.set(gameId, {
+                similarGameId: Number(row.similarGameId),
+                rating:
+                    row.rating === null || row.rating === undefined
+                        ? null
+                        : Number(row.rating),
+            });
+        }
+        return affinity;
+    }
+
     private async findPlatformAbbreviations(
         userId: string,
         gameIds: number[],
@@ -293,6 +490,55 @@ export class RecommendationPickerService {
         return platforms;
     }
 
+    /** A game outside the library has no entry, so it shows the platforms it released for. */
+    private async findReleasedPlatformAbbreviations(
+        gameIds: number[],
+    ): Promise<Map<number, string[]>> {
+        const platforms = new Map<number, string[]>();
+        if (gameIds.length === 0) return platforms;
+
+        const rows: Array<{
+            gameId: number | string;
+            abbreviation: string | null;
+        }> = await this.dataSource.query(
+            `SELECT released.gameId AS gameId, platform.abbreviation AS abbreviation
+             FROM game_platform_games_game released
+             JOIN game_platform platform ON platform.id = released.gamePlatformId
+             WHERE released.gameId IN (${gameIds.map(() => "?").join(", ")})
+             ORDER BY platform.name ASC`,
+            gameIds,
+        );
+
+        for (const row of rows) {
+            if (!row.abbreviation) continue;
+            const gameId = Number(row.gameId);
+            const abbreviations = platforms.get(gameId) ?? [];
+            abbreviations.push(row.abbreviation);
+            platforms.set(gameId, abbreviations);
+        }
+        return platforms;
+    }
+
+    private async findPlatformAbbreviationsForGames(
+        userId: string,
+        candidates: PickerCandidate[],
+    ): Promise<Map<number, string[]>> {
+        const libraryIds = candidates
+            .filter((candidate) => candidate.plannedAt !== null)
+            .map((candidate) => candidate.gameId);
+        const externalIds = candidates
+            .filter((candidate) => candidate.plannedAt === null)
+            .map((candidate) => candidate.gameId);
+        const [owned, released] = await Promise.all([
+            this.findPlatformAbbreviations(userId, libraryIds),
+            this.findReleasedPlatformAbbreviations(externalIds),
+        ]);
+        for (const [gameId, abbreviations] of released) {
+            owned.set(gameId, abbreviations);
+        }
+        return owned;
+    }
+
     private async findGameName(gameId: number): Promise<string | null> {
         const [row]: Array<{ name: string }> = await this.dataSource.query(
             "SELECT name FROM game WHERE id = ?",
@@ -304,7 +550,7 @@ export class RecommendationPickerService {
     private async findEntry(
         userId: string,
         gameId: number,
-    ): Promise<PickerCandidate | null> {
+    ): Promise<LibraryPickerCandidate | null> {
         const [row]: CandidateRow[] = await this.dataSource.query(
             `SELECT entry.gameId AS gameId, COALESCE(entry.plannedAt, entry.createdAt) AS plannedAt, game.totalRating AS totalRating,
                     COALESCE(game.totalRatingCount, game.aggregatedRatingCount) AS ratingCount,
@@ -318,7 +564,7 @@ export class RecommendationPickerService {
             [userId, gameId],
         );
         if (!row) return null;
-        return toCandidate(row);
+        return toLibraryCandidate(row);
     }
 
     private async findFriendsFinished(
@@ -353,7 +599,7 @@ export class RecommendationPickerService {
             gameId: candidate.gameId,
             ttbMainSeconds: candidate.ttbMainSeconds,
             platformAbbreviations: platforms.get(candidate.gameId) ?? [],
-            plannedAt: candidate.plannedAt.toISOString(),
+            plannedAt: candidate.plannedAt?.toISOString() ?? null,
         };
     }
 
@@ -365,17 +611,18 @@ export class RecommendationPickerService {
     ): Promise<PickerSuggestionDto> {
         const similar = affinity.get(candidate.gameId);
         const [platforms, similarName, friends] = await Promise.all([
-            this.findPlatformAbbreviations(userId, [candidate.gameId]),
+            this.findPlatformAbbreviationsForGames(userId, [candidate]),
             similar ? this.findGameName(similar.similarGameId) : null,
             this.findFriendsFinished(userId, candidate.gameId),
         ]);
 
-        const reasons: PickerReasonDto[] = [
-            {
+        const reasons: PickerReasonDto[] = [];
+        if (candidate.plannedAt !== null) {
+            reasons.push({
                 type: PickerReasonType.QUEUED,
                 since: candidate.plannedAt.toISOString(),
-            },
-        ];
+            });
+        }
         if (
             playtime &&
             playtime !== PickerPlaytime.ANY &&
@@ -388,7 +635,7 @@ export class RecommendationPickerService {
                 type: PickerReasonType.SIMILAR,
                 similarGameId: similar.similarGameId,
                 similarGameName: similarName,
-                rating: similar.rating,
+                ...(similar.rating === null ? {} : { rating: similar.rating }),
             });
         }
         if (friends.count > 0) {
@@ -411,7 +658,11 @@ export class RecommendationPickerService {
         now: Date,
     ): number[] {
         return candidates.map((candidate) =>
-            pickerWeight(candidate, affinity.has(candidate.gameId), now),
+            pickerWeight(
+                candidate,
+                (affinity.get(candidate.gameId)?.rating ?? 0) >= 4,
+                now,
+            ),
         );
     }
 
@@ -499,9 +750,15 @@ export class RecommendationPickerService {
         userId: string,
         dto: PickerFiltersDto,
     ): Promise<{ count: number }> {
-        return {
-            count: await this.buildCandidatesQuery(userId, dto).getCount(),
-        };
+        const libraryCount = await this.buildCandidatesQuery(
+            userId,
+            dto,
+        ).getCount();
+        if (!this.includeExternal(dto)) return { count: libraryCount };
+
+        // The external query is DISTINCT, so the row count is its pool size.
+        const external = await this.findExternalCandidates(userId, dto);
+        return { count: libraryCount + external.length };
     }
 
     async draw(
@@ -512,18 +769,34 @@ export class RecommendationPickerService {
             this.findCandidates(userId, dto),
             this.findAffinity(userId),
         ]);
-        if (candidates.length === 0) return { count: 0, suggestion: null };
+        let externalCandidates: PickerCandidate[] = [];
+        let externalAffinity = new Map<number, Affinity>();
+        if (this.includeExternal(dto)) {
+            [externalCandidates, externalAffinity] = await Promise.all([
+                this.findExternalCandidates(userId, dto),
+                this.findExternalAffinity(userId),
+            ]);
+        }
+
+        const pool = choosePickerPool(
+            candidates.length,
+            externalCandidates.length,
+        );
+        if (pool === null) return { count: 0, suggestion: null };
 
         const now = new Date();
-        const weights = this.weightsFor(candidates, affinity, now);
-        const chosen = candidates[weightedRandomIndex(weights)];
+        const fromLibrary = pool === "library";
+        const poolCandidates = fromLibrary ? candidates : externalCandidates;
+        const poolAffinity = fromLibrary ? affinity : externalAffinity;
+        const weights = this.weightsFor(poolCandidates, poolAffinity, now);
+        const chosen = poolCandidates[weightedRandomIndex(weights)];
 
         return {
-            count: candidates.length,
+            count: candidates.length + externalCandidates.length,
             suggestion: await this.buildSuggestion(
                 userId,
                 chosen,
-                affinity,
+                poolAffinity,
                 dto.playtime,
             ),
         };
@@ -537,16 +810,41 @@ export class RecommendationPickerService {
             this.findCandidates(userId, dto),
             this.findAffinity(userId),
         ]);
-        if (candidates.length === 0) return { items: [] };
+        const externalIncluded = this.includeExternal(dto);
+        let externalCandidates: PickerCandidate[] = [];
+        let externalAffinity = new Map<number, Affinity>();
+        if (externalIncluded) {
+            [externalCandidates, externalAffinity] = await Promise.all([
+                this.findExternalCandidates(userId, dto),
+                this.findExternalAffinity(userId),
+            ]);
+        }
+        if (candidates.length === 0 && externalCandidates.length === 0) {
+            return { items: [] };
+        }
 
-        const weights = this.weightsFor(candidates, affinity, new Date());
-        const selected = weightedRandomIndexes(
-            weights,
-            Math.min(DUEL_SIZE, candidates.length),
-        ).map((index) => candidates[index]);
-        const platforms = await this.findPlatformAbbreviations(
+        const now = new Date();
+        const slots = pickerDuelSlots(
+            candidates.length,
+            externalCandidates.length,
+            DUEL_SIZE,
+        );
+        const selected: PickerCandidate[] = [
+            ...weightedRandomIndexes(
+                this.weightsFor(candidates, affinity, now),
+                slots.library,
+            ).map((index) => candidates[index]),
+            ...weightedRandomIndexes(
+                this.weightsFor(externalCandidates, externalAffinity, now),
+                slots.external,
+            ).map((index) => externalCandidates[index]),
+        ];
+        // The list is grouped by pool; the client pairs items in order, so a duel
+        // must not pair library with library every time.
+        if (externalIncluded) shuffleInPlace(selected);
+        const platforms = await this.findPlatformAbbreviationsForGames(
             userId,
-            selected.map((candidate) => candidate.gameId),
+            selected,
         );
 
         return {
@@ -689,7 +987,7 @@ export class RecommendationPickerService {
             };
             if (similar) {
                 item.similarGameId = similar.similarGameId;
-                item.rating = similar.rating;
+                if (similar.rating !== null) item.rating = similar.rating;
                 const name = similarNames.get(similar.similarGameId);
                 if (name) item.similarGameName = name;
             }
@@ -705,11 +1003,26 @@ export class RecommendationPickerService {
         playtime?: PickerPlaytime,
     ): Promise<PickerSuggestionDto> {
         const entry = await this.findEntry(userId, gameId);
-        if (!entry) {
+        if (entry) {
+            const affinity = await this.findAffinity(userId, gameId);
+            return this.buildSuggestion(userId, entry, affinity, playtime);
+        }
+
+        // The client asks for details right after "Not now", so a snooze must not
+        // make its own external suggestion disappear here.
+        const [external] = await this.findExternalCandidates(
+            userId,
+            {},
+            {
+                gameId,
+                ignoreSnooze: true,
+            },
+        );
+        if (!external) {
             throw new NotFoundException("Game not found in the library.");
         }
-        const affinity = await this.findAffinity(userId, gameId);
-        return this.buildSuggestion(userId, entry, affinity, playtime);
+        const affinity = await this.findExternalAffinity(userId, gameId);
+        return this.buildSuggestion(userId, external, affinity, playtime);
     }
 
     async snooze(userId: string, gameId: number): Promise<void> {
