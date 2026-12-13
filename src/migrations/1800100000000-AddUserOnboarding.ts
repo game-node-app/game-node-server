@@ -27,26 +27,37 @@ export class AddUserOnboarding1800100000000 implements MigrationInterface {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci`);
 
         const seededAt = new Date();
-        // IGNORE: an editor may already own this id, and a failure here would block the deploy.
-        const inserted = await runner.query(
-            "INSERT IGNORE INTO achievement_definition (id, name, description, category, metric, criteria, icon, isHidden, status, publishedAt, createdAt, updatedAt) VALUES (?, ?, ?, ?, 'manual', '{}', ?, 0, 'published', ?, ?, ?)",
-            [
-                MILESTONE_ID,
-                "First Shelf",
-                "Start your shelf with 5 games.",
-                COLLECTIONS_CATEGORY,
-                JSON.stringify({ kind: "glyph", name: "book" }),
-                seededAt,
-                seededAt,
-                seededAt,
-            ],
-        );
-        // INSERT IGNORE keeps a retry idempotent; the unique (definitionId, level) key does the work.
-        if (inserted.affectedRows === 1) {
-            await runner.query(
-                "INSERT IGNORE INTO achievement_tier (definitionId, level, threshold, expReward) VALUES (?, 1, 1, 150)",
-                [MILESTONE_ID],
+        // CREATE TABLE above committed implicitly, so TypeORM's transaction is already gone and
+        // runner.startTransaction() here would only issue a SAVEPOINT. Explicit statements make
+        // the definition and its tier all-or-nothing: a failed tier insert leaves no definition
+        // for a rerun to mistake for one an editor owns. The COMMIT TypeORM sends later is a no-op.
+        await runner.query("START TRANSACTION");
+        try {
+            // IGNORE: an editor may already own this id, and a failure here would block the deploy.
+            const inserted = await runner.query(
+                "INSERT IGNORE INTO achievement_definition (id, name, description, category, metric, criteria, icon, isHidden, status, publishedAt, createdAt, updatedAt) VALUES (?, ?, ?, ?, 'manual', '{}', ?, 0, 'published', ?, ?, ?)",
+                [
+                    MILESTONE_ID,
+                    "First Shelf",
+                    "Start your shelf with 5 games.",
+                    COLLECTIONS_CATEGORY,
+                    JSON.stringify({ kind: "glyph", name: "book" }),
+                    seededAt,
+                    seededAt,
+                    seededAt,
+                ],
             );
+            // INSERT IGNORE keeps a retry idempotent; the unique (definitionId, level) key does the work.
+            if (inserted.affectedRows === 1) {
+                await runner.query(
+                    "INSERT IGNORE INTO achievement_tier (definitionId, level, threshold, expReward) VALUES (?, 1, 1, 150)",
+                    [MILESTONE_ID],
+                );
+            }
+            await runner.query("COMMIT");
+        } catch (error) {
+            await runner.query("ROLLBACK");
+            throw error;
         }
     }
 

@@ -1,3 +1,4 @@
+import "../../test/mocks/typeorm-transactional";
 import { Test, TestingModule } from "@nestjs/testing";
 import { getRepositoryToken } from "@nestjs/typeorm";
 import {
@@ -7,6 +8,7 @@ import {
 import { UserOnboarding } from "./entities/user-onboarding.entity";
 import { Game } from "../game/game-repository/entities/game.entity";
 import { CollectionsEntriesService } from "../collections/collections-entries/collections-entries.service";
+import { CollectionsEntriesBulkService } from "../collections/collections-entries/bulk/collections-entries-bulk.service";
 import { PreferredPlatformService } from "../preferred-platform/preferred-platform.service";
 import { AchievementsProgressService } from "../achievements/achievements-progress.service";
 import { LevelService } from "../level/level.service";
@@ -17,7 +19,6 @@ import {
 } from "./onboarding.constants";
 import { CollectionEntryStatus } from "../collections/collections-entries/collections-entries.constants";
 import type { AchievementDefinition } from "../achievements/entities/achievement-definition.entity";
-import type { CollectionEntry } from "../collections/collections-entries/entities/collection-entry.entity";
 import type { Repository } from "typeorm";
 
 const userId = "user-1";
@@ -42,24 +43,31 @@ function onboardingRow(overrides: Partial<UserOnboarding> = {}) {
 describe("OnboardingService", () => {
     let service: OnboardingService;
     let repository: jest.Mocked<
-        Pick<Repository<UserOnboarding>, "findOneBy" | "update" | "upsert">
-    >;
+        Pick<Repository<UserOnboarding>, "findOneBy" | "findOne" | "update">
+    > & {
+        manager: {
+            query: jest.Mock;
+            getRepository: jest.Mock;
+        };
+    };
     let gameRepository: jest.Mocked<Pick<Repository<Game>, "find">>;
     let collectionsEntriesService: jest.Mocked<
-        Pick<
-            CollectionsEntriesService,
-            | "findOneByUserIdAndGameId"
-            | "createOrUpdate"
-            | "changeFavoriteStatus"
-            | "findGameIdsForUser"
-        >
+        Pick<CollectionsEntriesService, "countByUserId">
+    >;
+    let collectionsEntriesBulkService: jest.Mocked<
+        Pick<CollectionsEntriesBulkService, "saveOnboardingPicks">
     >;
     let achievementsProgressService: jest.Mocked<
-        Pick<AchievementsProgressService, "findEvaluable" | "grantTiers">
+        Pick<
+            AchievementsProgressService,
+            "findEvaluable" | "grantTiersWithManager" | "registerGrantActivity"
+        >
     >;
     let levelService: jest.Mocked<Pick<LevelService, "findOneByUserIdOrFail">>;
+    let ownedAchievements: { existsBy: jest.Mock };
 
     beforeEach(async () => {
+        ownedAchievements = { existsBy: jest.fn(async () => false) };
         const module: TestingModule = await Test.createTestingModule({
             providers: [
                 OnboardingService,
@@ -67,8 +75,12 @@ describe("OnboardingService", () => {
                     provide: getRepositoryToken(UserOnboarding),
                     useValue: {
                         findOneBy: jest.fn(),
+                        findOne: jest.fn(),
                         update: jest.fn(),
-                        upsert: jest.fn(),
+                        manager: {
+                            query: jest.fn(),
+                            getRepository: jest.fn(() => ownedAchievements),
+                        },
                     },
                 },
                 {
@@ -78,10 +90,16 @@ describe("OnboardingService", () => {
                 {
                     provide: CollectionsEntriesService,
                     useValue: {
-                        findOneByUserIdAndGameId: jest.fn(),
-                        createOrUpdate: jest.fn(),
-                        changeFavoriteStatus: jest.fn(),
-                        findGameIdsForUser: jest.fn(async () => []),
+                        countByUserId: jest.fn(async () => 0),
+                    },
+                },
+                {
+                    provide: CollectionsEntriesBulkService,
+                    useValue: {
+                        saveOnboardingPicks: jest.fn(async () => ({
+                            changed: 0,
+                            createdGameIds: [],
+                        })),
                     },
                 },
                 {
@@ -96,10 +114,11 @@ describe("OnboardingService", () => {
                         findEvaluable: jest.fn(async () => [
                             definitionFixture(),
                         ]),
-                        grantTiers: jest.fn(async () => ({
+                        grantTiersWithManager: jest.fn(async () => ({
                             obtainedAchievementId: 1,
                             tier: 1,
                         })),
+                        registerGrantActivity: jest.fn(),
                     },
                 },
                 {
@@ -119,6 +138,9 @@ describe("OnboardingService", () => {
         repository = module.get(getRepositoryToken(UserOnboarding));
         gameRepository = module.get(getRepositoryToken(Game));
         collectionsEntriesService = module.get(CollectionsEntriesService);
+        collectionsEntriesBulkService = module.get(
+            CollectionsEntriesBulkService,
+        );
         achievementsProgressService = module.get(AchievementsProgressService);
         levelService = module.get(LevelService);
     });
@@ -134,80 +156,137 @@ describe("OnboardingService", () => {
     });
 
     it("never moves a completed row back to another status", async () => {
-        repository.findOneBy
-            .mockResolvedValueOnce(
-                onboardingRow({
-                    status: OnboardingStatus.COMPLETED,
-                    step: OnboardingStep.DONE,
-                }),
-            )
-            .mockResolvedValueOnce(
-                onboardingRow({
-                    status: OnboardingStatus.COMPLETED,
-                    step: OnboardingStep.DONE,
-                    focusModes: [OnboardingFocusMode.BACKLOG],
-                }),
-            );
+        repository.findOne.mockResolvedValueOnce(
+            onboardingRow({
+                status: OnboardingStatus.COMPLETED,
+                step: OnboardingStep.DONE,
+                completedAt: new Date("2026-01-01T00:00:00.000Z"),
+            }),
+        );
 
-        await service.update(userId, {
+        const state = await service.update(userId, {
             status: OnboardingStatus.IN_PROGRESS,
             step: OnboardingStep.GAMES,
             focusModes: [OnboardingFocusMode.BACKLOG],
         });
 
-        // A partial upsert fails in MySQL (focusModes has no default), so an existing row is updated.
-        expect(repository.upsert).not.toHaveBeenCalled();
+        // The row is created with INSERT IGNORE and then read under a lock.
+        expect(repository.manager.query).toHaveBeenCalledWith(
+            expect.stringContaining("INSERT IGNORE"),
+            [
+                userId,
+                OnboardingStatus.IN_PROGRESS,
+                OnboardingStep.GAMES,
+                JSON.stringify([OnboardingFocusMode.BACKLOG]),
+            ],
+        );
+        expect(repository.findOne).toHaveBeenCalledWith({
+            where: { profileUserId: userId },
+            lock: { mode: "pessimistic_write" },
+        });
         expect(repository.update).toHaveBeenCalledWith(
             { profileUserId: userId },
             {
-                profileUserId: userId,
                 status: OnboardingStatus.COMPLETED,
                 focusModes: [OnboardingFocusMode.BACKLOG],
             },
         );
+        expect(state).toEqual({
+            status: OnboardingStatus.COMPLETED,
+            step: OnboardingStep.DONE,
+            focusModes: [OnboardingFocusMode.BACKLOG],
+            completedAt: "2026-01-01T00:00:00.000Z",
+        });
     });
 
     it("starts the flow when a row does not exist yet", async () => {
-        repository.findOneBy.mockResolvedValue(null);
-
-        await service.update(userId, { step: OnboardingStep.GAMES });
-
-        expect(repository.upsert).toHaveBeenCalledWith(
-            {
-                profileUserId: userId,
+        repository.findOne.mockResolvedValueOnce(
+            onboardingRow({
                 status: OnboardingStatus.IN_PROGRESS,
                 step: OnboardingStep.GAMES,
-                focusModes: [],
+            }),
+        );
+
+        await expect(
+            service.update(userId, { step: OnboardingStep.GAMES }),
+        ).resolves.toMatchObject({
+            status: OnboardingStatus.IN_PROGRESS,
+            step: OnboardingStep.GAMES,
+        });
+        expect(repository.manager.query).toHaveBeenCalledWith(
+            expect.stringContaining("INSERT IGNORE"),
+            [userId, OnboardingStatus.IN_PROGRESS, OnboardingStep.GAMES, "[]"],
+        );
+        expect(repository.update).toHaveBeenCalledWith(
+            { profileUserId: userId },
+            {
+                status: OnboardingStatus.IN_PROGRESS,
+                step: OnboardingStep.GAMES,
             },
-            ["profileUserId"],
         );
     });
 
+    it("answers 404 when the user has no profile", async () => {
+        // INSERT IGNORE swallowed the foreign key violation, so no row comes back.
+        repository.findOne.mockResolvedValueOnce(null);
+
+        await expect(
+            service.update(userId, { step: OnboardingStep.GAMES }),
+        ).rejects.toMatchObject({ status: 404 });
+        expect(repository.update).not.toHaveBeenCalled();
+    });
+
+    it("completes with a warning when the milestone is not published", async () => {
+        repository.findOne.mockResolvedValueOnce(onboardingRow());
+        achievementsProgressService.findEvaluable.mockResolvedValueOnce([]);
+        collectionsEntriesService.countByUserId.mockResolvedValueOnce(5);
+
+        const result = await service.complete(userId, {});
+
+        expect(
+            achievementsProgressService.grantTiersWithManager,
+        ).not.toHaveBeenCalled();
+        expect(result.state.status).toBe(OnboardingStatus.COMPLETED);
+        expect(result.milestone).toEqual({
+            achievementId: "first-shelf",
+            unlocked: false,
+            justUnlocked: false,
+            expReward: 0,
+            requiredGames: 5,
+        });
+    });
+
     it("completes, grants the milestone and returns the level after its exp", async () => {
-        repository.findOneBy.mockResolvedValue(null);
-        collectionsEntriesService.findGameIdsForUser.mockResolvedValueOnce([
-            1, 2, 3, 4, 5,
-        ]);
+        repository.findOne.mockResolvedValueOnce(onboardingRow());
+        collectionsEntriesService.countByUserId.mockResolvedValueOnce(5);
 
         const result = await service.complete(userId, {
             focusModes: [OnboardingFocusMode.TRACK],
         });
 
-        expect(repository.upsert).toHaveBeenCalledWith(
+        expect(repository.update).toHaveBeenCalledWith(
+            { profileUserId: userId },
             expect.objectContaining({
-                profileUserId: userId,
                 status: OnboardingStatus.COMPLETED,
                 step: OnboardingStep.DONE,
                 focusModes: [OnboardingFocusMode.TRACK],
             }),
-            ["profileUserId"],
         );
-        expect(achievementsProgressService.grantTiers).toHaveBeenCalledWith(
+        expect(
+            achievementsProgressService.grantTiersWithManager,
+        ).toHaveBeenCalledWith(
+            repository.manager,
             userId,
             expect.objectContaining({ id: "first-shelf" }),
             [1],
             "live",
         );
+        expect(
+            achievementsProgressService.registerGrantActivity,
+        ).toHaveBeenCalledWith(userId, {
+            obtainedAchievementId: 1,
+            tier: 1,
+        });
         expect(result).toEqual({
             state: {
                 status: OnboardingStatus.COMPLETED,
@@ -233,7 +312,7 @@ describe("OnboardingService", () => {
     });
 
     it("is idempotent: completing twice only reports the first grant", async () => {
-        repository.findOneBy.mockResolvedValue(
+        repository.findOne.mockResolvedValueOnce(
             onboardingRow({
                 status: OnboardingStatus.COMPLETED,
                 step: OnboardingStep.DONE,
@@ -241,34 +320,62 @@ describe("OnboardingService", () => {
                 focusModes: [OnboardingFocusMode.COMMUNITY],
             }),
         );
-        collectionsEntriesService.findGameIdsForUser.mockResolvedValueOnce([
-            1, 2, 3, 4, 5,
-        ]);
-        achievementsProgressService.grantTiers.mockResolvedValueOnce(null);
+        collectionsEntriesService.countByUserId.mockResolvedValueOnce(5);
+        achievementsProgressService.grantTiersWithManager.mockResolvedValueOnce(
+            null,
+        );
 
         const result = await service.complete(userId, {});
 
-        expect(repository.upsert).toHaveBeenCalledWith(
+        expect(repository.update).toHaveBeenCalledWith(
+            { profileUserId: userId },
             expect.objectContaining({
                 completedAt: new Date("2026-01-01T00:00:00.000Z"),
                 focusModes: [OnboardingFocusMode.COMMUNITY],
             }),
-            ["profileUserId"],
         );
         expect(result.milestone).toEqual(
             expect.objectContaining({ unlocked: true, justUnlocked: false }),
         );
+        expect(
+            achievementsProgressService.registerGrantActivity,
+        ).not.toHaveBeenCalled();
     });
 
-    it("completes without unlocking the milestone on a shelf under five games", async () => {
-        repository.findOneBy.mockResolvedValue(null);
-        collectionsEntriesService.findGameIdsForUser.mockResolvedValueOnce([
-            1, 2, 3, 4,
-        ]);
+    it("reports the milestone of a holder whose library shrank below the threshold", async () => {
+        repository.findOne.mockResolvedValueOnce(onboardingRow());
+        ownedAchievements.existsBy.mockResolvedValueOnce(true);
+        collectionsEntriesService.countByUserId.mockResolvedValueOnce(2);
 
         const result = await service.complete(userId, {});
 
-        expect(achievementsProgressService.grantTiers).not.toHaveBeenCalled();
+        expect(ownedAchievements.existsBy).toHaveBeenCalledWith({
+            profileUserId: userId,
+            achievementId: "first-shelf",
+            tier: 1,
+        });
+        expect(
+            achievementsProgressService.grantTiersWithManager,
+        ).not.toHaveBeenCalled();
+        expect(result.totalGames).toBe(2);
+        expect(result.milestone).toEqual({
+            achievementId: "first-shelf",
+            unlocked: true,
+            justUnlocked: false,
+            expReward: 150,
+            requiredGames: 5,
+        });
+    });
+
+    it("completes without unlocking the milestone on a shelf under five games", async () => {
+        repository.findOne.mockResolvedValueOnce(onboardingRow());
+        collectionsEntriesService.countByUserId.mockResolvedValueOnce(4);
+
+        const result = await service.complete(userId, {});
+
+        expect(
+            achievementsProgressService.grantTiersWithManager,
+        ).not.toHaveBeenCalled();
         expect(result.totalGames).toBe(4);
         expect(result.milestone).toEqual({
             achievementId: "first-shelf",
@@ -279,30 +386,18 @@ describe("OnboardingService", () => {
         });
     });
 
-    it("changes only the status and favourite of an entry that already exists", async () => {
+    it("resolves the picks' platform and delegates every write to one batch", async () => {
         gameRepository.find.mockResolvedValueOnce([
             { id: 1, platforms: [{ id: 6 }] },
-            { id: 2, platforms: [{ id: 6 }] },
+            { id: 2, platforms: [{ id: 6 }, { id: 7 }] },
         ] as unknown as Game[]);
-        const existingEntry = {
-            gameId: 1,
-            status: CollectionEntryStatus.PLAYING,
-            isFavorite: false,
-            visibility: "public",
-            startedAt: null,
-            finishedAt: null,
-            ownedPlatforms: [{ id: 10 }],
-            collectionsMap: [{ collectionId: "collection-1" }],
-        } as unknown as CollectionEntry;
-        collectionsEntriesService.findOneByUserIdAndGameId.mockImplementation(
-            (async (_userId: string, gameId: number) =>
-                (gameId === 1
-                    ? existingEntry
-                    : null) as unknown as CollectionEntry) as never,
+        collectionsEntriesBulkService.saveOnboardingPicks.mockResolvedValueOnce(
+            {
+                changed: 2,
+                createdGameIds: [2],
+            },
         );
-        collectionsEntriesService.findGameIdsForUser.mockResolvedValueOnce([
-            1, 2,
-        ]);
+        collectionsEntriesService.countByUserId.mockResolvedValueOnce(2);
 
         const result = await service.saveGames(userId, {
             picks: [
@@ -324,33 +419,50 @@ describe("OnboardingService", () => {
             ],
         });
 
+        // One read of the games and platforms; the unknown id never reaches the batch.
+        expect(gameRepository.find).toHaveBeenCalledTimes(1);
         expect(
-            collectionsEntriesService.createOrUpdate,
-        ).toHaveBeenNthCalledWith(1, userId, {
-            gameId: 1,
-            collectionIds: ["collection-1"],
-            platformIds: [10],
-            status: CollectionEntryStatus.FINISHED,
-            visibility: "public",
-            finishedAt: undefined,
-            startedAt: undefined,
-        });
-        expect(
-            collectionsEntriesService.createOrUpdate,
-        ).toHaveBeenNthCalledWith(2, userId, {
-            gameId: 2,
-            collectionIds: [],
-            platformIds: [6],
-            status: CollectionEntryStatus.PLAYING,
-        });
-        expect(
-            collectionsEntriesService.changeFavoriteStatus,
-        ).toHaveBeenCalledWith(userId, 1, true);
+            collectionsEntriesBulkService.saveOnboardingPicks,
+        ).toHaveBeenCalledWith(userId, [
+            {
+                gameId: 1,
+                status: CollectionEntryStatus.FINISHED,
+                isFavorite: true,
+                platformIds: [6],
+            },
+            {
+                gameId: 2,
+                status: CollectionEntryStatus.PLAYING,
+                isFavorite: false,
+                platformIds: [6],
+            },
+        ]);
+        expect(collectionsEntriesService.countByUserId).toHaveBeenCalledWith(
+            userId,
+        );
         expect(result).toEqual({
             savedCount: 2,
             totalGames: 2,
             createdGameIds: [2],
         });
+    });
+
+    it("skips every unknown game without touching the library", async () => {
+        gameRepository.find.mockResolvedValueOnce([] as Game[]);
+
+        await service.saveGames(userId, {
+            picks: [
+                {
+                    gameId: 99,
+                    status: CollectionEntryStatus.PLANNED,
+                    isFavorite: false,
+                },
+            ],
+        });
+
+        expect(
+            collectionsEntriesBulkService.saveOnboardingPicks,
+        ).toHaveBeenCalledWith(userId, []);
     });
 });
 

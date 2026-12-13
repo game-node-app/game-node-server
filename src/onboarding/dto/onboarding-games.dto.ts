@@ -3,16 +3,17 @@ import { Type } from "class-transformer";
 import {
     ArrayMaxSize,
     ArrayMinSize,
-    ArrayUnique,
     IsArray,
     IsBoolean,
     IsIn,
     IsInt,
+    IsObject,
     Min,
     ValidateNested,
 } from "class-validator";
 import { ONBOARDING_PICK_STATUSES } from "../onboarding.constants";
 import type { CollectionEntryStatus } from "../../collections/collections-entries/collections-entries.constants";
+import { IsBoundedArrayUnique } from "./bounded-array-unique";
 
 /** The games onboarding step allows at most this many picks per request. */
 export const ONBOARDING_PICKS_LIMIT = 50;
@@ -34,11 +35,20 @@ export class OnboardingGamePickDto {
 }
 
 export class OnboardingGamesDto {
-    @ApiProperty({ type: [OnboardingGamePickDto] })
+    @ApiProperty({
+        type: [OnboardingGamePickDto],
+        minItems: 1,
+        maxItems: ONBOARDING_PICKS_LIMIT,
+        uniqueItems: true,
+    })
     @IsArray()
     @ArrayMinSize(1)
     @ArrayMaxSize(ONBOARDING_PICKS_LIMIT)
-    @ArrayUnique((pick: OnboardingGamePickDto) => pick.gameId)
+    @IsObject({ each: true })
+    @IsBoundedArrayUnique<OnboardingGamePickDto>(
+        ONBOARDING_PICKS_LIMIT,
+        (pick) => pick.gameId,
+    )
     @ValidateNested({ each: true })
     @Type(() => OnboardingGamePickDto)
     picks: OnboardingGamePickDto[];

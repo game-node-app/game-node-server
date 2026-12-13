@@ -599,6 +599,13 @@ export class CollectionsEntriesService {
         return entries.map((entry) => entry.gameId);
     }
 
+    /** Same meaning as `findGameIdsForUser(userId).length`, without loading the rows. */
+    async countByUserId(userId: string): Promise<number> {
+        return this.collectionEntriesRepository.count({
+            where: { libraryUserId: userId },
+        });
+    }
+
     async findAllByUserIdWithPermissions(
         userId: string | undefined,
         targetUserId: string,
@@ -1283,6 +1290,23 @@ export class CollectionsEntriesService {
         status: CollectionEntryStatus,
     ) {
         return this.inferStatusAndAssociatedDates(userId, [], status, null);
+    }
+
+    /** Game ids of these that already have a stored finish, so a batch resolves it with one read. */
+    async findFinishedGameIdsForBulk(
+        userId: string,
+        gameIds: number[],
+    ): Promise<number[]> {
+        if (gameIds.length === 0) return [];
+        const rows = await this.statusHistoryRepository().find({
+            select: { gameId: true },
+            where: {
+                libraryUserId: userId,
+                gameId: In([...new Set(gameIds)]),
+                toStatus: CollectionEntryStatus.FINISHED,
+            },
+        });
+        return rows.map(({ gameId }) => Number(gameId));
     }
 
     /** Bulk actions append history only for the entries whose status actually changed. */

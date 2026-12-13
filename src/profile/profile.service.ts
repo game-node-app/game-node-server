@@ -10,7 +10,9 @@ import {
 import { UpdateProfileDto } from "./dto/update-profile.dto";
 import { InjectRepository } from "@nestjs/typeorm";
 import { Profile } from "./entities/profile.entity";
-import { In, Not, QueryFailedError, Repository } from "typeorm";
+import { In, Not, Repository } from "typeorm";
+import { UserOnboarding } from "../onboarding/entities/user-onboarding.entity";
+import { isDuplicateProfileKeyError } from "./profile-errors";
 import { ProfileAvatar } from "./entities/profile-avatar.entity";
 import { generateUsername } from "unique-username-generator";
 import {
@@ -35,8 +37,11 @@ import {
     toProfileSlug,
 } from "./profile-slug";
 import type { SlugAvailabilityDto } from "./dto/slug-availability.dto";
+import { length } from "class-validator";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** A generated candidate can lose a rare race for its username or address; retry it this often. */
+const PROFILE_CREATE_ATTEMPTS = 5;
 /** Username changes in the first 7 days of a profile neither check nor start the cooldown. */
 const USERNAME_COOLDOWN_GRACE_MS = 7 * DAY_MS;
 const USERNAME_COOLDOWN_MS = 30 * DAY_MS;
@@ -59,23 +64,50 @@ export class ProfileService {
     ) {}
 
     /**
-     * Called at initial user registration
+     * Called at initial user registration: the profile and its onboarding state are created or
+     * neither, so a retried sign-in can never see a profile that skipped onboarding forever.
      * @param userId
      */
     async create(userId: string) {
-        let usernameInUse = true;
-        let placeholderUsername = "";
-        while (usernameInUse) {
-            placeholderUsername = generateUsername("-", 4, 20);
-            usernameInUse = await this.existsByUserName(placeholderUsername);
+        for (let attempt = 1; attempt <= PROFILE_CREATE_ATTEMPTS; attempt++) {
+            const username = generateUsername("-", 4, 20);
+            const slug = toProfileSlug(username);
+            // Two unique keys may be taken: the username and the address derived from it.
+            const candidateInUse =
+                (await this.existsByUserName(username)) ||
+                (slug !== null &&
+                    (isReservedProfileSlug(slug) ||
+                        (await this.existsBySlug(slug))));
+            if (candidateInUse) continue;
+
+            try {
+                await this.profileRepository.manager.transaction(
+                    async (manager) => {
+                        await manager
+                            .getRepository(Profile)
+                            .insert({ userId, username, slug });
+                        await manager
+                            .getRepository(UserOnboarding)
+                            .createQueryBuilder()
+                            .insert()
+                            .into(UserOnboarding)
+                            .values({ profileUserId: userId, focusModes: [] })
+                            .orIgnore()
+                            .execute();
+                    },
+                );
+                return;
+            } catch (error) {
+                if (!isDuplicateProfileKeyError(error)) throw error;
+                // The user's own profile: a concurrent init won, onboarding row included.
+                if (await this.existsByUserId(userId)) return;
+            }
         }
 
-        const profile = this.profileRepository.create({
-            userId: userId,
-            username: placeholderUsername,
-            slug: toProfileSlug(placeholderUsername),
-        });
-        await this.profileRepository.insert(profile);
+        throw new HttpException(
+            "Could not create a profile",
+            HttpStatus.INTERNAL_SERVER_ERROR,
+        );
     }
 
     private async storeImage(
@@ -246,23 +278,34 @@ export class ProfileService {
         userId: string,
         username: string,
     ): Promise<SlugAvailabilityDto> {
+        // `update` stores this username unchanged, so its stored address is what the user keeps.
+        const ownProfile = await this.profileRepository.findOne({
+            where: { userId },
+        });
+        if (ownProfile?.username === username) {
+            return { available: true, slug: ownProfile.slug, reason: null };
+        }
+
         const slug = toProfileSlug(username);
+        // Same predicate as the @Length on the update DTO: surrogate pairs count as one character.
         if (
-            username.length < PROFILE_USERNAME_MIN_LENGTH ||
-            username.length > PROFILE_USERNAME_MAX_LENGTH
+            !length(
+                username,
+                PROFILE_USERNAME_MIN_LENGTH,
+                PROFILE_USERNAME_MAX_LENGTH,
+            )
         ) {
             return { available: false, slug, reason: "invalid" };
         }
         if (isReservedProfileSlug(slug)) {
             return { available: false, slug, reason: "reserved" };
         }
-        const taken = await this.profileRepository.exists({
-            where: [
-                { username, userId: Not(userId) },
-                ...(slug ? [{ slug, userId: Not(userId) }] : []),
-            ],
-        });
-        return taken
+        // Two unique-key lookups: an OR of both with `userId <>` makes MySQL scan every profile.
+        const [usernameTaken, slugTaken] = await Promise.all([
+            this.existsByUserName(username, userId),
+            slug ? this.existsBySlug(slug, userId) : false,
+        ]);
+        return usernameTaken || slugTaken
             ? { available: false, slug, reason: "taken" }
             : { available: true, slug, reason: null };
     }
@@ -297,6 +340,10 @@ export class ProfileService {
                 ...(excludeUserId ? { userId: Not(excludeUserId) } : {}),
             },
         });
+    }
+
+    private async existsByUserId(userId: string) {
+        return await this.profileRepository.exists({ where: { userId } });
     }
 
     private async existsBySlug(slug: string, excludeUserId?: string) {
@@ -376,11 +423,7 @@ export class ProfileService {
             await this.profileRepository.save(profile);
         } catch (error) {
             // A concurrent profile took the same username or address between the checks above.
-            if (
-                error instanceof QueryFailedError &&
-                (error.driverError as { code?: string } | undefined)?.code ===
-                    "ER_DUP_ENTRY"
-            ) {
+            if (isDuplicateProfileKeyError(error)) {
                 throw new HttpException(
                     "A profile with the same username already exists",
                     HttpStatus.BAD_REQUEST,

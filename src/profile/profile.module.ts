@@ -13,14 +13,19 @@ import { LibrariesModule } from "../libraries/libraries.module";
 import { BillingModule } from "../billing/billing.module";
 import { CapturesModule } from "../captures/captures.module";
 import { ContentTranslationQueueModule } from "../translation/content-translation-queue.module";
+import { ProfileSlugBackfillService } from "./profile-slug-backfill.service";
+import { ProfileSlugBackfillScheduler } from "./profile-slug-backfill.scheduler";
+import { UserOnboarding } from "../onboarding/entities/user-onboarding.entity";
 
 @Module({
     imports: [
+        // UserOnboarding: create() writes it with the profile (entity only, OnboardingModule would cycle).
         TypeOrmModule.forFeature([
             Profile,
             ProfileAvatar,
             ProfileBanner,
             ProfileVideo,
+            UserOnboarding,
         ]),
         NotificationsModule,
         ProfileVideoModule,
@@ -31,7 +36,11 @@ import { ContentTranslationQueueModule } from "../translation/content-translatio
         ContentTranslationQueueModule,
     ],
     controllers: [ProfileController],
-    providers: [ProfileService],
+    providers: [
+        ProfileService,
+        ProfileSlugBackfillService,
+        ProfileSlugBackfillScheduler,
+    ],
     exports: [ProfileService],
 })
 export class ProfileModule {}

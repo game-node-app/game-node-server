@@ -1,14 +1,19 @@
 jest.mock("../statistics/statistics-target.repository", () => ({
     cleanupStatisticsProfile: jest.fn(async () => undefined),
 }));
+jest.mock("unique-username-generator", () => ({
+    generateUsername: jest.fn(),
+}));
 
 import { ValidationPipe } from "@nestjs/common";
 import { getMetadataArgsStorage, In, Not, QueryFailedError } from "typeorm";
+import { generateUsername } from "unique-username-generator";
 import { ProfileService } from "./profile.service";
 import { Profile } from "./entities/profile.entity";
 import { ProfileAvatar } from "./entities/profile-avatar.entity";
 import { ProfileBanner } from "./entities/profile-banner.entity";
 import { ProfileVideo } from "./entities/profile-video.entity";
+import { UserOnboarding } from "../onboarding/entities/user-onboarding.entity";
 import { UpdateProfileImageDto } from "./dto/update-profile-image.dto";
 import { UpdateProfileDto } from "./dto/update-profile.dto";
 import { CustomCoverMode } from "../game/game-cover/game-cover.constants";
@@ -460,6 +465,17 @@ describe("ProfileService", () => {
         });
     });
 
+    describe("slug storage", () => {
+        it("is wide enough for the NFKD expansion and backfill suffix of a username", () => {
+            const column = getMetadataArgsStorage().columns.find(
+                (column) =>
+                    column.target === Profile && column.propertyName === "slug",
+            );
+
+            expect(column?.options.length).toBe(255);
+        });
+    });
+
     describe("deleteByUserId", () => {
         it("deletes avatar, banner and video objects only after commit", async () => {
             const fixture = deletionFixture();
@@ -764,25 +780,185 @@ describe("ProfileService", () => {
             );
         });
 
-        it("gives a new profile the address of its generated username", async () => {
-            const insert = jest.fn(async (profile: Profile) => profile);
-            const service = new ProfileService(
-                {
-                    exists: jest.fn(async () => false),
-                    create: jest.fn((value) => value),
+        describe("create", () => {
+            const mockedGenerateUsername = jest.mocked(generateUsername);
+
+            beforeEach(() => {
+                mockedGenerateUsername.mockReset();
+                mockedGenerateUsername.mockReturnValue("placeholder-user");
+            });
+
+            function duplicateKey() {
+                return new QueryFailedError("INSERT INTO `profile`", [], {
+                    code: "ER_DUP_ENTRY",
+                } as never);
+            }
+
+            function createFixture(
+                options: {
+                    taken?: (where: Record<string, unknown>) => boolean;
+                    insertErrors?: Error[];
+                    ownProfileExists?: boolean;
+                } = {},
+            ) {
+                const events: string[] = [];
+                const usernames: string[] = [];
+                const insert = jest.fn(async (profile: Profile) => {
+                    events.push("insert-profile");
+                    usernames.push(profile.username);
+                    const error = options.insertErrors?.shift();
+                    if (error) throw error;
+                });
+                const values = jest.fn(() => builder);
+                const builder: any = {
+                    insert: () => builder,
+                    into: () => builder,
+                    values,
+                    orIgnore: () => builder,
+                    execute: async () => {
+                        events.push("insert-onboarding");
+                    },
+                };
+                const manager = {
+                    getRepository: jest.fn((entity: unknown) => {
+                        if (entity === Profile) return { insert };
+                        if (entity === UserOnboarding) {
+                            return { createQueryBuilder: () => builder };
+                        }
+                        throw new Error("Unexpected repository");
+                    }),
+                };
+                const profileRepository = {
+                    exists: jest.fn(
+                        async ({
+                            where,
+                        }: {
+                            where: Record<string, unknown>;
+                        }) => {
+                            if ("userId" in where) {
+                                return options.ownProfileExists ?? false;
+                            }
+                            return options.taken?.(where) ?? false;
+                        },
+                    ),
+                    manager: {
+                        transaction: jest.fn(
+                            async (callback: (m: unknown) => unknown) => {
+                                events.push("begin");
+                                const result = await callback(manager);
+                                events.push("commit");
+                                return result;
+                            },
+                        ),
+                    },
+                };
+                const service = new ProfileService(
+                    profileRepository as never,
+                    {} as never,
+                    {} as never,
+                    {} as never,
+                    { enqueue: jest.fn() } as never,
+                );
+
+                return {
+                    service,
+                    profileRepository,
                     insert,
-                } as never,
-                {} as never,
-                {} as never,
-                {} as never,
-                { enqueue: jest.fn() } as never,
-            );
+                    values,
+                    events,
+                    usernames,
+                };
+            }
 
-            await service.create("user-1");
+            it("writes the profile and its onboarding row in one transaction", async () => {
+                const { service, insert, values, events } = createFixture();
 
-            const created = insert.mock.calls[0][0];
-            expect(created).toMatchObject({ userId: "user-1" });
-            expect(created.slug).toBe(created.username);
+                await service.create("user-1");
+
+                expect(insert).toHaveBeenCalledWith({
+                    userId: "user-1",
+                    username: "placeholder-user",
+                    slug: "placeholder-user",
+                });
+                expect(values).toHaveBeenCalledWith({
+                    profileUserId: "user-1",
+                    focusModes: [],
+                });
+                expect(events).toEqual([
+                    "begin",
+                    "insert-profile",
+                    "insert-onboarding",
+                    "commit",
+                ]);
+            });
+
+            it("picks another candidate when the address belongs to another profile", async () => {
+                mockedGenerateUsername
+                    .mockReturnValueOnce("player-one")
+                    .mockReturnValueOnce("player-two");
+                const { service, insert } = createFixture({
+                    taken: (where) => where.slug === "player-one",
+                });
+
+                await service.create("user-1");
+
+                expect(insert).toHaveBeenCalledWith(
+                    expect.objectContaining({ username: "player-two" }),
+                );
+            });
+
+            it("does not use a generated username whose address is reserved", async () => {
+                mockedGenerateUsername
+                    .mockReturnValueOnce("admin")
+                    .mockReturnValueOnce("cassio");
+                const { service, insert } = createFixture();
+
+                await service.create("user-1");
+
+                expect(insert).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        username: "cassio",
+                        slug: "cassio",
+                    }),
+                );
+            });
+
+            it("retries a new candidate when the unique key was taken between the checks", async () => {
+                mockedGenerateUsername
+                    .mockReturnValueOnce("first-name")
+                    .mockReturnValueOnce("second-name");
+                const { service, insert, usernames } = createFixture({
+                    insertErrors: [duplicateKey()],
+                });
+
+                await service.create("user-1");
+
+                expect(insert).toHaveBeenCalledTimes(2);
+                expect(usernames).toEqual(["first-name", "second-name"]);
+            });
+
+            it("treats a duplicate as its own concurrent init when the profile exists", async () => {
+                const { service, insert } = createFixture({
+                    insertErrors: [duplicateKey()],
+                    ownProfileExists: true,
+                });
+
+                await expect(service.create("user-1")).resolves.toBeUndefined();
+                expect(insert).toHaveBeenCalledTimes(1);
+                expect(mockedGenerateUsername).toHaveBeenCalledTimes(1);
+            });
+
+            it("gives up after a bounded number of candidates", async () => {
+                const { service, insert } = createFixture({
+                    taken: () => true,
+                });
+
+                await expect(service.create("user-1")).rejects.toMatchObject({
+                    status: 500,
+                });
+                expect(insert).not.toHaveBeenCalled();
+                expect(mockedGenerateUsername).toHaveBeenCalledTimes(5);
+            });
         });
 
         it("rejects a reserved address with 400", async () => {
@@ -947,6 +1123,56 @@ describe("ProfileService", () => {
                 expect(profileRepository.exists).not.toHaveBeenCalled();
             });
 
+            it("counts a surrogate pair as one character like the update DTO", async () => {
+                const { service } = fixtureFor({});
+
+                await expect(
+                    service.checkSlugAvailability("user-1", "ab😀"),
+                ).resolves.toMatchObject({
+                    available: false,
+                    reason: "invalid",
+                });
+                await expect(
+                    service.checkSlugAvailability(
+                        "user-1",
+                        `a${"😀".repeat(10)}`,
+                    ),
+                ).resolves.toMatchObject({ available: true, reason: null });
+            });
+
+            it("returns the stored address for the viewer's current username", async () => {
+                const { service, profileRepository } = fixtureFor({
+                    userId: "user-1",
+                    username: "player.one",
+                    slug: "player-one-2",
+                });
+
+                await expect(
+                    service.checkSlugAvailability("user-1", "player.one"),
+                ).resolves.toEqual({
+                    available: true,
+                    slug: "player-one-2",
+                    reason: null,
+                });
+                expect(profileRepository.exists).not.toHaveBeenCalled();
+            });
+
+            it("accepts the viewer's current reserved username unchanged", async () => {
+                const { service } = fixtureFor({
+                    userId: "user-1",
+                    username: "Admin",
+                    slug: null,
+                });
+
+                await expect(
+                    service.checkSlugAvailability("user-1", "Admin"),
+                ).resolves.toEqual({
+                    available: true,
+                    slug: null,
+                    reason: null,
+                });
+            });
+
             it("reports a reserved address", async () => {
                 const { service } = fixtureFor({});
 
@@ -972,11 +1198,12 @@ describe("ProfileService", () => {
                     slug: "cassio",
                     reason: "taken",
                 });
+                // One unique-key lookup each: an OR of both would scan every profile.
                 expect(profileRepository.exists).toHaveBeenCalledWith({
-                    where: [
-                        { username: "cassio", userId: Not("user-1") },
-                        { slug: "cassio", userId: Not("user-1") },
-                    ],
+                    where: { username: "cassio", userId: Not("user-1") },
+                });
+                expect(profileRepository.exists).toHaveBeenCalledWith({
+                    where: { slug: "cassio", userId: Not("user-1") },
                 });
             });
 

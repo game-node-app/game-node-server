@@ -119,8 +119,9 @@ const hasIndex = async (runner: QueryRunner): Promise<boolean> =>
 
 const addColumn = async (runner: QueryRunner): Promise<void> => {
     if (await hasColumn(runner)) return;
+    // Wider than the username: NFKD expansion and the `-2` suffix can outgrow its 20 characters.
     await runner.query(
-        `ALTER TABLE \`${TABLE}\` ADD \`slug\` varchar(40) DEFAULT NULL`,
+        `ALTER TABLE \`${TABLE}\` ADD \`slug\` varchar(255) DEFAULT NULL`,
     );
 };
 

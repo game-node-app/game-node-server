@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
+import { ApiProperty } from "@nestjs/swagger";
 import { IsString } from "class-validator";
 import {
     PROFILE_USERNAME_MAX_LENGTH,
@@ -8,7 +8,7 @@ import {
 export type SlugAvailabilityReason = "taken" | "reserved" | "invalid";
 
 export class SlugAvailabilityQueryDto {
-    @ApiPropertyOptional({
+    @ApiProperty({
         description: "Username typed into the onboarding identity step.",
         minLength: PROFILE_USERNAME_MIN_LENGTH,
         maxLength: PROFILE_USERNAME_MAX_LENGTH,

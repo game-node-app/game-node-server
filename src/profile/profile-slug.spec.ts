@@ -32,4 +32,12 @@ describe("profile slug", () => {
         expect(isReservedProfileSlug(null)).toBe(false);
         expect(RESERVED_PROFILE_SLUGS.size).toBeGreaterThan(50);
     });
+
+    it("expands 20 ligature characters past the 20-character username", () => {
+        const slug = toProfileSlug("ﬃ".repeat(20));
+
+        // NFKD turns one ligature into three ASCII characters.
+        expect(slug).toBe("ffi".repeat(20));
+        expect(slug).toHaveLength(60);
+    });
 });

@@ -183,6 +183,7 @@ export class AchievementsProgressService {
             .sort((a, b) => a.level - b.level);
 
         let exp = 0;
+        const grantedTierIds: number[] = [];
         let highest: GrantedTier | null = null;
         for (const tier of tiers) {
             const result = await manager.query(
@@ -190,12 +191,7 @@ export class AchievementsProgressService {
                 [definition.id, userId, tier.level],
             );
             if (result.affectedRows !== 1) continue;
-            await manager.increment(
-                AchievementTier,
-                { id: tier.id },
-                "obtainedCount",
-                1,
-            );
+            grantedTierIds.push(tier.id);
             exp += tier.expReward;
             highest = {
                 obtainedAchievementId: result.insertId,
@@ -228,6 +224,16 @@ export class AchievementsProgressService {
                     tier: highest.tier,
                 },
             });
+        }
+        // Last: every user granted the same tier shares this row, so its lock must not be held
+        // while the exp and the notification intent above are written.
+        for (const tierId of grantedTierIds) {
+            await manager.increment(
+                AchievementTier,
+                { id: tierId },
+                "obtainedCount",
+                1,
+            );
         }
         return highest;
     }
