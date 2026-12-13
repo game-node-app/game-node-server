@@ -88,4 +88,34 @@ describe("UserLevelService", () => {
             mockUserLevel.levelUpExpCost,
         );
     });
+
+    it("should not bank exp twice when one grant crosses several levels", async () => {
+        const userLevel = getMockUserLevel();
+        repository.findOne.mockResolvedValue(userLevel);
+        repository.create.mockReturnValue(userLevel);
+
+        await service.increaseExp(userLevel.profile.userId, 1000);
+        // 100 + 148 + 228 + 312 = 788 spent on four levels
+        expect(userLevel).toMatchObject({
+            currentLevel: 5,
+            currentLevelExp: 212,
+            levelUpExpCost: 400,
+        });
+        await service.increaseExp(userLevel.profile.userId, 30);
+        expect(userLevel).toMatchObject({
+            currentLevel: 5,
+            currentLevelExp: 242,
+        });
+    });
+
+    it("should stop at level 50 without banking exp", async () => {
+        const userLevel = getMockUserLevel();
+        repository.findOne.mockResolvedValue(userLevel);
+        repository.create.mockReturnValue(userLevel);
+
+        await service.increaseExp(userLevel.profile.userId, 10_000_000);
+
+        expect(userLevel.currentLevel).toBe(50);
+        expect(userLevel.currentLevelExp).toBe(userLevel.levelUpExpCost);
+    });
 });
