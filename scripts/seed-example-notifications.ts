@@ -338,6 +338,7 @@ async function main() {
                 preview: {
                     text: "Moderation notice: alert",
                     action: "alert",
+                    contentRemoved: false,
                     reason: "Reminder: please format and tag game spoilers when discussing final quest chapters.",
                 },
                 target: {
@@ -348,6 +349,7 @@ async function main() {
                     action: "alert",
                     safeReason: "Reminder: please format and tag game spoilers when discussing final quest chapters.",
                     reportId: 101,
+                    contentRemoved: false,
                 },
             },
         ];

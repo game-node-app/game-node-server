@@ -71,14 +71,6 @@ export enum CaptureBulkAction {
     DELETE = "delete",
 }
 
-export enum CaptureReportCategory {
-    SPAM = "spam",
-    SPOILER = "spoiler",
-    SENSITIVE = "sensitive",
-    PERSONAL = "personal",
-    OTHER = "other",
-}
-
 /** How the import preview attached a filename to a game. */
 export type CaptureDetectionMethod =
     | "steam_filename"

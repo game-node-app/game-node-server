@@ -663,10 +663,57 @@ describe("NotificationsProjectorService", () => {
                 "Violated community guidelines",
             );
             expect((inbox?.preview as any)?.reporterId).toBeUndefined();
+            // Old events have no contentRemoved; the preview must not invent one.
+            expect(Object.keys(inbox!.preview!).sort()).toEqual([
+                "action",
+                "reason",
+                "text",
+            ]);
 
             await inboxRepo.delete({ id: inbox!.id });
             await outboxRepo.delete({ id: eventId });
         });
+
+        it.each([
+            ["content_removed", true, "Moderation notice: content removed"],
+            ["alert", false, "Moderation notice: alert"],
+        ] as const)(
+            "projects moderation.applied (%s) with contentRemoved %s and no reporter data",
+            async (action, contentRemoved, text) => {
+                const outboxRepo = dataSource.getRepository(NotificationOutbox);
+                const inboxRepo = dataSource.getRepository(NotificationInbox);
+                const recipient = `mod-user-${randomUUID()}`;
+                const eventId = `mod-ev-${randomUUID()}`;
+                const token = randomUUID();
+
+                await outboxRepo.save(
+                    outboxRepo.create({
+                        id: eventId,
+                        eventType: "moderation.applied",
+                        eventVersion: 1,
+                        occurredAt: new Date(),
+                        recipientUserId: recipient,
+                        payload: { action, contentRemoved, reportId: 101 },
+                        state: "processing",
+                        ownerToken: token,
+                        ownerExpiresAt: new Date(Date.now() + 30000),
+                        attempts: 1,
+                        nextAttemptAt: new Date(),
+                    }),
+                );
+
+                expect(await projector.projectEvent(eventId, token)).toBe(true);
+
+                const inbox = await inboxRepo.findOneByOrFail({
+                    recipientUserId: recipient,
+                    type: "moderation.applied",
+                });
+                expect(inbox.preview).toEqual({ text, action, contentRemoved });
+
+                await inboxRepo.delete({ id: inbox.id });
+                await outboxRepo.delete({ id: eventId });
+            },
+        );
 
         it.each([
             [

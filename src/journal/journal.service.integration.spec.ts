@@ -24,7 +24,6 @@ import { CaptureAlbumItem } from "../captures/entities/capture-album-item.entity
 import { CaptureAlbum } from "../captures/entities/capture-album.entity";
 import { CaptureComment } from "../captures/entities/capture-comment.entity";
 import { CaptureLike } from "../captures/entities/capture-like.entity";
-import { CaptureReport } from "../captures/entities/capture-report.entity";
 import { CaptureSave } from "../captures/entities/capture-save.entity";
 import { CaptureShowcase } from "../captures/entities/capture-showcase.entity";
 import { CaptureSpoilerVote } from "../captures/entities/capture-spoiler-vote.entity";
@@ -95,7 +94,6 @@ describe("Journal access (MySQL)", () => {
                 source.getRepository(CaptureSave),
                 source.getRepository(CaptureComment),
                 source.getRepository(CaptureSpoilerVote),
-                source.getRepository(CaptureReport),
                 source.getRepository(CaptureShowcase),
                 source.getRepository(CaptureAlbum),
                 source.getRepository(CaptureAlbumItem),

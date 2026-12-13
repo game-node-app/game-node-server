@@ -187,14 +187,18 @@ export function validateNotificationIntent(
                 Object.values(EConnectionType).includes(payload.provider);
             break;
         case "moderation.applied":
-            allowed = ["action", "safeReason", "reportId"];
+            allowed = ["action", "safeReason", "reportId", "contentRemoved"];
             valid =
-                ["alert", "suspension", "ban"].includes(payload.action) &&
+                ["alert", "suspension", "ban", "content_removed"].includes(
+                    payload.action,
+                ) &&
                 (payload.safeReason === undefined ||
                     (typeof payload.safeReason === "string" &&
                         payload.safeReason.length <= 240)) &&
                 (payload.reportId === undefined ||
-                    positiveId(payload.reportId));
+                    positiveId(payload.reportId)) &&
+                (payload.contentRemoved === undefined ||
+                    typeof payload.contentRemoved === "boolean");
             break;
         case "achievement.unlocked":
             allowed = ["obtainedAchievementId", "achievementId", "tier"];

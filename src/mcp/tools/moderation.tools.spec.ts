@@ -7,11 +7,13 @@ import { ConnectionsService } from "../../connection/connections.service";
 import { PostsService } from "../../posts/posts.service";
 import { ProfileService } from "../../profile/profile.service";
 import { HandleReportRequestDto } from "../../report/dto/handle-report-request.dto";
+import type { ReportDetailDto } from "../../report/dto/report-response.dto";
 import type { Report } from "../../report/entity/report.entity";
 import {
     ReportCategory,
-    ReportHandleAction,
+    ReportContentAction,
     ReportSourceType,
+    ReportUserAction,
 } from "../../report/report.constants";
 import { ReportService } from "../../report/report.service";
 import { ReviewsService } from "../../reviews/reviews.service";
@@ -37,7 +39,11 @@ const MOD: McpToolContext = {
 };
 
 type Registered = {
-    config: { description: string; annotations: object };
+    config: {
+        description: string;
+        annotations: object;
+        inputSchema?: { safeParse: (value: unknown) => { success: boolean } };
+    };
     handler: (input: any) => Promise<CallToolResult>;
 };
 
@@ -124,24 +130,72 @@ const authUsers = {
     },
 };
 
+const snapshot = {
+    text: "reported review",
+    gameId: 42,
+    rootId: "review-1",
+};
+
 const report: Report = {
     id: 7,
     sourceType: ReportSourceType.REVIEW,
     category: ReportCategory.Spam,
     reason: "Spam review",
+    targetId: "review-1",
+    targetSnapshot: snapshot,
     targetProfileUserId: "user-2",
     profileUserId: "user-1",
     closeProfileUserId: null,
-    targetReviewId: "review-1",
-    targetReviewCommentId: null,
-    targetActivityCommentId: null,
-    targetPostId: null,
-    targetPostCommentId: null,
     isClosed: false,
-    closeHandleAction: null,
+    contentAction: null,
+    userAction: null,
     createdAt: new Date("2026-01-01T00:00:00Z"),
     updatedAt: new Date("2026-01-01T00:00:00Z"),
 } as Report;
+
+const queueEntry = {
+    id: 7,
+    reportCount: 2,
+    sourceType: ReportSourceType.REVIEW,
+    targetId: "review-1",
+    targetSnapshot: snapshot,
+    targetProfileUserId: "user-2",
+    category: ReportCategory.Spam,
+    reason: "Spam review",
+    profileUserId: "user-1",
+    isClosed: false,
+    createdAt: new Date("2026-01-01T00:00:00Z"),
+};
+
+const detail: ReportDetailDto = {
+    id: 7,
+    sourceType: ReportSourceType.REVIEW,
+    targetId: "review-1",
+    targetProfileUserId: "user-2",
+    targetSnapshot: snapshot,
+    contentExists: true,
+    isClosed: false,
+    contentAction: null,
+    userAction: null,
+    closeProfileUserId: null,
+    decidedAt: null,
+    reports: [
+        {
+            id: 7,
+            profileUserId: "user-1",
+            category: ReportCategory.Spam,
+            reason: "Spam review",
+            createdAt: new Date("2026-01-01T00:00:00Z"),
+        },
+        {
+            id: 8,
+            profileUserId: "user-3",
+            category: ReportCategory.Personal,
+            reason: "Also spam",
+            createdAt: new Date("2026-01-02T00:00:00Z"),
+        },
+    ],
+};
 
 describe("ModerationTools", () => {
     const profiles = {
@@ -159,11 +213,16 @@ describe("ModerationTools", () => {
         revokeAccess: jest.fn(),
     };
     const connections = { findAllByUserId: jest.fn() };
+    const handlers = Object.fromEntries(
+        Object.values(ReportSourceType).map((type) => [type, {}]),
+    ) as Record<ReportSourceType, { remove?: unknown }>;
+    handlers[ReportSourceType.REVIEW].remove = jest.fn();
     const reports = {
         findAllByLatest: jest.fn(),
         findAllByTargetProfileUserId: jest.fn(),
-        findOneByIdOrFail: jest.fn(),
+        findDetailById: jest.fn(),
         handle: jest.fn(),
+        handlers,
     };
     const reviews = { findAllByUserId: jest.fn(), findOneById: jest.fn() };
     const posts = { findAll: jest.fn(), findOneById: jest.fn() };
@@ -209,9 +268,15 @@ describe("ModerationTools", () => {
         profiles.findOneByIdOrFail.mockImplementation(async (id: string) =>
             profileOf(id, id === "user-2" ? "bob" : id),
         );
-        profiles.findManyByIds.mockImplementation(async (ids: string[]) =>
-            ids.map((id) => profileOf(id, id === "user-2" ? "bob" : id)),
-        );
+        profiles.findManyByIds.mockImplementation(async (ids: string[]) => {
+            const usernames: Record<string, string> = {
+                "user-1": "alice",
+                "user-2": "bob",
+                "user-3": "carol",
+                "admin-1": "dana",
+            };
+            return ids.map((id) => profileOf(id, usernames[id] ?? id));
+        });
 
         auth.getLockoutStates.mockResolvedValue(new Map());
         auth.findUsers.mockImplementation(
@@ -246,8 +311,8 @@ describe("ModerationTools", () => {
         comments.countByUserId.mockResolvedValue(5);
         comments.findOneById.mockResolvedValue(null);
         reports.findAllByTargetProfileUserId.mockResolvedValue([[report], 1]);
-        reports.findAllByLatest.mockResolvedValue([[report], 1]);
-        reports.findOneByIdOrFail.mockResolvedValue(report);
+        reports.findAllByLatest.mockResolvedValue([[queueEntry], 1]);
+        reports.findDetailById.mockResolvedValue(detail);
     });
 
     it("exposes the 10 moderation tools with the expected roles, scopes and kinds", () => {
@@ -425,7 +490,7 @@ describe("ModerationTools", () => {
         expect(JSON.stringify(body)).not.toContain("carol@example.com");
     });
 
-    it("lists reports with the reported content and the reporter and target", async () => {
+    it("lists one entry per target with its open report count and snapshot content", async () => {
         const { registered: toolsByName } = registered(MOD);
         const result = await toolsByName.get("list_reports")!.handler({
             limit: 20,
@@ -437,39 +502,157 @@ describe("ModerationTools", () => {
             offset: 0,
             limit: 20,
         });
+        expect(result.structuredContent).toEqual({
+            total: 1,
+            has_next_page: false,
+            reports: [
+                {
+                    id: 7,
+                    source_type: "review",
+                    target_id: "review-1",
+                    category: "spam",
+                    reason: "Spam review",
+                    is_closed: false,
+                    report_count: 2,
+                    reporter: { user_id: "user-1", username: "alice" },
+                    target: { user_id: "user-2", username: "bob" },
+                    content: {
+                        text: "reported review",
+                        username: null,
+                        images: [],
+                        game_id: 42,
+                        root_id: "review-1",
+                    },
+                    created_at: "2026-01-01T00:00:00.000Z",
+                },
+            ],
+        });
+        expect(profiles.findManyByIds).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows a migrated report without a snapshot and a lost target", async () => {
+        reports.findAllByLatest.mockResolvedValue([
+            [
+                {
+                    ...queueEntry,
+                    id: 9,
+                    targetId: "lost-9",
+                    targetSnapshot: null,
+                    reportCount: 1,
+                },
+            ],
+            1,
+        ]);
+        const { registered: toolsByName } = registered(MOD);
+        const result = await toolsByName.get("list_reports")!.handler({
+            limit: 20,
+            page: 1,
+            include_closed: false,
+        });
         expect((result.structuredContent as any).reports[0]).toMatchObject({
-            id: 7,
-            source_type: "review",
-            category: "spam",
-            reason: "Spam review",
-            reporter: { user_id: "user-1", username: "user-1" },
-            target: { user_id: "user-2", username: "bob" },
-            content: {
-                type: "review",
-                id: "review-1",
-                user_id: "user-2",
-                content: "<p>reported review</p>",
-            },
+            target_id: "lost-9",
+            content: null,
+            report_count: 1,
         });
     });
 
-    it("gets one report by id", async () => {
+    it("gets one report with content existence, the decision and every sibling", async () => {
+        reports.findDetailById.mockResolvedValue({
+            ...detail,
+            contentExists: false,
+            isClosed: true,
+            contentAction: ReportContentAction.REMOVE,
+            userAction: ReportUserAction.SUSPEND,
+            closeProfileUserId: "admin-1",
+            decidedAt: new Date("2026-02-01T00:00:00Z"),
+        });
         const { registered: toolsByName } = registered(MOD);
         const result = await toolsByName.get("get_report")!.handler({
             report_id: 7,
         });
-        expect(reports.findOneByIdOrFail).toHaveBeenCalledWith(7);
-        expect((result.structuredContent as any).id).toBe(7);
+        expect(reports.findDetailById).toHaveBeenCalledWith(7);
+        expect(result.structuredContent).toMatchObject({
+            id: 7,
+            source_type: "review",
+            target_id: "review-1",
+            category: "spam",
+            reason: "Spam review",
+            is_closed: true,
+            content_exists: false,
+            content_action: "remove",
+            user_action: "suspend",
+            reporter: { user_id: "user-1", username: "alice" },
+            target: { user_id: "user-2", username: "bob" },
+            decided_by: { user_id: "admin-1", username: "dana" },
+            decided_at: "2026-02-01T00:00:00.000Z",
+            reports: [
+                {
+                    id: 7,
+                    reporter: { user_id: "user-1", username: "alice" },
+                    category: "spam",
+                    reason: "Spam review",
+                    created_at: "2026-01-01T00:00:00.000Z",
+                },
+                {
+                    id: 8,
+                    reporter: { user_id: "user-3", username: "carol" },
+                    category: "personal",
+                    reason: "Also spam",
+                    created_at: "2026-01-02T00:00:00.000Z",
+                },
+            ],
+        });
+        expect(profiles.findManyByIds).toHaveBeenCalledTimes(1);
     });
 
-    it("closes a discarded report without confirmation and keeps the content", async () => {
+    it("reports a missing report as a tool error", async () => {
+        reports.findDetailById.mockRejectedValue(
+            new HttpException("No report for given parameters found", 404),
+        );
+        const { registered: toolsByName } = registered(MOD);
+        const result = await toolsByName.get("get_report")!.handler({
+            report_id: 404,
+        });
+        expect(result.isError).toBe(true);
+        expect(result.content[0]).toMatchObject({
+            text: expect.stringContaining("No report"),
+        });
+    });
+
+    it("requires both actions in the handle_report schema and drops the old action", () => {
+        const { registered: toolsByName } = registered(MOD);
+        const schema = toolsByName.get("handle_report")!.config.inputSchema!;
+        expect(
+            schema.safeParse({
+                report_id: 7,
+                content_action: "keep",
+                user_action: "none",
+            }).success,
+        ).toBe(true);
+        expect(
+            schema.safeParse({ report_id: 7, user_action: "none" }).success,
+        ).toBe(false);
+        expect(
+            schema.safeParse({ report_id: 7, content_action: "keep" }).success,
+        ).toBe(false);
+        expect(
+            schema.safeParse({
+                report_id: 7,
+                content_action: "discard",
+                user_action: "none",
+            }).success,
+        ).toBe(false);
+    });
+
+    it("closes every open report on a keep and none decision without confirmation", async () => {
         const { registered: toolsByName } = registered(MOD);
         const result = await toolsByName.get("handle_report")!.handler({
             report_id: 7,
-            action: "discard",
-            delete_reported_content: false,
+            content_action: "keep",
+            user_action: "none",
         });
         expect(result.isError).toBeUndefined();
+        expect(reports.handle).toHaveBeenCalledTimes(1);
         const [handlerUserId, reportId, dto] = reports.handle.mock.calls[0] as [
             string,
             number,
@@ -479,119 +662,268 @@ describe("ModerationTools", () => {
         expect(reportId).toBe(7);
         expect(dto).toBeInstanceOf(HandleReportRequestDto);
         expect(dto).toMatchObject({
-            action: ReportHandleAction.DISCARD,
-            deleteReportedContent: false,
+            contentAction: ReportContentAction.KEEP,
+            userAction: ReportUserAction.NONE,
+        });
+        expect(result.structuredContent).toEqual({
+            report_id: 7,
+            content_action: "keep",
+            user_action: "none",
+            is_closed: true,
+            reports_closed: 2,
         });
     });
 
-    it("closes a discarded report without confirmation when content deletion is omitted", async () => {
+    it("alerts the user without confirmation", async () => {
         const { registered: toolsByName } = registered(MOD);
         const result = await toolsByName.get("handle_report")!.handler({
             report_id: 7,
-            action: "discard",
+            content_action: "keep",
+            user_action: "alert",
         });
         expect(result.isError).toBeUndefined();
         expect(reports.handle).toHaveBeenCalledTimes(1);
         expect(reports.handle.mock.calls[0][2]).toMatchObject({
-            action: ReportHandleAction.DISCARD,
+            contentAction: ReportContentAction.KEEP,
+            userAction: ReportUserAction.ALERT,
         });
     });
 
-    it("still requires confirmation for an alert that deletes the reported content", async () => {
+    it("previews a removal with the target, both effects and the open report count", async () => {
         const { registered: toolsByName } = registered(MOD);
         const result = await toolsByName.get("handle_report")!.handler({
             report_id: 7,
-            action: "alert",
+            content_action: "remove",
+            user_action: "none",
         });
         expect(reports.handle).not.toHaveBeenCalled();
         expect(result.structuredContent).toMatchObject({
             applied: false,
             preview: {
                 report_id: 7,
-                action: "alert",
-                delete_reported_content: true,
-            },
-        });
-    });
-
-    it("previews a suspend without confirmation and applies it with confirm", async () => {
-        const { registered: toolsByName } = registered(MOD);
-        const preview = await toolsByName.get("handle_report")!.handler({
-            report_id: 7,
-            action: "suspend",
-        });
-        expect(reports.handle).not.toHaveBeenCalled();
-        expect(preview.structuredContent).toMatchObject({
-            applied: false,
-            preview: {
-                report_id: 7,
-                action: "suspend",
+                source_type: "review",
+                target_id: "review-1",
                 target: { user_id: "user-2", username: "bob" },
-                delete_reported_content: true,
+                content_action: "remove",
+                user_action: "none",
+                reports_closed: 2,
+                effect: "permanently deletes the reported content and makes no change to the reported user; closes 2 open report(s)",
             },
         });
 
         const applied = await toolsByName.get("handle_report")!.handler({
             report_id: 7,
-            action: "suspend",
+            content_action: "remove",
+            user_action: "none",
             confirm: true,
         });
         expect(reports.handle).toHaveBeenCalledTimes(1);
         expect(applied.structuredContent).toMatchObject({
             report_id: 7,
-            applied: true,
+            content_action: "remove",
+            user_action: "none",
             is_closed: true,
         });
     });
 
-    it("refuses a report filed by the acting mod, even with confirm", async () => {
-        reports.findOneByIdOrFail.mockResolvedValue({
-            ...report,
-            profileUserId: "mod-1",
-        } as Report);
+    it("previews a suspend naming the full effect and applies it with confirm", async () => {
+        const { registered: toolsByName } = registered(MOD);
+        const preview = await toolsByName.get("handle_report")!.handler({
+            report_id: 7,
+            content_action: "keep",
+            user_action: "suspend",
+        });
+        expect(reports.handle).not.toHaveBeenCalled();
+        expect(preview.structuredContent).toMatchObject({
+            applied: false,
+            preview: {
+                target: { user_id: "user-2", username: "bob" },
+                reports_closed: 2,
+                effect: "keeps the reported content and suspends the reported user for 14 days; closes 2 open report(s)",
+            },
+        });
+
+        const applied = await toolsByName.get("handle_report")!.handler({
+            report_id: 7,
+            content_action: "keep",
+            user_action: "suspend",
+            confirm: true,
+        });
+        expect(reports.handle).toHaveBeenCalledTimes(1);
+        expect(applied.structuredContent).toMatchObject({
+            report_id: 7,
+            content_action: "keep",
+            user_action: "suspend",
+            is_closed: true,
+            reports_closed: 2,
+        });
+    });
+
+    it("refuses a ban preview by a mod and lets the service refuse the confirmed ban", async () => {
+        const { registered: toolsByName } = registered(MOD);
+        const preview = await toolsByName.get("handle_report")!.handler({
+            report_id: 7,
+            content_action: "keep",
+            user_action: "ban",
+        });
+        expect(preview.isError).toBe(true);
+        expect(preview.content[0]).toMatchObject({
+            text: expect.stringContaining("admin role"),
+        });
+        expect(reports.handle).not.toHaveBeenCalled();
+
+        reports.handle.mockRejectedValue(
+            new HttpException(
+                "Only users with an admin role can issue bans.",
+                400,
+            ),
+        );
+        const attempted = await toolsByName.get("handle_report")!.handler({
+            report_id: 7,
+            content_action: "keep",
+            user_action: "ban",
+            confirm: true,
+        });
+        expect(attempted.isError).toBe(true);
+        expect(attempted.content[0]).toMatchObject({
+            text: expect.stringContaining("admin role"),
+        });
+    });
+
+    it("previews an admin ban naming the user and effect", async () => {
+        const { registered: toolsByName } = registered(ADMIN);
+        const result = await toolsByName.get("handle_report")!.handler({
+            report_id: 7,
+            content_action: "remove",
+            user_action: "ban",
+        });
+        expect(result.structuredContent).toMatchObject({
+            applied: false,
+            preview: {
+                target: { user_id: "user-2", username: "bob" },
+                effect: "permanently deletes the reported content and permanently bans the reported user; closes 2 open report(s)",
+            },
+        });
+    });
+
+    it("refuses to preview removing a profile", async () => {
+        reports.findDetailById.mockResolvedValue({
+            ...detail,
+            sourceType: ReportSourceType.PROFILE,
+            targetId: "user-2",
+        });
         const { registered: toolsByName } = registered(MOD);
         const result = await toolsByName.get("handle_report")!.handler({
             report_id: 7,
-            action: "suspend",
-            confirm: true,
+            content_action: "remove",
+            user_action: "none",
         });
         expect(result.isError).toBe(true);
         expect(result.content[0]).toMatchObject({
+            text: expect.stringContaining("cannot be removed"),
+        });
+        expect(reports.handle).not.toHaveBeenCalled();
+    });
+
+    it("refuses an already closed report in the preview and in the handler", async () => {
+        reports.findDetailById.mockResolvedValue({ ...detail, isClosed: true });
+        const { registered: toolsByName } = registered(MOD);
+        const preview = await toolsByName.get("handle_report")!.handler({
+            report_id: 7,
+            content_action: "remove",
+            user_action: "none",
+        });
+        expect(preview.isError).toBe(true);
+        expect(preview.content[0]).toMatchObject({
+            text: expect.stringContaining("already closed"),
+        });
+
+        const applied = await toolsByName.get("handle_report")!.handler({
+            report_id: 7,
+            content_action: "remove",
+            user_action: "none",
+            confirm: true,
+        });
+        expect(applied.isError).toBe(true);
+        expect(reports.handle).not.toHaveBeenCalled();
+    });
+
+    it("refuses when any open report on the target was filed by the acting mod", async () => {
+        reports.findDetailById.mockResolvedValue({
+            ...detail,
+            reports: [
+                detail.reports[0],
+                { ...detail.reports[1], profileUserId: "mod-1" },
+            ],
+        });
+        const { registered: toolsByName } = registered(MOD);
+        const preview = await toolsByName.get("handle_report")!.handler({
+            report_id: 7,
+            content_action: "keep",
+            user_action: "suspend",
+        });
+        expect(preview.isError).toBe(true);
+        expect(preview.content[0]).toMatchObject({
+            text: expect.stringContaining("filed yourself"),
+        });
+
+        const applied = await toolsByName.get("handle_report")!.handler({
+            report_id: 7,
+            content_action: "keep",
+            user_action: "suspend",
+            confirm: true,
+        });
+        expect(applied.isError).toBe(true);
+        expect(applied.content[0]).toMatchObject({
             text: expect.stringContaining("filed yourself"),
         });
         expect(reports.handle).not.toHaveBeenCalled();
     });
 
     it("refuses handling a report against the acting admin's own content", async () => {
-        reports.findOneByIdOrFail.mockResolvedValue({
-            ...report,
+        reports.findDetailById.mockResolvedValue({
+            ...detail,
             targetProfileUserId: "admin-1",
-        } as Report);
-        const { registered: toolsByName } = registered(ADMIN);
-        const result = await toolsByName.get("handle_report")!.handler({
-            report_id: 7,
-            action: "suspend",
-            confirm: true,
         });
-        expect(result.isError).toBe(true);
-        expect(result.content[0]).toMatchObject({
+        const { registered: toolsByName } = registered(ADMIN);
+        const preview = await toolsByName.get("handle_report")!.handler({
+            report_id: 7,
+            content_action: "remove",
+            user_action: "none",
+        });
+        expect(preview.isError).toBe(true);
+        expect(preview.content[0]).toMatchObject({
             text: expect.stringContaining("own content"),
         });
+
+        const applied = await toolsByName.get("handle_report")!.handler({
+            report_id: 7,
+            content_action: "remove",
+            user_action: "none",
+            confirm: true,
+        });
+        expect(applied.isError).toBe(true);
         expect(reports.handle).not.toHaveBeenCalled();
     });
 
-    it("refuses a self-report at preview time too", async () => {
-        reports.findOneByIdOrFail.mockResolvedValue({
-            ...report,
-            profileUserId: "mod-1",
-        } as Report);
+    it("shows latest reports as individual reports without a made-up count", async () => {
         const { registered: toolsByName } = registered(MOD);
-        const result = await toolsByName.get("handle_report")!.handler({
-            report_id: 7,
-            action: "suspend",
+        const result = await toolsByName.get("get_user_details")!.handler({
+            user_id: "user-2",
         });
-        expect(result.isError).toBe(true);
-        expect(reports.handle).not.toHaveBeenCalled();
+        const latest = (result.structuredContent as any).latest_reports[0];
+        expect(latest).toMatchObject({
+            id: 7,
+            source_type: "review",
+            target_id: "review-1",
+            reporter: { user_id: "user-1", username: "alice" },
+            target: { user_id: "user-2", username: "bob" },
+            content: { text: "reported review" },
+            is_closed: false,
+            content_action: null,
+            user_action: null,
+        });
+        expect(latest).not.toHaveProperty("report_count");
     });
 
     it("previews a permanent ban naming the user and effect without changing data", async () => {
@@ -817,8 +1149,8 @@ describe("ModerationTools", () => {
         const { registered: toolsByName } = registered(MOD);
         const result = await toolsByName.get("handle_report")!.handler({
             report_id: 7,
-            action: "discard",
-            delete_reported_content: false,
+            content_action: "keep",
+            user_action: "none",
         });
         expect(result.isError).toBe(true);
         expect(result.content[0]).toMatchObject({

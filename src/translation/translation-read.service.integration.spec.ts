@@ -64,7 +64,6 @@ describe("TranslationReadService (MySQL)", () => {
             dataSource.getRepository(CaptureComment),
             undefined as any,
             undefined as any,
-            undefined as any,
             dataSource.getRepository(CaptureAlbum),
             dataSource.getRepository(CaptureAlbumItem),
             undefined as any,

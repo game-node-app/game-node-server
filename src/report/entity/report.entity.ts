@@ -3,36 +3,32 @@ import {
     CreateDateColumn,
     Entity,
     Index,
+    JoinColumn,
     ManyToOne,
     PrimaryGeneratedColumn,
     UpdateDateColumn,
 } from "typeorm";
 import type { Relation } from "typeorm";
-import { Review } from "../../reviews/entities/review.entity";
 import { Profile } from "../../profile/entities/profile.entity";
 import {
     ReportCategory,
-    ReportHandleAction,
+    ReportContentAction,
     ReportSourceType,
+    ReportUserAction,
 } from "../report.constants";
-import { ReviewComment } from "../../comment/entity/review-comment.entity";
-import { ActivityComment } from "../../comment/entity/activity-comment.entity";
-import { Post } from "../../posts/entity/post.entity";
-import { PostComment } from "../../comment/entity/post-comment.entity";
+import type { ReportTargetSnapshot } from "../report.constants";
 
 @Entity()
+// The staff queue groups by target: WHERE sourceType = ? AND isClosed = ? GROUP BY targetId.
+@Index("IDX_report_source_target", ["sourceType", "targetId"])
 export class Report {
     @PrimaryGeneratedColumn()
     id: number;
 
-    /**
-     * Indexed to improve speed when filtering by type.
-     */
     @Column({
         type: String,
         nullable: false,
     })
-    @Index()
     sourceType: ReportSourceType;
 
     @Column({
@@ -40,6 +36,26 @@ export class Report {
         nullable: false,
     })
     category: ReportCategory;
+
+    /**
+     * Id of the reported content in its own table. No foreign key on purpose: a deleted target
+     * keeps its reports, and the snapshot still describes it.
+     */
+    @Column({
+        type: "varchar",
+        length: 36,
+        nullable: false,
+    })
+    targetId: string;
+
+    /**
+     * Content as it was when reported. Null only for reports filed before it was stored.
+     */
+    @Column({
+        type: "json",
+        nullable: true,
+    })
+    targetSnapshot: ReportTargetSnapshot | null;
 
     /**
      * User-submitted reason for report.
@@ -51,7 +67,7 @@ export class Report {
     reason: string | null;
 
     /**
-     * Profile that is being target of a report
+     * Author of the reported content.
      */
     @ManyToOne(() => Profile, {
         nullable: false,
@@ -75,59 +91,21 @@ export class Report {
     profileUserId: string;
 
     /**
-     * User responsible for closing this report
+     * User responsible for closing this report. Kept as evidence when their account is deleted.
      */
     @ManyToOne(() => Profile, {
         nullable: true,
-        onDelete: "CASCADE",
+        onDelete: "SET NULL",
+    })
+    @JoinColumn({
+        name: "closeProfileUserId",
+        foreignKeyConstraintName: "FK_report_close_profile",
     })
     closeProfile: Relation<Profile> | null;
     @Column({
         nullable: true,
     })
     closeProfileUserId: string | null;
-
-    // Relations
-    @ManyToOne(() => Review, {
-        nullable: true,
-        onDelete: "SET NULL",
-    })
-    targetReview: Relation<Review> | null;
-    @Column({
-        nullable: true,
-    })
-    targetReviewId: string | null;
-    @ManyToOne(() => ReviewComment, {
-        nullable: true,
-        onDelete: "SET NULL",
-    })
-    targetReviewComment: Relation<ReviewComment> | null;
-    @Column({
-        nullable: true,
-    })
-    targetReviewCommentId: string | null;
-
-    @ManyToOne(() => ActivityComment, {
-        nullable: true,
-        onDelete: "SET NULL",
-    })
-    targetActivityComment: Relation<ActivityComment> | null;
-    @Column({
-        nullable: true,
-    })
-    targetActivityCommentId: string | null;
-    @ManyToOne(() => Post, { nullable: true, onDelete: "SET NULL" })
-    targetPost: Relation<Post> | null;
-    @Column({
-        nullable: true,
-    })
-    targetPostId: string | null;
-    @ManyToOne(() => PostComment, { nullable: true, onDelete: "SET NULL" })
-    targetPostComment: Relation<PostComment> | null;
-    @Column({
-        nullable: true,
-    })
-    targetPostCommentId: string | null;
 
     @Column({
         nullable: false,
@@ -136,13 +114,24 @@ export class Report {
     isClosed: boolean;
 
     /**
-     * Action taken when closing this report
+     * Decision taken on the content when closing this report. Null while open.
      */
     @Column({
         nullable: true,
         type: "varchar",
+        length: 16,
     })
-    closeHandleAction: ReportHandleAction | null;
+    contentAction: ReportContentAction | null;
+
+    /**
+     * Decision taken on the author when closing this report. Null while open.
+     */
+    @Column({
+        nullable: true,
+        type: "varchar",
+        length: 16,
+    })
+    userAction: ReportUserAction | null;
 
     @CreateDateColumn()
     createdAt: Date;
