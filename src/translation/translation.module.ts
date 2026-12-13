@@ -2,6 +2,7 @@ import { Module } from "@nestjs/common";
 import { TypeOrmModule } from "@nestjs/typeorm";
 import { CollectionsModule } from "../collections/collections.module";
 import { CapturesModule } from "../captures/captures.module";
+import { CommentModule } from "../comment/comment.module";
 import { ContentTranslationQueueModule } from "./content-translation-queue.module";
 import { ContentTranslationProcessor } from "./content-translation.processor";
 import { ContentTranslationService } from "./content-translation.service";
@@ -21,6 +22,7 @@ import { TranslationReadService } from "./translation-read.service";
         ContentTranslationQueueModule,
         CollectionsModule,
         CapturesModule,
+        CommentModule,
     ],
     controllers: [TranslationController],
     providers: [
