@@ -2,6 +2,7 @@ import {
     Body,
     Controller,
     Get,
+    Header,
     HttpCode,
     Param,
     ParseIntPipe,
@@ -35,6 +36,10 @@ export class GameRepositoryController {
     ) {}
 
     @Get("resource")
+    @Header(
+        "Cache-Control",
+        "public, max-age=3600, stale-while-revalidate=86400",
+    )
     async getResource(@Query("resourceName") resourceName: string) {
         return await this.gameRepositoryService.getResource(resourceName);
     }
@@ -54,12 +59,14 @@ export class GameRepositoryController {
 
     @Get(":id/platforms/icon")
     @HttpCode(200)
+    @Header("Cache-Control", "public, max-age=300, stale-while-revalidate=3600")
     getIconNamesForPlatformAbbreviations(@Param("id") gameId: number) {
         return this.gameRepositoryService.getIconsNamesForPlatforms(gameId);
     }
 
     @Get(":id/related")
     @HttpCode(200)
+    @Header("Cache-Control", "public, max-age=300, stale-while-revalidate=3600")
     @ApiOkResponse({
         type: GameRelatedGamesResponseDto,
     })
@@ -73,6 +80,7 @@ export class GameRepositoryController {
      */
     @Get(":id/external-stores")
     @HttpCode(200)
+    @Header("Cache-Control", "public, max-age=300, stale-while-revalidate=3600")
     getExternalStoresForGameId(@Param("id") gameId: number) {
         return this.gameRepositoryService.findGameExternalStores(gameId);
     }

@@ -1,6 +1,7 @@
 import {
     Controller,
     Get,
+    Header,
     NotFoundException,
     Param,
     UseGuards,
@@ -23,6 +24,7 @@ export class AwardsController {
     // Must stay before events/:id so Nest does not treat "current" as an id.
     @Get("events/current")
     @Public()
+    @Header("Cache-Control", "public, max-age=60, stale-while-revalidate=300")
     public async getCurrentEvent() {
         const event = await this.awardsService.getCurrentEvent();
         if (event == null) {

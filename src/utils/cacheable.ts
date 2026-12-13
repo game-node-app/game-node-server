@@ -61,7 +61,10 @@ export function Cacheable(
             // Try to get cached data
             try {
                 const cachedResult = await cacheManager.get(finalCacheKey);
-                if (cachedResult) {
+                if (
+                    cachedResult !== undefined &&
+                    (cachedResult !== null || cacheNullable)
+                ) {
                     return cachedResult;
                 }
             } catch (error) {

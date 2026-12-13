@@ -3,6 +3,7 @@ import {
     Get,
     Post,
     Body,
+    Header,
     Param,
     Query,
     UseGuards,
@@ -48,6 +49,7 @@ export class ReviewsController {
 
     @Get("/score")
     @Public()
+    @Header("Cache-Control", "public, max-age=60, stale-while-revalidate=300")
     async getScoreForGameId(@Query() dto: ReviewScoreRequestDto) {
         return this.reviewsService.getScore(dto.gameId);
     }
