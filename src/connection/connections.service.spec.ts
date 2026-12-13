@@ -494,6 +494,60 @@ describe("ConnectionsService Auth Endpoints & Mode Enforcement", () => {
         );
     });
 
+    describe("retrySync", () => {
+        const connected = {
+            id: 15,
+            type: EConnectionType.STEAM,
+            profileUserId: "user-1",
+            sourceUserId: "steam-123",
+            authStatus: EConnectionAuthStatus.CONNECTED,
+        } as UserConnection;
+
+        it("rejects a connection that needs reauthorization with HTTP 400", async () => {
+            userConnectionRepo.findOneBy.mockResolvedValueOnce({
+                ...connected,
+                authStatus: EConnectionAuthStatus.REAUTH_REQUIRED,
+            });
+            await expect(
+                service.retrySync("user-1", EConnectionType.STEAM),
+            ).rejects.toMatchObject({ status: HttpStatus.BAD_REQUEST });
+            expect(syncState.resetFailed).not.toHaveBeenCalled();
+            expect(playtimeWatchService.registerJob).not.toHaveBeenCalled();
+        });
+
+        it("resets a failed sync and enqueues it again", async () => {
+            userConnectionRepo.findOneBy.mockResolvedValueOnce(connected);
+            syncState.resetFailed.mockResolvedValueOnce(true);
+
+            await service.retrySync("user-1", EConnectionType.STEAM);
+
+            expect(syncState.resetFailed).toHaveBeenCalledWith(15, "steam-123");
+            expect(playtimeWatchService.registerJob).toHaveBeenCalledWith(
+                "user-1",
+                EConnectionType.STEAM,
+            );
+        });
+
+        it("does not enqueue again for a healthy sync or a live run", async () => {
+            userConnectionRepo.findOneBy.mockResolvedValueOnce(connected);
+            syncState.resetFailed.mockResolvedValueOnce(false);
+
+            await service.retrySync("user-1", EConnectionType.STEAM);
+
+            expect(syncState.resetFailed).toHaveBeenCalledTimes(1);
+            expect(playtimeWatchService.registerJob).not.toHaveBeenCalled();
+        });
+
+        it("rejects with HTTP 404 when the user has no such connection", async () => {
+            userConnectionRepo.findOneBy.mockResolvedValueOnce(null);
+            await expect(
+                service.retrySync("user-1", EConnectionType.STEAM),
+            ).rejects.toMatchObject({ status: HttpStatus.NOT_FOUND });
+            expect(syncState.resetFailed).not.toHaveBeenCalled();
+            expect(playtimeWatchService.registerJob).not.toHaveBeenCalled();
+        });
+    });
+
     describe("delete", () => {
         it("removes an Amazon connection locally without contacting Amazon", async () => {
             const initRedirectAuth = jest.fn();

@@ -3,6 +3,8 @@ import {
     Controller,
     Delete,
     Get,
+    HttpCode,
+    HttpStatus,
     Param,
     ParseIntPipe,
     Patch,
@@ -145,6 +147,15 @@ export class ConnectionsController {
             connection.id,
             dto,
         );
+    }
+
+    @Post("own/:type/sync")
+    @HttpCode(HttpStatus.NO_CONTENT)
+    async retrySync(
+        @Session() session: SessionContainer,
+        @Param("type") type: EConnectionType,
+    ) {
+        await this.connectionsService.retrySync(session.getUserId(), type);
     }
 
     @Delete(":id")
