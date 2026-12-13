@@ -10,7 +10,7 @@ import {
 import { UpdateProfileDto } from "./dto/update-profile.dto";
 import { InjectRepository } from "@nestjs/typeorm";
 import { Profile } from "./entities/profile.entity";
-import { In, Repository } from "typeorm";
+import { In, Not, QueryFailedError, Repository } from "typeorm";
 import { ProfileAvatar } from "./entities/profile-avatar.entity";
 import { generateUsername } from "unique-username-generator";
 import {
@@ -28,6 +28,18 @@ import { cleanupStatisticsProfile } from "../statistics/statistics-target.reposi
 import { LIBRARY_VISIBILITY_RANK } from "../libraries/library-visibility.constants";
 import { ContentTranslationQueueService } from "../translation/content-translation-queue.service";
 import { ContentTranslationSourceType } from "../translation/translation.registry";
+import {
+    isReservedProfileSlug,
+    PROFILE_USERNAME_MAX_LENGTH,
+    PROFILE_USERNAME_MIN_LENGTH,
+    toProfileSlug,
+} from "./profile-slug";
+import type { SlugAvailabilityDto } from "./dto/slug-availability.dto";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Username changes in the first 7 days of a profile neither check nor start the cooldown. */
+const USERNAME_COOLDOWN_GRACE_MS = 7 * DAY_MS;
+const USERNAME_COOLDOWN_MS = 30 * DAY_MS;
 
 @Injectable()
 export class ProfileService {
@@ -61,6 +73,7 @@ export class ProfileService {
         const profile = this.profileRepository.create({
             userId: userId,
             username: placeholderUsername,
+            slug: toProfileSlug(placeholderUsername),
         });
         await this.profileRepository.insert(profile);
     }
@@ -213,6 +226,47 @@ export class ProfileService {
         });
     }
 
+    /** Public profile read by its address; the column's collation makes the lookup case-insensitive. */
+    async findOneBySlugOrFail(slug: string) {
+        const profile = await this.profileRepository.findOne({
+            where: { slug },
+            relations: { avatar: true, banner: true },
+        });
+        if (!profile) {
+            throw new HttpException("Profile not found", HttpStatus.NOT_FOUND);
+        }
+        return profile;
+    }
+
+    /**
+     * Live check for the onboarding identity step: the viewer's own username is available, and an
+     * out-of-rule length is reported instead of thrown so every keystroke can ask.
+     */
+    async checkSlugAvailability(
+        userId: string,
+        username: string,
+    ): Promise<SlugAvailabilityDto> {
+        const slug = toProfileSlug(username);
+        if (
+            username.length < PROFILE_USERNAME_MIN_LENGTH ||
+            username.length > PROFILE_USERNAME_MAX_LENGTH
+        ) {
+            return { available: false, slug, reason: "invalid" };
+        }
+        if (isReservedProfileSlug(slug)) {
+            return { available: false, slug, reason: "reserved" };
+        }
+        const taken = await this.profileRepository.exists({
+            where: [
+                { username, userId: Not(userId) },
+                ...(slug ? [{ slug, userId: Not(userId) }] : []),
+            ],
+        });
+        return taken
+            ? { available: false, slug, reason: "taken" }
+            : { available: true, slug, reason: null };
+    }
+
     /** Batch counterpart of `findOneById`; missing ids are simply not returned. */
     async findManyByIds(userIds: string[]): Promise<Profile[]> {
         if (userIds.length === 0) return [];
@@ -236,10 +290,20 @@ export class ProfileService {
         return profile;
     }
 
-    private async existsByUserName(username: string) {
+    private async existsByUserName(username: string, excludeUserId?: string) {
         return await this.profileRepository.exists({
             where: {
                 username,
+                ...(excludeUserId ? { userId: Not(excludeUserId) } : {}),
+            },
+        });
+    }
+
+    private async existsBySlug(slug: string, excludeUserId?: string) {
+        return await this.profileRepository.exists({
+            where: {
+                slug,
+                ...(excludeUserId ? { userId: Not(excludeUserId) } : {}),
             },
         });
     }
@@ -253,9 +317,12 @@ export class ProfileService {
             );
         }
 
-        if (updateProfileDto.username) {
+        // Resending the current username is not a change: it must not start the cooldown again.
+        const requestedUsername = updateProfileDto.username;
+        if (requestedUsername && requestedUsername !== profile.username) {
             const usernameInUse = await this.existsByUserName(
-                updateProfileDto.username,
+                requestedUsername,
+                userId,
             );
             if (usernameInUse) {
                 throw new HttpException(
@@ -263,21 +330,36 @@ export class ProfileService {
                     HttpStatus.BAD_REQUEST,
                 );
             }
-            if (profile.usernameLastUpdatedAt) {
-                const thirtyDaysAgo = new Date();
-                thirtyDaysAgo.setDate(-30);
-                if (
-                    profile.usernameLastUpdatedAt.getTime() >
-                    thirtyDaysAgo.getTime()
-                ) {
-                    throw new HttpException(
-                        "Username updated in the last 30 days. Please try again later.",
-                        HttpStatus.BAD_REQUEST,
-                    );
-                }
+            const slug = toProfileSlug(requestedUsername);
+            if (isReservedProfileSlug(slug)) {
+                throw new HttpException(
+                    "This username is reserved.",
+                    HttpStatus.BAD_REQUEST,
+                );
             }
-            profile.username = updateProfileDto.username;
-            profile.usernameLastUpdatedAt = new Date();
+            if (slug && (await this.existsBySlug(slug, userId))) {
+                throw new HttpException(
+                    "The profile address of this username is already taken",
+                    HttpStatus.BAD_REQUEST,
+                );
+            }
+            const inGrace =
+                Date.now() <
+                profile.createdAt?.getTime() + USERNAME_COOLDOWN_GRACE_MS;
+            if (
+                !inGrace &&
+                profile.usernameLastUpdatedAt &&
+                profile.usernameLastUpdatedAt.getTime() >
+                    Date.now() - USERNAME_COOLDOWN_MS
+            ) {
+                throw new HttpException(
+                    "Username updated in the last 30 days. Please try again later.",
+                    HttpStatus.BAD_REQUEST,
+                );
+            }
+            profile.username = requestedUsername;
+            profile.slug = slug;
+            if (!inGrace) profile.usernameLastUpdatedAt = new Date();
         }
         profile.bio = updateProfileDto.bio ?? profile.bio;
         profile.customCoverMode =
@@ -290,7 +372,22 @@ export class ProfileService {
         profile.libraryVisibility =
             libraryVisibility ?? profile.libraryVisibility;
 
-        await this.profileRepository.save(profile);
+        try {
+            await this.profileRepository.save(profile);
+        } catch (error) {
+            // A concurrent profile took the same username or address between the checks above.
+            if (
+                error instanceof QueryFailedError &&
+                (error.driverError as { code?: string } | undefined)?.code ===
+                    "ER_DUP_ENTRY"
+            ) {
+                throw new HttpException(
+                    "A profile with the same username already exists",
+                    HttpStatus.BAD_REQUEST,
+                );
+            }
+            throw error;
+        }
 
         if (updateProfileDto.bio !== undefined)
             void this.contentTranslationQueue.enqueue(

@@ -2,6 +2,7 @@ import { HttpException, Injectable, Logger } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { UserLevel } from "./entities/user-level.entity";
 import { EntityManager, Repository } from "typeorm";
+import { runInTransaction } from "typeorm-transactional";
 import {
     BASE_LEVEL_UP_COST,
     LevelActivitiesToIncreaseAmountMap,
@@ -55,57 +56,69 @@ export class LevelService {
     }
 
     async create(userId: string, repository = this.userLevelRepository) {
-        return await repository.save({
-            userId,
-            profile: {
+        try {
+            return await repository.save({
                 userId,
-            },
-        });
+                profile: {
+                    userId,
+                },
+            });
+        } catch (error) {
+            // Two concurrent first grants can both miss the row; the loser reads the winner's.
+            const existing = await repository.findOne({ where: { userId } });
+            if (existing) return existing;
+            throw error;
+        }
     }
 
     /**
      * @param manager - when given, exp is persisted in its transaction
      */
     async increaseExp(userId: string, amount: number, manager?: EntityManager) {
+        if (manager) {
+            await this.applyExpIncrease(userId, amount, manager);
+            return;
+        }
+        // Without a transaction the pessimistic lock does not serialize concurrent grants.
+        await runInTransaction(() =>
+            this.applyExpIncrease(
+                userId,
+                amount,
+                this.userLevelRepository.manager,
+            ),
+        );
+    }
+
+    private async applyExpIncrease(
+        userId: string,
+        amount: number,
+        manager: EntityManager | undefined,
+    ) {
         const repository =
             manager?.getRepository(UserLevel) ?? this.userLevelRepository;
         const userLevelEntity = await this.findOneOrCreateByUserId(
             userId,
             repository,
         );
-        const multipliedExpAmount = amount * userLevelEntity.expMultiplier;
-        let unprocessedExpAmount = structuredClone(multipliedExpAmount);
-        const updatedUserLevelEntity = repository.create(userLevelEntity);
+        let currentLevel = userLevelEntity.currentLevel;
+        let levelUpExpCost = userLevelEntity.levelUpExpCost;
+        // Everything still owed to the user, including the exp already banked in this level.
+        let remainingExp =
+            userLevelEntity.currentLevelExp +
+            amount * userLevelEntity.expMultiplier;
 
-        while (unprocessedExpAmount > 0) {
-            const totalCurrentLevelExp =
-                updatedUserLevelEntity.currentLevelExp + unprocessedExpAmount;
-            const nextLevel = updatedUserLevelEntity.currentLevel + 1;
-            const nextLevelRequiredExp = this.getLevelUpExpCost(nextLevel);
-            /**
-             * Alas: exp processed in this iteration
-             */
-            const currentLevelRequiredExp = structuredClone(
-                updatedUserLevelEntity.levelUpExpCost,
-            );
-
-            if (totalCurrentLevelExp >= updatedUserLevelEntity.levelUpExpCost) {
-                let remainingExp = 0;
-                if (totalCurrentLevelExp - currentLevelRequiredExp > 0) {
-                    remainingExp =
-                        totalCurrentLevelExp - currentLevelRequiredExp;
-                }
-                updatedUserLevelEntity.currentLevel = nextLevel;
-                updatedUserLevelEntity.currentLevelExp = remainingExp;
-                updatedUserLevelEntity.levelUpExpCost = nextLevelRequiredExp;
-            } else {
-                updatedUserLevelEntity.currentLevelExp += unprocessedExpAmount;
-            }
-
-            unprocessedExpAmount -= currentLevelRequiredExp;
+        while (levelUpExpCost > 0 && remainingExp >= levelUpExpCost) {
+            remainingExp -= levelUpExpCost;
+            currentLevel += 1;
+            levelUpExpCost = this.getLevelUpExpCost(currentLevel);
         }
 
-        await repository.save(updatedUserLevelEntity);
+        await repository.save({
+            ...userLevelEntity,
+            currentLevel,
+            currentLevelExp: remainingExp,
+            levelUpExpCost,
+        });
     }
 
     registerLevelExpIncreaseActivity(

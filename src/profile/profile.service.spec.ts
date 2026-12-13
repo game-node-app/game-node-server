@@ -3,7 +3,7 @@ jest.mock("../statistics/statistics-target.repository", () => ({
 }));
 
 import { ValidationPipe } from "@nestjs/common";
-import { getMetadataArgsStorage, In } from "typeorm";
+import { getMetadataArgsStorage, In, Not, QueryFailedError } from "typeorm";
 import { ProfileService } from "./profile.service";
 import { Profile } from "./entities/profile.entity";
 import { ProfileAvatar } from "./entities/profile-avatar.entity";
@@ -711,5 +711,298 @@ describe("ProfileService", () => {
                 ).toHaveBeenCalledTimes(expectedCalls);
             },
         );
+    });
+
+    describe("username and slug", () => {
+        const DAY = 24 * 60 * 60 * 1000;
+
+        function fixtureFor(
+            profile: Record<string, unknown>,
+            options: { saveError?: Error; exists?: jest.Mock } = {},
+        ) {
+            const stored: Record<string, unknown> = {
+                libraryVisibility: LibraryVisibility.Public,
+                customCoverMode: CustomCoverMode.Any,
+                bio: null,
+                usernameLastUpdatedAt: null,
+                createdAt: new Date(Date.now() - 365 * DAY),
+                ...profile,
+            };
+            const profileRepository = {
+                findOne: jest.fn(async () => stored),
+                save: jest.fn(async (value) => {
+                    if (options.saveError) throw options.saveError;
+                    return value;
+                }),
+                exists: options.exists ?? jest.fn(async () => false),
+            };
+            const service = new ProfileService(
+                profileRepository as never,
+                {} as never,
+                {} as never,
+                {} as never,
+                { enqueue: jest.fn() } as never,
+            );
+
+            return { service, profileRepository, stored };
+        }
+
+        it("derives the address when the username changes", async () => {
+            const { service, profileRepository } = fixtureFor({
+                userId: "user-1",
+                username: "old",
+                slug: "old",
+            });
+
+            await service.update("user-1", { username: "Cássio Silva" });
+
+            expect(profileRepository.save).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    username: "Cássio Silva",
+                    slug: "cassio-silva",
+                }),
+            );
+        });
+
+        it("gives a new profile the address of its generated username", async () => {
+            const insert = jest.fn(async (profile: Profile) => profile);
+            const service = new ProfileService(
+                {
+                    exists: jest.fn(async () => false),
+                    create: jest.fn((value) => value),
+                    insert,
+                } as never,
+                {} as never,
+                {} as never,
+                {} as never,
+                { enqueue: jest.fn() } as never,
+            );
+
+            await service.create("user-1");
+
+            const created = insert.mock.calls[0][0];
+            expect(created).toMatchObject({ userId: "user-1" });
+            expect(created.slug).toBe(created.username);
+        });
+
+        it("rejects a reserved address with 400", async () => {
+            const { service, profileRepository } = fixtureFor({
+                userId: "user-1",
+                username: "old",
+                slug: "old",
+            });
+
+            await expect(
+                service.update("user-1", { username: "Admin" }),
+            ).rejects.toMatchObject({ status: 400 });
+            expect(profileRepository.save).not.toHaveBeenCalled();
+        });
+
+        it("rejects an address already used by another profile", async () => {
+            const exists = jest
+                .fn()
+                .mockResolvedValueOnce(false)
+                .mockResolvedValueOnce(true);
+            const { service, profileRepository } = fixtureFor(
+                { userId: "user-1", username: "old", slug: "old" },
+                { exists },
+            );
+
+            await expect(
+                service.update("user-1", { username: "Cassio" }),
+            ).rejects.toMatchObject({ status: 400 });
+            expect(exists).toHaveBeenLastCalledWith({
+                where: { slug: "cassio", userId: Not("user-1") },
+            });
+            expect(profileRepository.save).not.toHaveBeenCalled();
+        });
+
+        it("rejects a change made inside the 30-day cooldown", async () => {
+            const { service } = fixtureFor({
+                userId: "user-1",
+                username: "old",
+                slug: "old",
+                usernameLastUpdatedAt: new Date(Date.now() - 20 * DAY),
+            });
+
+            await expect(
+                service.update("user-1", { username: "newname" }),
+            ).rejects.toMatchObject({
+                status: 400,
+                message:
+                    "Username updated in the last 30 days. Please try again later.",
+            });
+        });
+
+        it("allows a change once the 30 days are over", async () => {
+            const { service, profileRepository } = fixtureFor({
+                userId: "user-1",
+                username: "old",
+                slug: "old",
+                usernameLastUpdatedAt: new Date(Date.now() - 40 * DAY),
+            });
+
+            await service.update("user-1", { username: "newname" });
+
+            expect(profileRepository.save).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    username: "newname",
+                    slug: "newname",
+                }),
+            );
+        });
+
+        it("neither checks nor starts the cooldown in the first 7 days", async () => {
+            const { service, stored } = fixtureFor({
+                userId: "user-1",
+                username: "firstname",
+                slug: "firstname",
+                createdAt: new Date(Date.now() - 2 * DAY),
+            });
+
+            await service.update("user-1", { username: "secondname" });
+            await service.update("user-1", { username: "thirdname" });
+
+            expect(stored.username).toBe("thirdname");
+            expect(stored.usernameLastUpdatedAt).toBeNull();
+        });
+
+        it("does not treat resending the current username as a change", async () => {
+            const lastUpdated = new Date(Date.now() - DAY);
+            const { service, profileRepository, stored } = fixtureFor({
+                userId: "user-1",
+                username: "cassio",
+                slug: "cassio",
+                usernameLastUpdatedAt: lastUpdated,
+            });
+
+            await service.update("user-1", { username: "cassio" });
+
+            expect(profileRepository.exists).not.toHaveBeenCalled();
+            expect(stored.usernameLastUpdatedAt).toBe(lastUpdated);
+            expect(stored.slug).toBe("cassio");
+        });
+
+        it("lets the owner change only the letter case of the username", async () => {
+            const { service, profileRepository } = fixtureFor({
+                userId: "user-1",
+                username: "Cassio",
+                slug: "cassio",
+                usernameLastUpdatedAt: new Date(Date.now() - 40 * DAY),
+            });
+
+            await service.update("user-1", { username: "cassio" });
+
+            expect(profileRepository.exists).toHaveBeenNthCalledWith(1, {
+                where: { username: "cassio", userId: Not("user-1") },
+            });
+            expect(profileRepository.save).toHaveBeenCalledWith(
+                expect.objectContaining({ username: "cassio", slug: "cassio" }),
+            );
+        });
+
+        it("keeps a backfilled -2 address when only the bio changes", async () => {
+            const { service, profileRepository } = fixtureFor({
+                userId: "user-1",
+                username: "cassio",
+                slug: "cassio-2",
+            });
+
+            await service.update("user-1", { bio: "new bio" });
+
+            expect(profileRepository.exists).not.toHaveBeenCalled();
+            expect(profileRepository.save).toHaveBeenCalledWith(
+                expect.objectContaining({ bio: "new bio", slug: "cassio-2" }),
+            );
+        });
+
+        it("answers a duplicate-key race as a taken username", async () => {
+            const saveError = new QueryFailedError("UPDATE `profile`", [], {
+                code: "ER_DUP_ENTRY",
+            } as never);
+            const { service } = fixtureFor(
+                { userId: "user-1", username: "old", slug: "old" },
+                { saveError },
+            );
+
+            await expect(
+                service.update("user-1", { username: "newname" }),
+            ).rejects.toMatchObject({
+                status: 400,
+                message: "A profile with the same username already exists",
+            });
+        });
+
+        describe("checkSlugAvailability", () => {
+            it("reports an out-of-rule length as invalid instead of throwing", async () => {
+                const { service, profileRepository } = fixtureFor({});
+
+                await expect(
+                    service.checkSlugAvailability("user-1", "ab"),
+                ).resolves.toEqual({
+                    available: false,
+                    slug: "ab",
+                    reason: "invalid",
+                });
+                expect(profileRepository.exists).not.toHaveBeenCalled();
+            });
+
+            it("reports a reserved address", async () => {
+                const { service } = fixtureFor({});
+
+                await expect(
+                    service.checkSlugAvailability("user-1", "Admin"),
+                ).resolves.toEqual({
+                    available: false,
+                    slug: "admin",
+                    reason: "reserved",
+                });
+            });
+
+            it("reports an address used by another profile as taken", async () => {
+                const { service, profileRepository } = fixtureFor(
+                    {},
+                    { exists: jest.fn(async () => true) },
+                );
+
+                await expect(
+                    service.checkSlugAvailability("user-1", "cassio"),
+                ).resolves.toEqual({
+                    available: false,
+                    slug: "cassio",
+                    reason: "taken",
+                });
+                expect(profileRepository.exists).toHaveBeenCalledWith({
+                    where: [
+                        { username: "cassio", userId: Not("user-1") },
+                        { slug: "cassio", userId: Not("user-1") },
+                    ],
+                });
+            });
+
+            it("keeps the viewer's own address available", async () => {
+                const { service } = fixtureFor({});
+
+                await expect(
+                    service.checkSlugAvailability("user-1", "cassio"),
+                ).resolves.toEqual({
+                    available: true,
+                    slug: "cassio",
+                    reason: null,
+                });
+            });
+
+            it("allows a username with no latin address", async () => {
+                const { service } = fixtureFor({});
+
+                await expect(
+                    service.checkSlugAvailability("user-1", "日本語テスト"),
+                ).resolves.toEqual({
+                    available: true,
+                    slug: null,
+                    reason: null,
+                });
+            });
+        });
     });
 });
