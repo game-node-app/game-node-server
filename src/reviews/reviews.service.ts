@@ -1,8 +1,10 @@
 import { HttpException, HttpStatus, Logger, Optional } from "@nestjs/common";
+import { minutes } from "@nestjs/throttler";
 import { CreateReviewDto } from "./dto/create-review.dto";
 import { InjectRepository } from "@nestjs/typeorm";
 import { Review } from "./entities/review.entity";
 import { EntityManager, In, MoreThan, Repository } from "typeorm";
+import { Cacheable } from "../utils/cacheable";
 import { ActivitiesQueueService } from "../activities/activities-queue/activities-queue.service";
 import { ActivityType } from "../activities/activities-queue/activities-queue.constants";
 import { FindReviewDto } from "./dto/find-review.dto";
@@ -172,9 +174,12 @@ export class ReviewsService {
         return sortedScores[middleIndex];
     }
 
+    @Cacheable(ReviewsService.name, minutes(2))
     async getScore(gameId: number): Promise<ReviewScoreResponseDto> {
-        const reviews = await this.reviewsRepository.findBy({
-            gameId: gameId,
+        // Only the rating is needed; loading every review's HTML content made this a multi-megabyte read.
+        const reviews = await this.reviewsRepository.find({
+            where: { gameId },
+            select: { rating: true },
         });
         const scores = reviews.map((review) => {
             return review.rating;

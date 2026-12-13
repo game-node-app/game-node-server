@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+import { minutes } from "@nestjs/throttler";
 import { InjectRepository } from "@nestjs/typeorm";
 import { AwardsEvent } from "./entity/awards-event.entity";
 import { LessThanOrEqual, MoreThanOrEqual, Repository } from "typeorm";
@@ -7,6 +8,7 @@ import { AwardsCategory } from "./entity/awards-category.entity";
 import { VotableAwardsCategoryDto } from "./dto/votable-awards-category.dto";
 import { AwardsEventDto, CurrentAwardsEventDto } from "./dto/awards-event.dto";
 import { getAwardsPhase } from "./awards.utils";
+import { Cacheable } from "../utils/cacheable";
 
 @Injectable()
 export class AwardsService {
@@ -66,8 +68,10 @@ export class AwardsService {
      * Latest event by year whose first phase (nominations when set, voting otherwise) has started.
      */
     public async getCurrentEvent(
-        now: Date = new Date(),
+        now?: Date,
     ): Promise<CurrentAwardsEventDto | null> {
+        // The app shell asks on every page load, and "no event yet" is cached too.
+        if (now === undefined) return this.getCurrentEventCached();
         const event = await this.awardsEventRepository
             .createQueryBuilder("e")
             .where(
@@ -84,6 +88,11 @@ export class AwardsService {
                 eventId: event.id,
             }),
         };
+    }
+
+    @Cacheable(AwardsService.name, minutes(1), true)
+    private getCurrentEventCached(): Promise<CurrentAwardsEventDto | null> {
+        return this.getCurrentEvent(new Date());
     }
 
     /**

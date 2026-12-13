@@ -1,5 +1,7 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
+import { minutes } from "@nestjs/throttler";
 import { DataSource, EntityManager } from "typeorm";
+import { Cacheable } from "../utils/cacheable";
 import {
     GameRankingCriteriaDto,
     StatisticsRankingsRequestDto,
@@ -51,6 +53,33 @@ type SourceQuery = {
     alias: string;
 };
 type ScoreQuery = { sql: string; parameters: unknown[] };
+
+/** Stable cache identity: the same filters in any order and key order share one entry. */
+function canonicalize<T>(value: T): T {
+    if (Array.isArray(value)) {
+        const seen = new Set<string>();
+        return value
+            .map(canonicalize)
+            .sort((a, b) => {
+                const sa = String(a);
+                const sb = String(b);
+                return sa < sb ? -1 : sa > sb ? 1 : 0;
+            })
+            .filter((item) => {
+                const key = JSON.stringify(item);
+                if (seen.has(key)) return false;
+                seen.add(key);
+                return true;
+            }) as T;
+    }
+    if (value && typeof value === "object" && !(value instanceof Date))
+        return Object.fromEntries(
+            Object.entries(value)
+                .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+                .map(([key, item]) => [key, canonicalize(item)]),
+        ) as T;
+    return value;
+}
 
 function safeCount(value: unknown): number {
     const count = Number(value);
@@ -205,8 +234,18 @@ export class StatisticsRankingService {
         actorId: string | undefined,
         dto: StatisticsRankingsRequestDto,
     ) {
+        // Game rankings ignore actorId and their scores only move on the 6h-24h refresh, so they cache.
+        if (dto.sourceType === StatisticsSourceType.GAME)
+            return this.cachedGameRankings(canonicalize(dto));
         return this.dataSource.transaction((manager) =>
             this.readRankings(manager, actorId, dto),
+        );
+    }
+
+    @Cacheable(StatisticsRankingService.name, minutes(2))
+    private cachedGameRankings(dto: StatisticsRankingsRequestDto) {
+        return this.dataSource.transaction((manager) =>
+            this.readRankings(manager, undefined, dto),
         );
     }
 
