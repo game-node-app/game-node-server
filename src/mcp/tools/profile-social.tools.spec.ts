@@ -10,6 +10,10 @@ import { LibraryAccessService } from "../../libraries/library-access.service";
 import { NotificationsService } from "../../notifications/notifications.service";
 import { PostsService } from "../../posts/posts.service";
 import { ProfileService } from "../../profile/profile.service";
+import {
+    ReportCategory,
+    ReportSourceType,
+} from "../../report/report.constants";
 import { ReportService } from "../../report/report.service";
 import { ReviewsService } from "../../reviews/reviews.service";
 import { SearchService } from "../../search/search.service";
@@ -26,7 +30,11 @@ import { ProfileSocialTools } from "./profile-social.tools";
 const CONTEXT: McpToolContext = { userId: "user-1", roles: [] };
 
 type Registered = {
-    config: { description: string; annotations: object };
+    config: {
+        description: string;
+        annotations: object;
+        inputSchema: { safeParse: (value: unknown) => { success: boolean } };
+    };
     handler: (input: any) => Promise<CallToolResult>;
 };
 
@@ -606,6 +614,79 @@ describe("ProfileSocialTools", () => {
             source_type: "post",
             source_id: "00000000-0000-4000-8000-000000000001",
         });
+    });
+
+    it("files a capture report with the category the client picked", async () => {
+        reports.create.mockResolvedValue(undefined);
+        const registered = register(tools.tools());
+        const result = await registered.get("report_content")!.handler({
+            source_type: "capture",
+            source_id: "00000000-0000-4000-8000-000000000002",
+            category: "sensitive",
+        });
+        expect(result.isError).toBeUndefined();
+        expect(reports.create).toHaveBeenCalledWith("user-1", {
+            sourceType: "capture",
+            sourceId: "00000000-0000-4000-8000-000000000002",
+            category: "sensitive",
+        });
+    });
+
+    it("files a capture comment report", async () => {
+        reports.create.mockResolvedValue(undefined);
+        const registered = register(tools.tools());
+        const result = await registered.get("report_content")!.handler({
+            source_type: "capture_comment",
+            source_id: "00000000-0000-4000-8000-000000000003",
+            category: "spoiler",
+            reason: "endgame",
+        });
+        expect(result.isError).toBeUndefined();
+        expect(reports.create).toHaveBeenCalledWith("user-1", {
+            sourceType: "capture_comment",
+            sourceId: "00000000-0000-4000-8000-000000000003",
+            category: "spoiler",
+            reason: "endgame",
+        });
+    });
+
+    it("takes the report source types and categories from the enums", async () => {
+        const registered = register(tools.tools());
+        const report = registered.get("report_content")!;
+        const source_id = "00000000-0000-4000-8000-000000000004";
+        for (const source_type of Object.values(ReportSourceType)) {
+            expect(
+                report.config.inputSchema.safeParse({
+                    source_type,
+                    source_id,
+                    category: "spam",
+                }).success,
+            ).toBe(true);
+        }
+        for (const category of Object.values(ReportCategory)) {
+            expect(
+                report.config.inputSchema.safeParse({
+                    source_type: "post",
+                    source_id,
+                    category,
+                }).success,
+            ).toBe(true);
+        }
+
+        const unknown = {
+            source_type: "capture_album",
+            source_id,
+            category: "spam",
+        };
+        expect(report.config.inputSchema.safeParse(unknown).success).toBe(
+            false,
+        );
+        const result = await report.handler(unknown);
+        expect(result.isError).toBe(true);
+        expect(result.content[0]).toMatchObject({
+            text: expect.stringContaining("sourceType"),
+        });
+        expect(reports.create).not.toHaveBeenCalled();
     });
 
     it("lists notifications newest first with read state", async () => {

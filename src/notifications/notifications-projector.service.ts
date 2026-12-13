@@ -701,7 +701,8 @@ export class NotificationsProjectorService {
             }
 
             case "moderation.applied": {
-                const { action, safeReason, reportId } = payload;
+                const { action, safeReason, reportId, contentRemoved } =
+                    payload;
                 const recipientUserId = outbox.recipientUserId;
 
                 if (!recipientUserId) {
@@ -719,8 +720,16 @@ export class NotificationsProjectorService {
                     rootType: "moderation",
                     rootId: String(reportId || action),
                     preview: {
-                        text: `Moderation notice: ${action}`,
+                        text: `Moderation notice: ${
+                            action === "content_removed"
+                                ? "content removed"
+                                : action
+                        }`,
                         action,
+                        // Old events lack the field; do not claim a value.
+                        ...(contentRemoved === undefined
+                            ? {}
+                            : { contentRemoved }),
                         reason: safeReason
                             ? extractSafePlainText(
                                   safeReason,

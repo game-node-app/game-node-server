@@ -25,7 +25,6 @@ import {
     CaptureBulkAction,
     CaptureCropAspect,
     CaptureMoment,
-    CaptureReportCategory,
     CaptureSort,
     CaptureSource,
     CaptureVisibility,
@@ -38,6 +37,7 @@ import {
     MAX_REQUEST_LIST_SIZE,
     MaxListSize,
 } from "../../utils/request-bounds";
+import { ReportCategory } from "../../report/report.constants";
 import { ToBoolean } from "../../utils/toBoolean";
 import type { CaptureDetectionMethod } from "../captures.constants";
 
@@ -919,9 +919,9 @@ export class PaginatedCaptureCommentsResponseDto {
 }
 
 export class ReportCaptureDto {
-    @ApiProperty({ enum: CaptureReportCategory })
-    @IsEnum(CaptureReportCategory)
-    category: CaptureReportCategory;
+    @ApiProperty({ enum: ReportCategory })
+    @IsEnum(ReportCategory)
+    category: ReportCategory;
 
     @ApiPropertyOptional({ type: String, maxLength: 500 })
     @IsOptional()

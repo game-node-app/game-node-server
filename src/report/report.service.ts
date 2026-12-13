@@ -1,15 +1,14 @@
-import {
-    HttpException,
-    HttpStatus,
-    Injectable,
-    Logger,
-    Optional,
-} from "@nestjs/common";
+import { HttpException, HttpStatus, Injectable, Logger } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { Report } from "./entity/report.entity";
-import { DataSource, EntityManager, Repository } from "typeorm";
+import { DataSource, In, Repository } from "typeorm";
 import { CreateReportRequestDto } from "./dto/create-report-request.dto";
-import { ReportHandleAction, ReportSourceType } from "./report.constants";
+import {
+    ReportContentAction,
+    ReportSourceType,
+    ReportUserAction,
+    ReportCategory,
+} from "./report.constants";
 import { FindLatestReportRequestDto } from "./dto/find-report-request.dto";
 import { buildBaseFindOptions } from "../utils/buildBaseFindOptions";
 import { ReviewsService } from "../reviews/reviews.service";
@@ -17,41 +16,47 @@ import { HandleReportRequestDto } from "./dto/handle-report-request.dto";
 import { AuthService } from "../auth/auth.service";
 import { EUserRoles } from "../utils/constants";
 import { CommentService } from "../comment/comment.service";
-import { CommentSourceType } from "../comment/comment.constants";
 import { PostsService } from "../posts/posts.service";
-import { match } from "ts-pattern";
+import { CapturesService } from "../captures/captures.service";
+import { ProfileService } from "../profile/profile.service";
 import { appendNotificationIntent } from "../notifications/notifications-outbox.service";
-import { Review } from "../reviews/entities/review.entity";
-import { ReviewComment } from "../comment/entity/review-comment.entity";
-import { Post } from "../posts/entity/post.entity";
-import { PostComment } from "../comment/entity/post-comment.entity";
-import { ActivityComment } from "../comment/entity/activity-comment.entity";
-import { NotificationsLifecycleService } from "../notifications/notifications-lifecycle.service";
-import { StatisticsSourceType } from "../statistics/statistics.constants";
 import {
-    deactivateStatisticsContent,
-    deactivateStatisticsSource,
-} from "../statistics/statistics-target.repository";
-import type { FindOptionsWhere } from "typeorm";
+    buildReportTargetHandlers,
+    ReportTargetHandler,
+} from "./report-target.handlers";
+import {
+    ReportDetailDto,
+    ReportQueueEntryDto,
+} from "./dto/report-response.dto";
+import type { ReportTargetSnapshot } from "./report.constants";
 
 export const SUSPENSION_DURATION_MS = 14 * 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class ReportService {
     private logger = new Logger(ReportService.name);
+    readonly handlers: Record<ReportSourceType, ReportTargetHandler>;
 
     constructor(
         @InjectRepository(Report)
         private readonly reportRepository: Repository<Report>,
         private readonly reviewsService: ReviewsService,
-        private readonly commentService: CommentService,
-        private readonly authService: AuthService,
         private readonly postsService: PostsService,
-        @Optional()
-        private readonly dataSource?: DataSource,
-        @Optional()
-        private readonly notificationsLifecycleService?: NotificationsLifecycleService,
-    ) {}
+        private readonly commentService: CommentService,
+        private readonly capturesService: CapturesService,
+        private readonly profileService: ProfileService,
+        private readonly dataSource: DataSource,
+        private readonly authService: AuthService,
+    ) {
+        this.handlers = buildReportTargetHandlers({
+            dataSource,
+            reviewsService,
+            postsService,
+            commentService,
+            capturesService,
+            profileService,
+        });
+    }
 
     findOneById(reportId: number) {
         return this.reportRepository.findOne({
@@ -74,77 +79,50 @@ export class ReportService {
 
     async create(userId: string, dto: CreateReportRequestDto) {
         const { sourceType, sourceId, category, reason } = dto;
-        const createdReport = this.reportRepository.create({
-            profileUserId: userId,
-            sourceType: sourceType,
-            category: category,
-            reason: reason,
-        });
-
-        switch (sourceType) {
-            case ReportSourceType.REVIEW: {
-                const review =
-                    await this.reviewsService.findOneByIdOrFail(sourceId);
-                createdReport.targetReviewId = review.id;
-                createdReport.targetProfileUserId = review.profileUserId;
-                break;
-            }
-            case ReportSourceType.REVIEW_COMMENT: {
-                const comment = await this.commentService.findOneByIdOrFail(
-                    CommentSourceType.REVIEW,
-                    sourceId,
-                    userId,
-                );
-                createdReport.targetReviewCommentId = comment.id;
-                createdReport.targetProfileUserId = comment.profileUserId;
-                break;
-            }
-            case ReportSourceType.ACTIVITY_COMMENT: {
-                const comment = await this.commentService.findOneByIdOrFail(
-                    CommentSourceType.ACTIVITY,
-                    sourceId,
-                    userId,
-                );
-                createdReport.targetActivityCommentId = comment.id;
-                createdReport.targetProfileUserId = comment.profileUserId;
-                break;
-            }
-
-            case ReportSourceType.PROFILE: {
-                createdReport.targetProfileUserId = sourceId;
-                break;
-            }
-            case ReportSourceType.POST:
-                const post =
-                    await this.postsService.findOneByIdOrFail(sourceId);
-                createdReport.targetProfileUserId = post.profileUserId;
-                createdReport.targetPostId = post.id;
-                break;
-            case ReportSourceType.POST_COMMENT:
-                const postComment = await this.commentService.findOneByIdOrFail(
-                    CommentSourceType.POST,
-                    sourceId,
-                    userId,
-                );
-                createdReport.targetProfileUserId = postComment.profileUserId;
-                createdReport.targetPostCommentId = postComment.id;
-                break;
-            default:
-                throw new HttpException(
-                    "Unmapped report source type!",
-                    HttpStatus.BAD_REQUEST,
-                );
+        const handler = this.handlers[sourceType];
+        if (!handler) {
+            throw new HttpException(
+                "Unmapped report source type!",
+                HttpStatus.BAD_REQUEST,
+            );
         }
 
-        if (createdReport.targetProfileUserId === userId) {
+        const target = await handler.find(sourceId, userId);
+        if (!target) {
+            throw new HttpException(
+                "Reported content not found",
+                HttpStatus.NOT_FOUND,
+            );
+        }
+        if (target.authorId === userId) {
             throw new HttpException(
                 "User can't report its own content.",
                 HttpStatus.BAD_REQUEST,
             );
         }
 
+        const alreadyOpen = await this.reportRepository.exists({
+            where: {
+                profileUserId: userId,
+                sourceType,
+                targetId: sourceId,
+                isClosed: false,
+            },
+        });
+        if (alreadyOpen) return;
+
         try {
-            await this.reportRepository.insert(createdReport);
+            await this.reportRepository.insert(
+                this.reportRepository.create({
+                    profileUserId: userId,
+                    sourceType,
+                    category,
+                    reason: reason ?? null,
+                    targetId: sourceId,
+                    targetSnapshot: target.snapshot,
+                    targetProfileUserId: target.authorId,
+                }),
+            );
         } catch (err: unknown) {
             this.logger.error(err);
             throw new HttpException(
@@ -167,28 +145,94 @@ export class ReportService {
         });
     }
 
-    async findAllByLatest(dto: FindLatestReportRequestDto) {
-        const baseFindOptions = buildBaseFindOptions<Report>(dto);
-        const whereOptions: FindOptionsWhere<Report> = {};
-        if (!dto.includeClosed) {
-            whereOptions.isClosed = false;
-        }
-        return await this.reportRepository.findAndCount({
-            ...baseFindOptions,
-            where: whereOptions,
-            order: {
-                createdAt: "DESC",
-            },
-        });
+    /**
+     * Staff queue: one entry per (sourceType, targetId, isClosed), represented by its newest
+     * report and counted by reports. Ordered newest first; the id breaks ties so pages are stable.
+     */
+    async findAllByLatest(
+        dto: FindLatestReportRequestDto,
+    ): Promise<[ReportQueueEntryDto[], number]> {
+        const { take, skip } = buildBaseFindOptions<Report>(dto);
+        const openOnly = dto?.includeClosed ? "" : "WHERE r.isClosed = 0";
+        const rows: Array<Record<string, unknown>> =
+            await this.dataSource.query(
+                `SELECT ranked.* FROM (
+                 SELECT r.*,
+                     COUNT(*) OVER (
+                         PARTITION BY r.sourceType, r.targetId, r.isClosed
+                     ) AS reportCount,
+                     ROW_NUMBER() OVER (
+                         PARTITION BY r.sourceType, r.targetId, r.isClosed
+                         ORDER BY r.createdAt DESC, r.id DESC
+                     ) AS rn
+                 FROM report r
+                 ${openOnly}
+             ) ranked
+             WHERE ranked.rn = 1
+             ORDER BY ranked.createdAt DESC, ranked.id DESC
+             LIMIT ? OFFSET ?`,
+                [take, skip],
+            );
+        const [counted] = await this.dataSource.query(
+            `SELECT COUNT(*) AS total FROM (
+                 SELECT 1 FROM report r ${openOnly}
+                 GROUP BY r.sourceType, r.targetId, r.isClosed
+             ) grouped`,
+        );
+        return [
+            rows.map((row) => this.toQueueEntry(row)),
+            Number(counted.total),
+        ];
+    }
+
+    /**
+     * Staff detail: what was reported, whether it still exists, the decision if closed and every
+     * report on the same target with the same open or closed state.
+     */
+    async findDetailById(reportId: number): Promise<ReportDetailDto> {
+        const report = await this.findOneByIdOrFail(reportId);
+        const [target, reports] = await Promise.all([
+            this.handlers[report.sourceType].find(report.targetId),
+            this.reportRepository.find({
+                where: {
+                    sourceType: report.sourceType,
+                    targetId: report.targetId,
+                    isClosed: report.isClosed,
+                },
+                order: { createdAt: "ASC", id: "ASC" },
+            }),
+        ]);
+        return {
+            id: report.id,
+            sourceType: report.sourceType,
+            targetId: report.targetId,
+            targetProfileUserId: report.targetProfileUserId,
+            targetSnapshot: report.targetSnapshot,
+            contentExists: target !== null,
+            isClosed: report.isClosed,
+            contentAction: report.contentAction,
+            userAction: report.userAction,
+            closeProfileUserId: report.closeProfileUserId,
+            decidedAt: report.isClosed ? report.updatedAt : null,
+            reports: reports.map((entry) => ({
+                id: entry.id,
+                profileUserId: entry.profileUserId,
+                category: entry.category,
+                reason: entry.reason,
+                createdAt: entry.createdAt,
+            })),
+        };
     }
 
     async handle(
         handlerUserId: string,
         reportId: number,
         dto: HandleReportRequestDto,
-    ) {
+    ): Promise<void> {
         const report = await this.findOneByIdOrFail(reportId);
-        const { action, deleteReportedContent } = dto;
+        const { contentAction, userAction } = dto;
+        const handler = this.handlers[report.sourceType];
+        const removesContent = contentAction === ReportContentAction.REMOVE;
 
         if (report.isClosed) {
             throw new HttpException(
@@ -197,17 +241,15 @@ export class ReportService {
             );
         }
 
-        if (action === ReportHandleAction.DISCARD) {
-            await this.close(
-                handlerUserId,
-                reportId,
-                ReportHandleAction.DISCARD,
+        if (removesContent && !handler?.remove) {
+            throw new HttpException(
+                "The reported content type cannot be removed.",
+                HttpStatus.BAD_REQUEST,
             );
-            return;
         }
 
         if (
-            action === ReportHandleAction.BAN &&
+            userAction === ReportUserAction.BAN &&
             !(await this.authService.getUserRoles(handlerUserId)).includes(
                 EUserRoles.ADMIN,
             )
@@ -218,101 +260,70 @@ export class ReportService {
             );
         }
 
-        const mappedAction: "alert" | "suspension" | "ban" = match(action)
-            .with(ReportHandleAction.SUSPEND, () => "suspension" as const)
-            .with(ReportHandleAction.BAN, () => "ban" as const)
-            .with(ReportHandleAction.ALERT, () => "alert" as const)
-            .exhaustive();
-
-        // Lockout goes first: if the transaction below fails the report stays open, and a retry re-applies it idempotently.
+        // Lockout goes first: if the transaction below fails the reports stay open, and a retry re-applies it idempotently.
         if (
-            action === ReportHandleAction.SUSPEND ||
-            action === ReportHandleAction.BAN
+            userAction === ReportUserAction.SUSPEND ||
+            userAction === ReportUserAction.BAN
         ) {
             await this.authService.lockOut(report.targetProfileUserId, {
                 reason: `Report ${report.id}`,
                 expiresIn:
-                    action === ReportHandleAction.SUSPEND
+                    userAction === ReportUserAction.SUSPEND
                         ? SUSPENSION_DURATION_MS
                         : undefined,
             });
         }
 
-        const runTransaction = async (manager: EntityManager) => {
-            if (deleteReportedContent) {
-                for (const [entity, id, kind] of [
-                    [Review, report.targetReviewId, "review"],
-                    [Post, report.targetPostId, "post"],
-                    [ReviewComment, report.targetReviewCommentId, "comment"],
-                    [PostComment, report.targetPostCommentId, "comment"],
-                    [
-                        ActivityComment,
-                        report.targetActivityCommentId,
-                        "comment",
-                    ],
-                ] as const) {
-                    if (id == null) continue;
-                    const repository = manager.getRepository(entity);
-                    const content = await repository.findOne({
-                        where: {
-                            id,
-                            profileUserId: report.targetProfileUserId,
-                        },
-                        lock: { mode: "pessimistic_write" },
-                    });
-                    if (!content) continue;
-                    if (kind !== "comment")
-                        await this.notificationsLifecycleService?.invalidateContent(
-                            kind,
-                            id,
-                            manager,
-                        );
-                    if (kind !== "comment")
-                        await deactivateStatisticsContent(manager, kind, id);
-                    else {
-                        const sourceType =
-                            entity === ReviewComment
-                                ? StatisticsSourceType.REVIEW_COMMENT
-                                : entity === PostComment
-                                  ? StatisticsSourceType.POST_COMMENT
-                                  : StatisticsSourceType.ACTIVITY_COMMENT;
-                        await deactivateStatisticsSource(
-                            manager,
-                            sourceType,
-                            id,
-                        );
-                    }
-                    const removed = await repository.delete({
-                        id,
-                        profileUserId: report.targetProfileUserId,
-                    });
-                    if (removed.affected && kind === "comment")
-                        await this.notificationsLifecycleService?.invalidateComment(
-                            id,
-                            manager,
-                        );
-                }
-            }
+        const notificationAction =
+            userAction === ReportUserAction.NONE
+                ? ("content_removed" as const)
+                : userAction === ReportUserAction.SUSPEND
+                  ? ("suspension" as const)
+                  : userAction;
 
-            const reportRepo = manager.getRepository(Report);
-            const updateResult = await reportRepo.update(
-                {
-                    id: reportId,
+        const cleanup = await this.dataSource.transaction(async (manager) => {
+            const reportRepository = manager.getRepository(Report);
+            // Locking reads in one order are what makes two decisions on the same target
+            // serialize: the first commits, the second then sees no open report and gets a 400.
+            const openReports = await reportRepository.find({
+                where: {
+                    sourceType: report.sourceType,
+                    targetId: report.targetId,
                     isClosed: false,
                 },
-                {
-                    closeProfileUserId: handlerUserId,
-                    closeHandleAction: action,
-                    isClosed: true,
-                },
-            );
-
-            if (updateResult.affected === 0) {
+                order: { createdAt: "ASC", id: "ASC" },
+                lock: { mode: "pessimistic_write" },
+            });
+            if (!openReports.some((entry) => entry.id === reportId)) {
                 throw new HttpException(
                     "Report is already closed or does not exist",
                     HttpStatus.BAD_REQUEST,
                 );
             }
+
+            // Already gone counts as removed: a report can outlive its target.
+            const afterCommit =
+                removesContent && handler?.remove
+                    ? await handler.remove(
+                          manager,
+                          report.targetProfileUserId,
+                          report.targetId,
+                      )
+                    : undefined;
+
+            await reportRepository.update(
+                { id: In(openReports.map((entry) => entry.id)) },
+                {
+                    isClosed: true,
+                    closeProfileUserId: handlerUserId,
+                    contentAction,
+                    userAction,
+                },
+            );
+
+            // A dismissal changes nothing for the author; every other decision is one outcome.
+            if (!removesContent && userAction === ReportUserAction.NONE)
+                return afterCommit;
 
             await appendNotificationIntent(manager, {
                 eventType: "moderation.applied",
@@ -322,32 +333,43 @@ export class ReportService {
                 actorUserId: null,
                 payload: {
                     reportId: report.id,
-                    action: mappedAction,
+                    action: notificationAction,
+                    contentRemoved: removesContent,
                 },
             });
-        };
+            return afterCommit;
+        });
 
-        if (this.dataSource?.transaction) {
-            await this.dataSource.transaction(runTransaction);
-        } else {
-            await runTransaction(this.reportRepository.manager);
+        if (!cleanup) return;
+        try {
+            await cleanup();
+        } catch (error) {
+            // The database result is committed; a failed storage cleanup must not fail the request.
+            this.logger.error(error);
         }
     }
 
-    private async close(
-        handlerUserId: string,
-        reportId: number,
-        action: ReportHandleAction,
-    ) {
-        await this.reportRepository.update(
-            {
-                id: reportId,
-            },
-            {
-                closeProfileUserId: handlerUserId,
-                closeHandleAction: action,
-                isClosed: true,
-            },
-        );
+    private toQueueEntry(row: Record<string, unknown>): ReportQueueEntryDto {
+        return {
+            id: Number(row.id),
+            reportCount: Number(row.reportCount),
+            sourceType: row.sourceType as ReportSourceType,
+            targetId: String(row.targetId),
+            targetSnapshot: this.parseSnapshot(row.targetSnapshot),
+            targetProfileUserId: String(row.targetProfileUserId),
+            category: row.category as ReportCategory,
+            reason: (row.reason as string | null) ?? null,
+            profileUserId: String(row.profileUserId),
+            isClosed: Boolean(Number(row.isClosed)),
+            createdAt: new Date(row.createdAt as string),
+        };
+    }
+
+    /** A raw JSON column arrives parsed or as text depending on the driver. */
+    private parseSnapshot(value: unknown): ReportTargetSnapshot | null {
+        if (typeof value === "string") {
+            return JSON.parse(value) as ReportTargetSnapshot;
+        }
+        return (value as ReportTargetSnapshot | null) ?? null;
     }
 }

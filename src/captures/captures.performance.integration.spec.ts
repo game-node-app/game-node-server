@@ -34,7 +34,6 @@ import { CaptureAlbumItem } from "./entities/capture-album-item.entity";
 import { CaptureAlbum } from "./entities/capture-album.entity";
 import { CaptureComment } from "./entities/capture-comment.entity";
 import { CaptureLike } from "./entities/capture-like.entity";
-import { CaptureReport } from "./entities/capture-report.entity";
 import { CaptureSave } from "./entities/capture-save.entity";
 import { CaptureShowcase } from "./entities/capture-showcase.entity";
 import { CaptureSpoilerVote } from "./entities/capture-spoiler-vote.entity";
@@ -567,7 +566,6 @@ describe("captures endpoints performance (MySQL 8.4)", () => {
             source.getRepository(CaptureSave),
             source.getRepository(CaptureComment),
             source.getRepository(CaptureSpoilerVote),
-            source.getRepository(CaptureReport),
             source.getRepository(CaptureShowcase),
             source.getRepository(CaptureAlbum),
             source.getRepository(CaptureAlbumItem),

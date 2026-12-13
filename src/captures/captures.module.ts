@@ -29,7 +29,6 @@ import { CaptureAlbumItem } from "./entities/capture-album-item.entity";
 import { CaptureAlbum } from "./entities/capture-album.entity";
 import { CaptureComment } from "./entities/capture-comment.entity";
 import { CaptureLike } from "./entities/capture-like.entity";
-import { CaptureReport } from "./entities/capture-report.entity";
 import { CaptureSave } from "./entities/capture-save.entity";
 import { CaptureShowcase } from "./entities/capture-showcase.entity";
 import { CaptureSpoilerVote } from "./entities/capture-spoiler-vote.entity";
@@ -43,7 +42,6 @@ import { Capture } from "./entities/capture.entity";
             CaptureSave,
             CaptureComment,
             CaptureSpoilerVote,
-            CaptureReport,
             CaptureShowcase,
             CaptureAlbum,
             CaptureAlbumItem,

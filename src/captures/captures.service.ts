@@ -100,7 +100,6 @@ import {
     PaginatedCaptureFeedResponseDto,
     PaginatedCapturesResponseDto,
     PaginatedSavedCapturesResponseDto,
-    ReportCaptureDto,
     SteamImportItemDto,
     SteamImportPreviewQueryDto,
     SteamImportPreviewResponseDto,
@@ -113,7 +112,6 @@ import { CaptureProcessingQueueService } from "./capture-processing-queue.servic
 import {
     CaptureCommentRemovedResponseDto,
     CaptureLikeResponseDto,
-    CaptureReportReceiptResponseDto,
     CaptureSaveResponseDto,
     CaptureSpoilerFlagResponseDto,
 } from "./dto/capture-interaction.dto";
@@ -121,7 +119,6 @@ import { CaptureAlbumItem } from "./entities/capture-album-item.entity";
 import { CaptureAlbum } from "./entities/capture-album.entity";
 import { CaptureComment } from "./entities/capture-comment.entity";
 import { CaptureLike } from "./entities/capture-like.entity";
-import { CaptureReport } from "./entities/capture-report.entity";
 import { CaptureSave } from "./entities/capture-save.entity";
 import { Capture } from "./entities/capture.entity";
 import { CaptureShowcase } from "./entities/capture-showcase.entity";
@@ -395,8 +392,6 @@ export class CapturesService {
         private readonly commentRepository: Repository<CaptureComment>,
         @InjectRepository(CaptureSpoilerVote)
         private readonly spoilerVoteRepository: Repository<CaptureSpoilerVote>,
-        @InjectRepository(CaptureReport)
-        private readonly reportRepository: Repository<CaptureReport>,
         @InjectRepository(CaptureShowcase)
         private readonly showcaseRepository: Repository<CaptureShowcase>,
         @InjectRepository(CaptureAlbum)
@@ -1970,6 +1965,45 @@ export class CapturesService {
     }
 
     /**
+     * Capture for a report: the reporter's view when a viewer is given, otherwise only
+     * existence. Null instead of 404 so the report service picks its own response.
+     */
+    async findCaptureForReport(
+        id: string,
+        viewerUserId?: string,
+    ): Promise<Capture | null> {
+        if (!viewerUserId) {
+            return this.captureRepository.findOne({ where: { id } });
+        }
+        return this.findVisibleCapture(id, viewerUserId);
+    }
+
+    /**
+     * Capture comment for a report with its capture (for `gameId`, `rootId` and the
+     * snapshot): the thread's visibility rules when a viewer is given, else existence only.
+     */
+    async findCaptureCommentForReport(
+        commentId: string,
+        viewerUserId?: string,
+    ): Promise<{ comment: CaptureComment; capture: Capture } | null> {
+        const comment = await this.commentRepository.findOne({
+            where: { id: commentId },
+        });
+        if (!comment) return null;
+        const capture = await this.captureRepository.findOne({
+            where: { id: comment.captureId },
+        });
+        if (!capture) return null;
+        if (!viewerUserId) return { comment, capture };
+        if (capture.processingStatus !== CaptureProcessingStatus.READY) {
+            return null;
+        }
+        return (await this.canViewCapture(capture, viewerUserId))
+            ? { comment, capture }
+            : null;
+    }
+
+    /**
      * Capture ids the viewer may see. Batched for the translation read endpoint: one capture
      * read plus one follow read for up to 50 ids.
      */
@@ -2124,30 +2158,54 @@ export class CapturesService {
      * Deletes the row (cascading social rows) after best-effort storage and showcase cleanup.
      */
     async remove(userId: string, id: string): Promise<void> {
+        const cleanup = await this.dataSource.transaction((manager) =>
+            this.removeCaptureRow(manager, userId, id),
+        );
+        await cleanup();
+    }
+
+    /**
+     * Deletes the row on the caller's manager and returns the cleanup to run after its commit.
+     * Shared by owner deletion and report handling; the cleanup never throws.
+     */
+    async removeCaptureRow(
+        manager: EntityManager,
+        userId: string,
+        id: string,
+    ): Promise<() => Promise<void>> {
         // Also removes `processing`/`failed` rows: deleting is how a client cancels a job.
         // The row lock makes the worker's conditional ready update either win outright or
         // lose to this delete, so its rendition cleanup and ours cannot both be skipped.
-        const capture = await this.dataSource.transaction(async (manager) => {
-            const repository = manager.getRepository(Capture);
-            const capture = await repository.findOne({
-                where: { id },
-                lock: { mode: "pessimistic_write" },
-            });
-            if (!capture) {
-                throw new NotFoundException("Capture not found.");
-            }
-            if (capture.profileUserId !== userId) {
-                throw new ForbiddenException("You do not own this capture.");
-            }
-            await repository.delete({ id: capture.id });
-            return capture;
+        const repository = manager.getRepository(Capture);
+        const capture = await repository.findOne({
+            where: { id },
+            lock: { mode: "pessimistic_write" },
         });
+        if (!capture) {
+            throw new NotFoundException("Capture not found.");
+        }
+        if (capture.profileUserId !== userId) {
+            throw new ForbiddenException("You do not own this capture.");
+        }
+        await repository.delete({ id: capture.id });
+        return () => this.cleanupRemovedCapture(userId, capture);
+    }
 
+    /** Storage and showcase cleanup after the delete committed; a failure is logged, not thrown. */
+    private async cleanupRemovedCapture(
+        userId: string,
+        capture: Capture,
+    ): Promise<void> {
         await Promise.all([
             this.deleteStorageObject(capture.storageKey),
             this.deleteStorageObject(capture.previewStorageKey),
             this.deleteStorageObject(capture.stagingStorageKey),
-            this.removeCaptureFromShowcase(userId, [capture.id]),
+            this.removeCaptureFromShowcase(userId, [capture.id]).catch(
+                (error) =>
+                    this.logger.error(
+                        `Could not remove capture ${capture.id} from the showcase: ${error}`,
+                    ),
+            ),
         ]);
     }
 
@@ -2414,17 +2472,21 @@ export class CapturesService {
     }
 
     /**
-     * Removes a comment when the caller wrote it or owns the capture.
+     * Removes a comment when the caller wrote it or owns the capture; runs on `manager` when given.
      */
     async deleteComment(
         userId: string,
         captureId: string,
         commentId: string,
+        manager?: EntityManager,
     ): Promise<CaptureCommentRemovedResponseDto> {
         const capture = await this.findVisibleCaptureOrFail(captureId, userId);
-        const comment = await this.commentRepository.findOne({
-            where: { id: commentId, captureId },
-        });
+        const commentManager = manager ?? this.dataSource.manager;
+        const comment = await commentManager
+            .getRepository(CaptureComment)
+            .findOne({
+                where: { id: commentId, captureId },
+            });
         if (!comment) {
             throw new NotFoundException("Comment not found.");
         }
@@ -2435,9 +2497,45 @@ export class CapturesService {
             throw new ForbiddenException("You cannot delete this comment.");
         }
 
-        await this.commentRepository.delete({ id: commentId });
-        const commentsCount = await this.syncCommentsCount(captureId);
+        const commentsCount = await this.deleteCommentAndSyncCount(
+            commentManager,
+            comment,
+        );
         return { commentsCount };
+    }
+
+    /**
+     * Removes a reported comment on the caller's manager, without the viewer checks of the
+     * owner flow, and recomputes the capture's counter in the same transaction.
+     */
+    async removeCommentOnManager(
+        manager: EntityManager,
+        commentId: string,
+    ): Promise<void> {
+        const comment = await manager.getRepository(CaptureComment).findOne({
+            where: { id: commentId },
+            lock: { mode: "pessimistic_write" },
+        });
+        if (!comment) {
+            throw new NotFoundException("Comment not found.");
+        }
+        await this.deleteCommentAndSyncCount(manager, comment);
+    }
+
+    /** Deletes one comment and recomputes its capture's counter on the given manager. */
+    private async deleteCommentAndSyncCount(
+        manager: EntityManager,
+        comment: CaptureComment,
+    ): Promise<number> {
+        const commentRepository = manager.getRepository(CaptureComment);
+        await commentRepository.delete({ id: comment.id });
+        const commentsCount = await commentRepository.count({
+            where: { captureId: comment.captureId },
+        });
+        await manager
+            .getRepository(Capture)
+            .update({ id: comment.captureId }, { commentsCount });
+        return commentsCount;
     }
 
     /**
@@ -2460,30 +2558,6 @@ export class CapturesService {
             { communitySpoilerFlags },
         );
         return { communitySpoilerFlags, hasViewerFlaggedSpoiler: true };
-    }
-
-    /**
-     * Reports a capture for moderation. Owners cannot report their own shot.
-     */
-    async reportCapture(
-        userId: string,
-        captureId: string,
-        dto: ReportCaptureDto,
-    ): Promise<CaptureReportReceiptResponseDto> {
-        const capture = await this.findVisibleCaptureOrFail(captureId, userId);
-        if (capture.profileUserId === userId) {
-            throw new BadRequestException(
-                "You cannot report your own capture.",
-            );
-        }
-
-        await this.reportRepository.insert({
-            captureId,
-            reporterUserId: userId,
-            category: dto.category,
-            reason: dto.reason?.trim() || null,
-        });
-        return { reported: true };
     }
 
     /**
@@ -3018,10 +3092,10 @@ export class CapturesService {
         return !!follow;
     }
 
-    private async findVisibleCaptureOrFail(
+    private async findVisibleCapture(
         id: string,
         viewerUserId?: string,
-    ): Promise<Capture> {
+    ): Promise<Capture | null> {
         const capture = await this.captureRepository.findOne({
             where: { id },
         });
@@ -3029,13 +3103,23 @@ export class CapturesService {
             !capture ||
             capture.processingStatus !== CaptureProcessingStatus.READY
         ) {
+            return null;
+        }
+        return (await this.canViewCapture(capture, viewerUserId))
+            ? capture
+            : null;
+    }
+
+    private async findVisibleCaptureOrFail(
+        id: string,
+        viewerUserId?: string,
+    ): Promise<Capture> {
+        const capture = await this.findVisibleCapture(id, viewerUserId);
+        // Hides the existence of private/followers-only captures.
+        if (!capture) {
             throw new NotFoundException("Capture not found.");
         }
-        if (await this.canViewCapture(capture, viewerUserId)) {
-            return capture;
-        }
-        // Hide the existence of private/followers-only captures.
-        throw new NotFoundException("Capture not found.");
+        return capture;
     }
 
     private async canViewCapture(

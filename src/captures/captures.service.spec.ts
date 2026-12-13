@@ -203,7 +203,6 @@ describe("CapturesService", () => {
         save: repositoryMock(),
         comment: repositoryMock(),
         spoilerVote: repositoryMock(),
-        report: repositoryMock(),
         showcase: repositoryMock(),
         album: repositoryMock(),
         albumItem: repositoryMock(),
@@ -218,6 +217,7 @@ describe("CapturesService", () => {
     const manager = {
         getRepository: jest.fn((entity: unknown) => {
             if (entity === Capture) return repositories.capture;
+            if (entity === CaptureComment) return repositories.comment;
             if (entity === CaptureShowcase) return repositories.showcase;
             if (entity === Profile) return repositories.profile;
             throw new Error("Unexpected repository in test");
@@ -232,6 +232,7 @@ describe("CapturesService", () => {
         manager,
     };
     const dataSource = {
+        manager,
         createQueryRunner: jest.fn(() => queryRunner),
         transaction: jest.fn(
             async (
@@ -322,7 +323,6 @@ describe("CapturesService", () => {
             repositories.save as never,
             repositories.comment as never,
             repositories.spoilerVote as never,
-            repositories.report as never,
             repositories.showcase as never,
             repositories.album as never,
             repositories.albumItem as never,
@@ -1869,6 +1869,25 @@ describe("CapturesService", () => {
             expect(uploadService.delete).toHaveBeenCalledWith("published.webp");
             expect(uploadService.delete).toHaveBeenCalledWith("preview.jpg");
             expect(uploadService.delete).toHaveBeenCalledWith("staged.png");
+        });
+
+        it("logs a showcase cleanup failure instead of throwing after the delete", async () => {
+            repositories.capture.findOne.mockResolvedValue(captureMock());
+            repositories.showcase.findOne.mockResolvedValue({
+                profileUserId: "author-1",
+                slots: [{ captureId: "capture-1" }],
+                coverCaptureId: null,
+            });
+            repositories.showcase.save.mockRejectedValue(
+                new Error("showcase down"),
+            );
+
+            await expect(
+                service.remove("author-1", "capture-1"),
+            ).resolves.toBeUndefined();
+            expect(repositories.capture.delete).toHaveBeenCalledWith({
+                id: "capture-1",
+            });
         });
     });
 
