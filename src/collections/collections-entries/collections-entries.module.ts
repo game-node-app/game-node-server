@@ -52,6 +52,10 @@ import { CollectionsEntriesBulkService } from "./bulk/collections-entries-bulk.s
         LibrarySummaryService,
         CollectionsEntriesBulkService,
     ],
-    exports: [CollectionsEntriesService, CollectionsOrderingService],
+    exports: [
+        CollectionsEntriesService,
+        CollectionsEntriesBulkService,
+        CollectionsOrderingService,
+    ],
 })
 export class CollectionsEntriesModule {}

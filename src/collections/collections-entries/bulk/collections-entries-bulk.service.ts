@@ -6,10 +6,18 @@ import {
     Optional,
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
+import { randomUUID } from "node:crypto";
 import { EntityManager, In, Repository } from "typeorm";
 import { runOnTransactionCommit, Transactional } from "typeorm-transactional";
+import { ActivitiesQueueService } from "../../../activities/activities-queue/activities-queue.service";
+import { ActivityType } from "../../../activities/activities-queue/activities-queue.constants";
 import { AchievementsQueueService } from "../../../achievements/achievements-queue/achievements-queue.service";
 import { GuildQueueService } from "../../../guild/guild-queue/guild-queue.service";
+import { LevelService } from "../../../level/level.service";
+import {
+    LevelActivitiesToIncreaseAmountMap,
+    LevelIncreaseActivities,
+} from "../../../level/level.constants";
 import { Library } from "../../../libraries/entities/library.entity";
 import { LibraryAccessService } from "../../../libraries/library-access.service";
 import {
@@ -75,6 +83,19 @@ type PreparedBulkAction =
           action: Extract<BulkCollectionEntriesAction, { type: "remove" }>;
       };
 
+/** One onboarding pick, already resolved to the platform its entry should own. */
+export type OnboardingPick = {
+    gameId: number;
+    status: CollectionEntryStatus;
+    isFavorite: boolean;
+    platformIds: number[];
+};
+
+type StatusEntry = Pick<
+    CollectionEntry,
+    "id" | "gameId" | "status" | "isFavorite" | "startedAt" | "finishedAt"
+>;
+
 /**
  * Owner bulk actions (design 5): one transaction, one library lock, set-based updates in chunks of
  * 500. Selection is always restricted to the caller's entries; side effects follow the importer
@@ -89,6 +110,8 @@ export class CollectionsEntriesBulkService {
         private readonly collectionsService: CollectionsService,
         private readonly libraryAccessService: LibraryAccessService,
         private readonly achievementsQueueService: AchievementsQueueService,
+        private readonly levelService: LevelService,
+        private readonly activitiesQueueService: ActivitiesQueueService,
         @Optional()
         @Inject(NotificationsLifecycleService)
         private readonly notificationsLifecycleService?:
@@ -155,6 +178,290 @@ export class CollectionsEntriesBulkService {
         });
 
         return { changed };
+    }
+
+    /**
+     * The onboarding game picks in one transaction: one library lock, then a constant number of
+     * statements whatever the pick count. Created entries get their platform, public visibility and
+     * favourite; existing ones only the picks' status (with its dates) and favourite.
+     */
+    @Transactional()
+    async saveOnboardingPicks(
+        userId: string,
+        picks: OnboardingPick[],
+    ): Promise<{ changed: number; createdGameIds: number[] }> {
+        if (picks.length === 0) return { changed: 0, createdGameIds: [] };
+
+        const manager = this.collectionEntriesRepository.manager;
+
+        // Same lock order as createOrUpdate and apply, so a concurrent import is never overwritten.
+        const library = await manager.getRepository(Library).findOne({
+            where: { userId },
+            lock: { mode: "pessimistic_write" },
+        });
+        if (!library)
+            throw new HttpException("Library not found", HttpStatus.NOT_FOUND);
+
+        const existing = await manager.getRepository(CollectionEntry).find({
+            select: {
+                id: true,
+                gameId: true,
+                status: true,
+                isFavorite: true,
+                startedAt: true,
+                finishedAt: true,
+            },
+            where: {
+                libraryUserId: userId,
+                gameId: In(picks.map(({ gameId }) => gameId)),
+            },
+        });
+        const entryByGameId = new Map<number, StatusEntry>(
+            existing.map((entry) => [entry.gameId, entry]),
+        );
+
+        const created: Array<{ id: string; pick: OnboardingPick }> = [];
+        const statusChanged: Array<{
+            entry: StatusEntry;
+            pick: OnboardingPick;
+        }> = [];
+        const favoriteChanged: Array<{
+            entry: StatusEntry;
+            pick: OnboardingPick;
+        }> = [];
+        for (const pick of picks) {
+            const entry = entryByGameId.get(pick.gameId);
+            if (!entry) {
+                created.push({ id: randomUUID(), pick });
+                continue;
+            }
+            if (entry.status !== pick.status)
+                statusChanged.push({ entry, pick });
+            if (Boolean(entry.isFavorite) !== pick.isFavorite)
+                favoriteChanged.push({ entry, pick });
+        }
+
+        const entryRepository = manager.getRepository(CollectionEntry);
+        if (created.length) {
+            const datesByStatus = await this.statusDatesFor(
+                userId,
+                created.map(({ pick }) => pick.status),
+            );
+            await entryRepository.insert(
+                created.map(({ id, pick }) => ({
+                    id,
+                    libraryUserId: userId,
+                    gameId: pick.gameId,
+                    status: pick.status,
+                    isFavorite: pick.isFavorite,
+                    visibility: LibraryVisibility.Public,
+                    ...datesByStatus.get(pick.status),
+                })),
+            );
+            await this.insertOwnedPlatforms(
+                manager,
+                created.flatMap(({ id, pick }) =>
+                    [...new Set(pick.platformIds)].map((gamePlatformId) => ({
+                        collectionEntryId: id,
+                        gamePlatformId,
+                    })),
+                ),
+            );
+        }
+
+        if (statusChanged.length) {
+            const datesByStatus = await this.statusDatesFor(
+                userId,
+                statusChanged.map(({ pick }) => pick.status),
+            );
+            const byStatus = new Map<
+                CollectionEntryStatus,
+                Array<{ entry: StatusEntry; pick: OnboardingPick }>
+            >();
+            for (const change of statusChanged) {
+                const group = byStatus.get(change.pick.status) ?? [];
+                group.push(change);
+                byStatus.set(change.pick.status, group);
+            }
+            for (const [status, changes] of byStatus)
+                await this.updateStatuses(
+                    manager,
+                    status,
+                    changes.map(({ entry }) => entry.id),
+                    datesByStatus.get(status)!,
+                );
+        }
+
+        for (const isFavorite of [true, false]) {
+            const entryIds = favoriteChanged
+                .filter(({ pick }) => pick.isFavorite === isFavorite)
+                .map(({ entry }) => entry.id);
+            if (entryIds.length === 0) continue;
+            await entryRepository.update({ id: In(entryIds) }, { isFavorite });
+        }
+
+        const finishCandidates = [...created, ...statusChanged]
+            .filter(
+                ({ pick }) => pick.status === CollectionEntryStatus.FINISHED,
+            )
+            .map(({ pick }) => pick.gameId);
+        // Before the history insert: every finish in this request is about to add a row.
+        const finishedBefore = new Set(
+            await this.collectionsEntriesService.findFinishedGameIdsForBulk(
+                userId,
+                finishCandidates,
+            ),
+        );
+        const firstFinishes = finishCandidates.filter(
+            (gameId) => !finishedBefore.has(gameId),
+        );
+
+        const addedBefore = new Set(
+            await this.collectionsEntriesService.findEverAddedGameIdsForBulk(
+                userId,
+                created.map(({ pick }) => pick.gameId),
+            ),
+        );
+        const firstAdds = created.filter(
+            ({ pick }) => !addedBefore.has(pick.gameId),
+        );
+
+        // One read for the collections of the entries whose status moved (their feed activity).
+        const collectionMaps = statusChanged.length
+            ? await manager.getRepository(CollectionEntryToCollection).find({
+                  select: { collectionEntryId: true, collectionId: true },
+                  where: {
+                      collectionEntryId: In(
+                          statusChanged.map(({ entry }) => entry.id),
+                      ),
+                  },
+              })
+            : [];
+
+        await this.collectionsEntriesService.appendStatusHistoryForBulk([
+            ...created.map(({ id, pick }) => ({
+                libraryUserId: userId,
+                gameId: pick.gameId,
+                collectionEntryId: id,
+                fromStatus: null,
+                toStatus: pick.status,
+            })),
+            ...statusChanged.map(({ entry, pick }) => ({
+                libraryUserId: userId,
+                gameId: entry.gameId,
+                collectionEntryId: entry.id,
+                fromStatus: entry.status,
+                toStatus: pick.status,
+            })),
+        ]);
+
+        const changed = new Set(
+            [...created, ...statusChanged, ...favoriteChanged].map(
+                ({ pick }) => pick.gameId,
+            ),
+        );
+        if (changed.size > 0) {
+            // One grant per request, with the same first-time rules as a single manual add.
+            const exp =
+                firstAdds.length *
+                    LevelActivitiesToIncreaseAmountMap[
+                        LevelIncreaseActivities.COLLECTION_ENTRY_CREATED
+                    ] +
+                firstFinishes.length *
+                    LevelActivitiesToIncreaseAmountMap[
+                        LevelIncreaseActivities.GAME_FINISHED
+                    ];
+            if (exp > 0)
+                await this.levelService.increaseExp(userId, exp, manager);
+            runOnTransactionCommit(() => {
+                for (const metric of [
+                    "library_games",
+                    "games_finished",
+                ] as const)
+                    this.achievementsQueueService.addTrackingJob({
+                        userId,
+                        metric,
+                    });
+                this.guildQueueService?.enqueueEvaluation(
+                    userId,
+                    "collection_entry",
+                );
+                for (const map of collectionMaps)
+                    this.activitiesQueueService.register({
+                        sourceId: map.collectionEntryId,
+                        complementarySourceId: map.collectionId,
+                        type: ActivityType.COLLECTION_ENTRY,
+                        profileUserId: userId,
+                    });
+            });
+        }
+
+        return {
+            changed: changed.size,
+            createdGameIds: created.map(({ pick }) => pick.gameId),
+        };
+    }
+
+    private async statusDatesFor(
+        userId: string,
+        statuses: CollectionEntryStatus[],
+    ): Promise<Map<CollectionEntryStatus, StatusDates>> {
+        const dates = new Map<CollectionEntryStatus, StatusDates>();
+        for (const status of new Set(statuses))
+            dates.set(
+                status,
+                await this.collectionsEntriesService.inferStatusDatesForBulk(
+                    userId,
+                    status,
+                ),
+            );
+        return dates;
+    }
+
+    /** One UPDATE per status, keeping a stored date exactly like the per-entry status change. */
+    private async updateStatuses(
+        manager: EntityManager,
+        status: CollectionEntryStatus,
+        entryIds: string[],
+        dates: StatusDates,
+    ) {
+        if (entryIds.length === 0) return;
+        const parameters: unknown[] = [];
+        const assignments = Object.entries(dates).flatMap(([column, value]) => {
+            // A stored start date always survives the change, even when the new status clears it.
+            if (column === "startedAt" && value == null) return [];
+            if (value == null) return [`${column} = NULL`];
+            parameters.push(value);
+            return [
+                column === "startedAt" ||
+                (column === "finishedAt" &&
+                    status === CollectionEntryStatus.FINISHED)
+                    ? `${column} = COALESCE(${column}, ?)`
+                    : `${column} = ?`,
+            ];
+        });
+        parameters.push(entryIds);
+        await manager.query(
+            `UPDATE collection_entry SET ${assignments.join(", ")} WHERE id IN (?)`,
+            parameters,
+        );
+    }
+
+    private async insertOwnedPlatforms(
+        manager: EntityManager,
+        rows: Array<{ collectionEntryId: string; gamePlatformId: number }>,
+    ) {
+        if (rows.length === 0) return;
+        const junction =
+            this.collectionEntriesRepository.metadata.relations.find(
+                (relation) => relation.propertyName === "ownedPlatforms",
+            )!.junctionEntityMetadata!.tableName;
+        await manager
+            .createQueryBuilder()
+            .insert()
+            .into(junction)
+            .values(rows)
+            .execute();
     }
 
     private async resolveSelection(

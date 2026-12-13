@@ -1,4 +1,4 @@
-import { ValidationPipe } from "@nestjs/common";
+import { HttpException, HttpStatus, ValidationPipe } from "@nestjs/common";
 import { Test, TestingModule } from "@nestjs/testing";
 import request from "supertest";
 import sharp from "sharp";
@@ -41,6 +41,8 @@ describe("ProfileController", () => {
     let controller: ProfileController;
     let profileService: {
         findOneByIdOrFail: jest.Mock;
+        findOneBySlugOrFail: jest.Mock;
+        checkSlugAvailability: jest.Mock;
         findManyByIds: jest.Mock;
         updateProfileImage: jest.Mock;
     };
@@ -67,6 +69,12 @@ describe("ProfileController", () => {
         }));
         profileService = {
             findOneByIdOrFail: jest.fn(),
+            findOneBySlugOrFail: jest.fn(),
+            checkSlugAvailability: jest.fn(async () => ({
+                available: true,
+                slug: "cassio",
+                reason: null,
+            })),
             findManyByIds: jest.fn(async () => []),
             updateProfileImage: jest.fn(async () => undefined),
         };
@@ -390,6 +398,97 @@ describe("ProfileController", () => {
         expect(
             supporterPreferencesService.findOrDefaults,
         ).not.toHaveBeenCalled();
+    });
+
+    describe("public profile address", () => {
+        it("serves GET /profile/by-slug/:slug through the GET /profile/:id view", async () => {
+            profileService.findOneBySlugOrFail.mockResolvedValue({
+                userId: "user-2",
+                username: "Cassio",
+                slug: "cassio",
+            });
+            profileService.findOneByIdOrFail.mockResolvedValue({
+                userId: "user-2",
+                username: "Cassio",
+                slug: "cassio",
+            });
+
+            const response = await request(app.getHttpServer()).get(
+                "/profile/by-slug/CASSIO",
+            );
+
+            expect(response.status).toBe(200);
+            expect(response.body).toMatchObject({
+                userId: "user-2",
+                username: "Cassio",
+                slug: "cassio",
+                canViewLibrary: true,
+                isSupporter: false,
+                supporterPreferences: null,
+            });
+            expect(profileService.findOneBySlugOrFail).toHaveBeenCalledWith(
+                "CASSIO",
+            );
+            expect(profileService.findOneByIdOrFail).toHaveBeenCalledWith(
+                "user-2",
+            );
+            expect(profileVideoService.findForProfileRead).toHaveBeenCalledWith(
+                "user-2",
+                false,
+                false,
+            );
+        });
+
+        it("returns 404 for an unknown address", async () => {
+            profileService.findOneBySlugOrFail.mockRejectedValue(
+                new HttpException("Profile not found", HttpStatus.NOT_FOUND),
+            );
+
+            const response = await request(app.getHttpServer()).get(
+                "/profile/by-slug/nobody",
+            );
+
+            expect(response.status).toBe(404);
+        });
+
+        it("answers GET /profile/slug-available instead of GET :id", async () => {
+            profileService.checkSlugAvailability.mockResolvedValue({
+                available: false,
+                slug: "admin",
+                reason: "reserved",
+            });
+
+            const response = await request(app.getHttpServer())
+                .get("/profile/slug-available")
+                .query({ username: "Admin" });
+
+            expect(response.status).toBe(200);
+            expect(response.body).toEqual({
+                available: false,
+                slug: "admin",
+                reason: "reserved",
+            });
+            expect(profileService.checkSlugAvailability).toHaveBeenCalledWith(
+                "user-1",
+                "Admin",
+            );
+            expect(profileService.findOneByIdOrFail).not.toHaveBeenCalled();
+        });
+
+        it("answers 200 with reason invalid outside the username rule", async () => {
+            profileService.checkSlugAvailability.mockResolvedValue({
+                available: false,
+                slug: "ab",
+                reason: "invalid",
+            });
+
+            const response = await request(app.getHttpServer())
+                .get("/profile/slug-available")
+                .query({ username: "ab" });
+
+            expect(response.status).toBe(200);
+            expect(response.body.reason).toBe("invalid");
+        });
     });
 
     describe("cover capture", () => {

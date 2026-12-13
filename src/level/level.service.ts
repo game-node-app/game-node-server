@@ -30,7 +30,17 @@ export class LevelService {
         userId: string,
         repository = this.userLevelRepository,
     ): Promise<UserLevel> {
-        const entity = await repository.findOne({
+        const entity = await this.findByUserId(userId, repository);
+
+        if (entity == undefined) {
+            return this.create(userId, repository);
+        }
+
+        return entity;
+    }
+
+    private findByUserId(userId: string, repository: Repository<UserLevel>) {
+        return repository.findOne({
             where: {
                 userId,
             },
@@ -39,12 +49,6 @@ export class LevelService {
                 ? { mode: "pessimistic_write" }
                 : undefined,
         });
-
-        if (entity == undefined) {
-            return this.create(userId, repository);
-        }
-
-        return entity;
     }
 
     async findOneByUserIdOrFail(userId: string) {
@@ -54,12 +58,19 @@ export class LevelService {
     }
 
     async create(userId: string, repository = this.userLevelRepository) {
-        return await repository.save({
-            userId,
-            profile: {
+        try {
+            return await repository.save({
                 userId,
-            },
-        });
+                profile: {
+                    userId,
+                },
+            });
+        } catch (error) {
+            // Two concurrent first grants can both miss the row; the loser reads the winner's.
+            const existing = await this.findByUserId(userId, repository);
+            if (existing) return existing;
+            throw error;
+        }
     }
 
     /**

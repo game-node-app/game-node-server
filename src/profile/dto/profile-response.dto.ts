@@ -99,6 +99,14 @@ export class SupporterPreferencesResponseDto {
 export class ProfileResponseDto extends Profile {
     @ApiProperty({ enum: LibraryVisibility })
     declare libraryVisibility: LibraryVisibility;
+    @ApiProperty({
+        type: String,
+        nullable: true,
+        example: "cassio",
+        description:
+            "Public profile address, also returned by GET /v1/profile/by-slug/:slug.",
+    })
+    declare slug: string | null;
     @ApiProperty({ type: String, nullable: true })
     declare guildTitleKey: string | null;
     @ApiProperty({ type: String, nullable: true })

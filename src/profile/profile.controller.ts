@@ -11,6 +11,7 @@ import {
     Patch,
     Post,
     Put,
+    Query,
     UploadedFile,
     UseGuards,
     UseInterceptors,
@@ -29,6 +30,10 @@ import { EUserRoles } from "../utils/constants";
 import { FindAllProfileResponseItemDto } from "./dto/find-all-profile.dto";
 import { FindProfilesByIdsDto } from "./dto/find-profiles-by-ids.dto";
 import { ProfileResponseDto } from "./dto/profile-response.dto";
+import {
+    SlugAvailabilityDto,
+    SlugAvailabilityQueryDto,
+} from "./dto/slug-availability.dto";
 import { ProfileVideoService } from "./profile-video/profile-video.service";
 import { SupporterPreferencesService } from "./supporter-preferences/supporter-preferences.service";
 import { LibraryAccessService } from "../libraries/library-access.service";
@@ -241,6 +246,43 @@ export class ProfileController {
         return await this.findManyWithVideos(
             [...new Set(dto.userIds)],
             session?.getUserId(),
+        );
+    }
+
+    /**
+     * Public profile by its address (`gamenode.app/:slug`); declared before GET :id.
+     */
+    @Get("by-slug/:slug")
+    @Public()
+    @ApiOkResponse({
+        type: ProfileResponseDto,
+    })
+    async findOneBySlug(
+        @Session() session: SessionContainer,
+        @Param("slug") slug: string,
+    ) {
+        const profile = await this.profileService.findOneBySlugOrFail(slug);
+        return await this.findWithVideos(
+            profile.userId,
+            false,
+            session?.getUserId(),
+        );
+    }
+
+    /**
+     * Live check for the onboarding identity step; never throws on an out-of-rule length.
+     */
+    @Get("slug-available")
+    @ApiOkResponse({
+        type: SlugAvailabilityDto,
+    })
+    async slugAvailable(
+        @Session() session: SessionContainer,
+        @Query() query: SlugAvailabilityQueryDto,
+    ) {
+        return await this.profileService.checkSlugAvailability(
+            session.getUserId(),
+            query.username,
         );
     }
 

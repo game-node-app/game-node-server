@@ -41,10 +41,13 @@ export class UserInitService {
         await retry(
             async () => {
                 await Promise.all([
-                    // Level references the profile, so it is created after it.
-                    this.initProfile(userId).then(() =>
-                        this.userLevelService.findOneOrCreateByUserId(userId),
-                    ),
+                    // Level references the profile, so it is created after it. A new profile
+                    // brings its onboarding row in the same transaction as the profile.
+                    this.initProfile(userId).then(async () => {
+                        await this.userLevelService.findOneOrCreateByUserId(
+                            userId,
+                        );
+                    }),
                     this.initLibrary(userId),
                 ]);
             },
