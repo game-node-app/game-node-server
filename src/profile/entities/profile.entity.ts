@@ -22,6 +22,7 @@ import { LibraryVisibility } from "../../libraries/library-visibility.constants"
  */
 @Entity()
 @Index("IDX_profile_library_visibility", ["libraryVisibility"])
+@Index("IDX_profile_slug", ["slug"], { unique: true })
 export class Profile {
     /**
      * Shareable string ID
@@ -36,6 +37,13 @@ export class Profile {
     userId: string;
     @Column({ nullable: false, unique: true, length: 20 })
     username: string;
+    /**
+     * Public profile address (`gamenode.app/:slug`). Null when the username has no latin characters,
+     * and unique so two usernames cannot share an address. Wider than the username because NFKD
+     * expansion and the `-2` backfill suffix add characters.
+     */
+    @Column({ nullable: true, type: "varchar", length: 255 })
+    slug: string | null;
     @Column({
         nullable: true,
         type: "varchar",

@@ -204,6 +204,30 @@ describe("AchievementsProgressService (integration)", () => {
         );
     });
 
+    it("increments the shared tier counter only after exp and the notification intent", async () => {
+        const user = await f.user();
+        const definition = await f.definition("manual", {}, [[1, 100]]);
+        const increaseExp = jest
+            .spyOn(levelService, "increaseExp")
+            .mockImplementation(async () => {
+                // The achievement_tier row every user of this tier shares is not locked yet.
+                expect(await countOf(definition.id, 1)).toBe(0);
+            });
+
+        await ds.transaction((manager) =>
+            service.grantTiersWithManager(
+                manager,
+                user,
+                definition,
+                [1],
+                "live",
+            ),
+        );
+
+        expect(increaseExp).toHaveBeenCalledTimes(1);
+        expect(await countOf(definition.id, 1)).toBe(1);
+    });
+
     it("grantTiersWithManager rolls back with the caller's transaction", async () => {
         const user = await f.user();
         const definition = await f.definition("manual", {}, [[1, 100]]);
