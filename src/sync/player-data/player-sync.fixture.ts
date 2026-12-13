@@ -48,6 +48,7 @@ export function playerStateFixture() {
         runOwned: jest.fn((_owner, work) => work()),
         write: jest.fn((_owner, work) => work()),
         dueStages: jest.fn().mockResolvedValue(["playtime", "discovery"]),
+        resetFailed: jest.fn().mockResolvedValue(true),
         failStage: jest.fn().mockResolvedValue(undefined),
         completeStage: jest.fn().mockResolvedValue(undefined),
         completeGame: jest.fn().mockResolvedValue(undefined),

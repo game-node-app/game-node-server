@@ -15,6 +15,20 @@ export type PlayerSyncOutcome =
     | "complete"
     | "empty"
     | ProviderFailureOutcome;
+
+/** Every outcome a player sync can end with; exposed to clients through the connection DTOs. */
+export const PLAYER_SYNC_OUTCOMES = [
+    "unknown",
+    "complete",
+    "empty",
+    "unsupported",
+    "unavailable",
+    "throttled",
+    "incomplete",
+    "failed",
+    "reauth_required",
+] as const;
+
 export type PlayerSyncStage = "playtime" | "discovery";
 export interface PlayerStageState {
     outcome: PlayerSyncOutcome;

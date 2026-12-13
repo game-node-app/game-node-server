@@ -62,6 +62,10 @@ export class ConnectionsSummaryService {
             const state = statesById.get(connection.id);
             // A state left by a previous account of this connection says nothing about the current one.
             if (state?.sourceUserId !== connection.sourceUserId) return result;
+            // The client shows the failure and offers a retry.
+            const syncOutcome =
+                state.stages?.discovery?.outcome ?? state.outcome;
+            if (syncOutcome) result.lastSyncOutcome = syncOutcome;
             if (state.stages?.discovery?.lastSucceededAt)
                 result.lastSyncedAt = state.stages.discovery.lastSucceededAt;
             if (
