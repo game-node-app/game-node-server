@@ -178,6 +178,7 @@ describe("Translation preferences persistence (MySQL)", () => {
             {} as any,
             {} as any,
             {} as any,
+            {} as any,
         );
 
         await expect(

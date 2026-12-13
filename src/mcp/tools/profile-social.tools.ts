@@ -295,7 +295,7 @@ export class ProfileSocialTools implements McpToolsProvider {
                 name: "report_content",
                 title: "Report content",
                 description:
-                    "File a moderation report for a review, profile, post or comment. A reason is optional plain text.",
+                    "File a moderation report for a review, profile, post, capture or a comment on a review, activity, post or capture. Category is spam, personal, nudity (sexual), spoiler, sensitive (violent or shocking) or other; a reason is optional plain text.",
                 kind: "write",
                 input: {
                     source_type: z.enum(Object.values(ReportSourceType)),

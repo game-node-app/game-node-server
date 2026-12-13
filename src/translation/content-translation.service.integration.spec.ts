@@ -268,6 +268,7 @@ describe("ContentTranslationService (integration)", () => {
             {} as any,
             {} as any,
             {} as any,
+            {} as any,
         );
         await expect(
             reader.findTranslations(undefined, {

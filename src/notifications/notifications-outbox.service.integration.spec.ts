@@ -62,6 +62,14 @@ describe("NotificationsOutboxService appendNotificationIntent", () => {
             payload: { action: "ban", reportId: 0.5 },
         },
         {
+            eventType: "moderation.applied",
+            payload: { action: "ban", contentRemoved: "yes" },
+        },
+        {
+            eventType: "moderation.applied",
+            payload: { action: "content_removed", contentRemoved: 1 },
+        },
+        {
             eventType: "import.discovery-completed",
             payload: {
                 discoveryResultId: 1,
@@ -113,6 +121,31 @@ describe("NotificationsOutboxService appendNotificationIntent", () => {
             ).not.toThrow();
         },
     );
+
+    it.each([
+        [
+            "an old event without contentRemoved",
+            { action: "alert", reportId: 1 },
+        ],
+        [
+            "content removed",
+            { action: "content_removed", contentRemoved: true },
+        ],
+        [
+            "an alert keeping the content",
+            { action: "alert", contentRemoved: false },
+        ],
+    ])("accepts a moderation.applied intent for %s", (_case, payload) => {
+        expect(() =>
+            validateNotificationIntent({
+                eventType: "moderation.applied",
+                eventVersion: 1,
+                recipientUserId: "owner",
+                actorUserId: null,
+                payload,
+            } as any),
+        ).not.toThrow();
+    });
 
     it("rejects invalid occurrence dates", () => {
         expect(() =>

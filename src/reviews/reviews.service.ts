@@ -3,7 +3,7 @@ import { minutes } from "@nestjs/throttler";
 import { CreateReviewDto } from "./dto/create-review.dto";
 import { InjectRepository } from "@nestjs/typeorm";
 import { Review } from "./entities/review.entity";
-import { In, MoreThan, Repository } from "typeorm";
+import { EntityManager, In, MoreThan, Repository } from "typeorm";
 import { Cacheable } from "../utils/cacheable";
 import { ActivitiesQueueService } from "../activities/activities-queue/activities-queue.service";
 import { ActivityType } from "../activities/activities-queue/activities-queue.constants";
@@ -270,8 +270,8 @@ export class ReviewsService {
         );
     }
 
-    async delete(userId: string, reviewId: string) {
-        await this.reviewsRepository.manager.transaction(async (manager) => {
+    async delete(userId: string, reviewId: string, manager?: EntityManager) {
+        const exec = async (manager: EntityManager) => {
             const repository = manager.getRepository(Review);
             const review = await repository.findOne({
                 where: { id: reviewId, profileUserId: userId },
@@ -289,6 +289,8 @@ export class ReviewsService {
             );
             await deactivateStatisticsContent(manager, "review", reviewId);
             await repository.delete({ id: reviewId, profileUserId: userId });
-        });
+        };
+        if (manager) await exec(manager);
+        else await this.reviewsRepository.manager.transaction(exec);
     }
 }

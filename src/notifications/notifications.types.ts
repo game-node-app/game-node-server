@@ -85,9 +85,11 @@ export interface ImportDiscoveryCompletedPayload {
 }
 
 export interface ModerationAppliedPayload {
-    action: "alert" | "suspension" | "ban";
+    action: "alert" | "suspension" | "ban" | "content_removed";
     safeReason?: string;
     reportId?: number;
+    /** Absent on intents written before the report unification. */
+    contentRemoved?: boolean;
 }
 
 export interface ConnectionReauthRequiredPayload {

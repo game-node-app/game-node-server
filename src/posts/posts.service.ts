@@ -1,6 +1,6 @@
 import { Injectable, Logger, Optional } from "@nestjs/common";
 import { UploadPostImageResponseDto } from "./dto/upload-post-image.dto";
-import type { FindManyOptions, FindOneOptions } from "typeorm";
+import type { EntityManager, FindManyOptions, FindOneOptions } from "typeorm";
 import { Post } from "./entity/post.entity";
 import { CreatePostDto } from "./dto/create-post.dto";
 import { PostsRepository } from "./posts.repository";
@@ -105,8 +105,12 @@ export class PostsService {
         };
     }
 
-    public async delete(userId: string, postId: string) {
-        await this.postRepository.manager.transaction(async (manager) => {
+    public async delete(
+        userId: string,
+        postId: string,
+        manager?: EntityManager,
+    ) {
+        const exec = async (manager: EntityManager) => {
             const repository = manager.getRepository(Post);
             const post = await repository.findOne({
                 where: { profileUserId: userId, id: postId },
@@ -125,6 +129,8 @@ export class PostsService {
                 );
                 await deactivateStatisticsContent(manager, "post", postId);
             }
-        });
+        };
+        if (manager) await exec(manager);
+        else await this.postRepository.manager.transaction(exec);
     }
 }

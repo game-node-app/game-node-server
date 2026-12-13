@@ -6,7 +6,7 @@ import {
     Optional,
 } from "@nestjs/common";
 import { ReviewComment } from "./entity/review-comment.entity";
-import { DataSource, IsNull, Repository } from "typeorm";
+import { DataSource, EntityManager, IsNull, Repository } from "typeorm";
 import { CreateCommentDto } from "./dto/create-comment.dto";
 import {
     CommentSourceToStatisticsSource,
@@ -36,7 +36,12 @@ import {
 } from "../notifications/notifications-lifecycle.service";
 import { AchievementsQueueService } from "../achievements/achievements-queue/achievements-queue.service";
 import { LibraryAccessService } from "../libraries/library-access.service";
-import { LibraryVisibility } from "../libraries/library-visibility.constants";
+import {
+    audienceSatisfiesLevel,
+    isEntryVisible,
+    LibraryAudience,
+    LibraryVisibility,
+} from "../libraries/library-visibility.constants";
 import { ContentTranslationQueueService } from "../translation/content-translation-queue.service";
 import { ContentTranslationSourceType } from "../translation/translation.registry";
 
@@ -45,6 +50,58 @@ const COMMENT_TRANSLATION_SOURCE = {
     [CommentSourceType.ACTIVITY]: ContentTranslationSourceType.ACTIVITY_COMMENT,
     [CommentSourceType.POST]: ContentTranslationSourceType.POST_COMMENT,
 } satisfies Record<CommentSourceType, ContentTranslationSourceType>;
+
+interface ActivityVisibilityRow {
+    profileUserId: string;
+    postId: string | null;
+    visiblePostId: string | null;
+    collectionId: string | null;
+    collectionIsPublic: number | boolean | null;
+    collectionLibraryUserId: string | null;
+    collectionEntryId: string | null;
+    entryLibraryUserId: string | null;
+    entryVisibility: LibraryVisibility | null;
+    obtainedGameAchievementActivityId: number | null;
+    achievementGameId: number | string | null;
+}
+
+interface BatchActivityCommentVisibilityRow extends ActivityVisibilityRow {
+    commentId: string;
+    collectionLibraryVisibility: LibraryVisibility | null;
+    entryLibraryVisibility: LibraryVisibility | null;
+    achievementLibraryVisibility: LibraryVisibility | null;
+    achievementEntryVisibility: LibraryVisibility | null;
+}
+
+function needsFollowCheck(
+    libraryVisibility: LibraryVisibility,
+    entryVisibility: LibraryVisibility = LibraryVisibility.Public,
+): boolean {
+    return (
+        libraryVisibility !== LibraryVisibility.Private &&
+        entryVisibility !== LibraryVisibility.Private &&
+        (libraryVisibility === LibraryVisibility.Followers ||
+            entryVisibility === LibraryVisibility.Followers)
+    );
+}
+
+const ACTIVITY_VISIBILITY_COLUMNS = `a.profileUserId,
+                    a.postId,
+                    p.id AS visiblePostId,
+                    a.collectionId,
+                    c.isPublic AS collectionIsPublic,
+                    c.libraryUserId AS collectionLibraryUserId,
+                    a.collectionEntryId,
+                    ce.libraryUserId AS entryLibraryUserId,
+                    ce.visibility AS entryVisibility,
+                    a.obtainedGameAchievementActivityId,
+                    eg.gameId AS achievementGameId`;
+
+const ACTIVITY_VISIBILITY_JOINS = `LEFT JOIN post p ON p.id = a.postId AND p.deletedAt IS NULL
+             LEFT JOIN collection c ON c.id = a.collectionId
+             LEFT JOIN collection_entry ce ON ce.id = a.collectionEntryId
+             LEFT JOIN obtained_game_achievement_activity ogaa ON ogaa.id = a.obtainedGameAchievementActivityId
+             LEFT JOIN game_external_game eg ON eg.id = ogaa.externalGameId`;
 
 @Injectable()
 export class CommentService {
@@ -99,36 +156,10 @@ export class CommentService {
             return rows.length > 0;
         }
 
-        const [activity]: Array<{
-            profileUserId: string;
-            postId: string | null;
-            visiblePostId: string | null;
-            collectionId: string | null;
-            collectionIsPublic: number | boolean | null;
-            collectionLibraryUserId: string | null;
-            collectionEntryId: string | null;
-            entryLibraryUserId: string | null;
-            entryVisibility: LibraryVisibility | null;
-            obtainedGameAchievementActivityId: number | null;
-            achievementGameId: number | string | null;
-        }> = await this.dataSource.query(
-            `SELECT a.profileUserId,
-                    a.postId,
-                    p.id AS visiblePostId,
-                    a.collectionId,
-                    c.isPublic AS collectionIsPublic,
-                    c.libraryUserId AS collectionLibraryUserId,
-                    a.collectionEntryId,
-                    ce.libraryUserId AS entryLibraryUserId,
-                    ce.visibility AS entryVisibility,
-                    a.obtainedGameAchievementActivityId,
-                    eg.gameId AS achievementGameId
+        const [activity]: ActivityVisibilityRow[] = await this.dataSource.query(
+            `SELECT ${ACTIVITY_VISIBILITY_COLUMNS}
              FROM activity a
-             LEFT JOIN post p ON p.id = a.postId AND p.deletedAt IS NULL
-             LEFT JOIN collection c ON c.id = a.collectionId
-             LEFT JOIN collection_entry ce ON ce.id = a.collectionEntryId
-             LEFT JOIN obtained_game_achievement_activity ogaa ON ogaa.id = a.obtainedGameAchievementActivityId
-             LEFT JOIN game_external_game eg ON eg.id = ogaa.externalGameId
+             ${ACTIVITY_VISIBILITY_JOINS}
              WHERE a.id = ?
              LIMIT 1`,
             [sourceId],
@@ -179,6 +210,186 @@ export class CommentService {
                 hidden === null ||
                 activity.achievementGameId == null ||
                 hidden.includes(Number(activity.achievementGameId))
+            ) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Comment ids whose parent post or activity the viewer may read.
+     * Batched for the translation read endpoint (up to 50 ids): one indexed join query,
+     * plus at most one batched `user_follow` query when a signed-in viewer hits followers-only items.
+     */
+    async filterVisibleCommentIds(
+        sourceType: CommentSourceType,
+        viewerId: string | undefined,
+        commentIds: string[],
+    ): Promise<string[]> {
+        if (commentIds.length === 0) return [];
+        if (sourceType === CommentSourceType.REVIEW) return commentIds;
+
+        if (sourceType === CommentSourceType.POST) {
+            const rows: Array<{ id: string }> = await this.dataSource.query(
+                `SELECT pc.id
+                 FROM post_comment pc
+                 INNER JOIN post p ON p.id = pc.postId AND p.deletedAt IS NULL
+                 WHERE pc.id IN (?)`,
+                [commentIds],
+            );
+            return rows.map((row) => row.id);
+        }
+
+        const rows: BatchActivityCommentVisibilityRow[] =
+            await this.dataSource.query(
+                `SELECT ac.id AS commentId,
+                        ${ACTIVITY_VISIBILITY_COLUMNS},
+                        cp.libraryVisibility AS collectionLibraryVisibility,
+                        ep.libraryVisibility AS entryLibraryVisibility,
+                        ap.libraryVisibility AS achievementLibraryVisibility,
+                        ace.visibility AS achievementEntryVisibility
+                 FROM activity_comment ac
+                 INNER JOIN activity a ON a.id = ac.activityId
+                 ${ACTIVITY_VISIBILITY_JOINS}
+                 LEFT JOIN profile cp ON cp.userId = c.libraryUserId
+                 LEFT JOIN profile ep ON ep.userId = ce.libraryUserId
+                 LEFT JOIN profile ap ON ap.userId = a.profileUserId
+                 LEFT JOIN collection_entry ace ON ace.libraryUserId = a.profileUserId AND ace.gameId = eg.gameId
+                 WHERE ac.id IN (?)`,
+                [commentIds],
+            );
+
+        const followedOwnerIds = await this.loadFollowedActivityOwners(
+            viewerId,
+            rows,
+        );
+
+        return rows
+            .filter((row) =>
+                this.isBatchActivityRowReadable(
+                    row,
+                    viewerId,
+                    followedOwnerIds,
+                ),
+            )
+            .map((row) => row.commentId);
+    }
+
+    private async loadFollowedActivityOwners(
+        viewerId: string | undefined,
+        rows: BatchActivityCommentVisibilityRow[],
+    ): Promise<Set<string>> {
+        if (!viewerId) return new Set();
+
+        const ownersToCheck = new Set<string>();
+        for (const row of rows) {
+            if (row.postId && !row.visiblePostId) continue;
+
+            if (
+                row.collectionId &&
+                row.collectionLibraryUserId &&
+                row.collectionLibraryUserId !== viewerId &&
+                Number(row.collectionIsPublic) &&
+                needsFollowCheck(
+                    row.collectionLibraryVisibility ?? LibraryVisibility.Public,
+                )
+            ) {
+                ownersToCheck.add(row.collectionLibraryUserId);
+            }
+            if (
+                row.collectionEntryId &&
+                row.entryLibraryUserId &&
+                row.entryLibraryUserId !== viewerId &&
+                row.entryVisibility &&
+                needsFollowCheck(
+                    row.entryLibraryVisibility ?? LibraryVisibility.Public,
+                    row.entryVisibility,
+                )
+            ) {
+                ownersToCheck.add(row.entryLibraryUserId);
+            }
+            if (
+                row.obtainedGameAchievementActivityId != null &&
+                row.achievementGameId != null &&
+                row.profileUserId !== viewerId &&
+                needsFollowCheck(
+                    row.achievementLibraryVisibility ??
+                        LibraryVisibility.Public,
+                    row.achievementEntryVisibility ?? LibraryVisibility.Public,
+                )
+            ) {
+                ownersToCheck.add(row.profileUserId);
+            }
+        }
+        if (ownersToCheck.size === 0) return new Set();
+
+        const follows: Array<{ followedUserId: string }> =
+            await this.dataSource.query(
+                `SELECT followedUserId
+                 FROM user_follow
+                 WHERE followerUserId = ? AND followedUserId IN (?)`,
+                [viewerId, [...ownersToCheck]],
+            );
+        return new Set(follows.map((follow) => follow.followedUserId));
+    }
+
+    private isBatchActivityRowReadable(
+        row: BatchActivityCommentVisibilityRow,
+        viewerId: string | undefined,
+        followedOwnerIds: ReadonlySet<string>,
+    ): boolean {
+        if (row.postId && !row.visiblePostId) return false;
+
+        const audienceFor = (ownerId: string) =>
+            ownerId === viewerId
+                ? LibraryAudience.Owner
+                : followedOwnerIds.has(ownerId)
+                  ? LibraryAudience.Follower
+                  : LibraryAudience.Everyone;
+
+        if (row.collectionId) {
+            if (!row.collectionLibraryUserId) return false;
+            if (viewerId !== row.collectionLibraryUserId) {
+                if (!Number(row.collectionIsPublic)) return false;
+                const libVis =
+                    row.collectionLibraryVisibility ?? LibraryVisibility.Public;
+                if (
+                    !audienceSatisfiesLevel(
+                        audienceFor(row.collectionLibraryUserId),
+                        libVis,
+                    )
+                ) {
+                    return false;
+                }
+            }
+        }
+        if (row.collectionEntryId) {
+            if (!row.entryLibraryUserId || !row.entryVisibility) return false;
+            const libVis =
+                row.entryLibraryVisibility ?? LibraryVisibility.Public;
+            if (
+                !isEntryVisible(
+                    audienceFor(row.entryLibraryUserId),
+                    libVis,
+                    row.entryVisibility,
+                )
+            ) {
+                return false;
+            }
+        }
+        if (row.obtainedGameAchievementActivityId != null) {
+            if (row.achievementGameId == null) return false;
+            const libVis =
+                row.achievementLibraryVisibility ?? LibraryVisibility.Public;
+            const entryVis =
+                row.achievementEntryVisibility ?? LibraryVisibility.Public;
+            if (
+                !isEntryVisible(
+                    audienceFor(row.profileUserId),
+                    libVis,
+                    entryVis,
+                )
             ) {
                 return false;
             }
@@ -508,9 +719,14 @@ export class CommentService {
             );
     }
 
-    async delete(userId: string, commentId: string, dto: DeleteCommentDto) {
+    async delete(
+        userId: string,
+        commentId: string,
+        dto: DeleteCommentDto,
+        manager?: EntityManager,
+    ) {
         const targetRepository = this.getTargetRepository(dto.sourceType);
-        await this.dataSource.transaction(async (manager) => {
+        const exec = async (manager: EntityManager) => {
             const repository = manager.getRepository(targetRepository.target);
             const comment = await repository.findOne({
                 where: { profileUserId: userId, id: commentId } as any,
@@ -532,6 +748,8 @@ export class CommentService {
                     manager,
                 );
             }
-        });
+        };
+        if (manager) await exec(manager);
+        else await this.dataSource.transaction(exec);
     }
 }
