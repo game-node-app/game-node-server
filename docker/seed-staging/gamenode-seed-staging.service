@@ -1,0 +1,14 @@
+[Unit]
+Description=Seed GameNode staging database from a read-only production dump
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/gamenode-seed-staging.sh
+TimeoutStartSec=2h
+# Keep the weekly copy out of production's way.
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=150%
+MemoryMax=1G
