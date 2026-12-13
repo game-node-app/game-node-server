@@ -1,0 +1,11 @@
+[Unit]
+Description=Weekly GameNode staging seed from production (Sunday 04:00)
+
+[Timer]
+OnCalendar=Sun *-*-* 04:00:00
+RandomizedDelaySec=15min
+# No catch-up run after downtime: a missed seed can wait for the next Sunday.
+Unit=gamenode-seed-staging.service
+
+[Install]
+WantedBy=timers.target
