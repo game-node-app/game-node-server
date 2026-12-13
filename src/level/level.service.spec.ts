@@ -3,7 +3,7 @@ import { LevelService } from "./level.service";
 import { getMockRepositoryProvider } from "../../test/mocks/repositoryMocks";
 import { UserLevel } from "./entities/user-level.entity";
 import Mocked = jest.Mocked;
-import { Repository } from "typeorm";
+import { EntityManager, Repository } from "typeorm";
 import { getRepositoryToken } from "@nestjs/typeorm";
 import { Profile } from "../profile/entities/profile.entity";
 import type { DeepPartial } from "typeorm";
@@ -23,6 +23,7 @@ function getMockUserLevel() {
 describe("UserLevelService", () => {
     let service: LevelService;
     let repository: Mocked<Repository<UserLevel>>;
+    let manager: EntityManager;
 
     beforeEach(async () => {
         const module: TestingModule = await Test.createTestingModule({
@@ -31,6 +32,7 @@ describe("UserLevelService", () => {
 
         service = module.get<LevelService>(LevelService);
         repository = module.get(getRepositoryToken(UserLevel));
+        manager = { getRepository: () => repository } as any;
     });
 
     it("should be defined", () => {
@@ -41,7 +43,7 @@ describe("UserLevelService", () => {
         const mockUserLevel = getMockUserLevel();
         repository.findOne.mockResolvedValue(mockUserLevel);
         repository.create.mockReturnValueOnce(mockUserLevel);
-        await service.increaseExp(mockUserLevel.profile.userId, 50);
+        await service.increaseExp(mockUserLevel.profile.userId, 50, manager);
         expect(repository.save).toHaveBeenCalledWith(
             expect.objectContaining({
                 currentLevel: 1,
@@ -57,6 +59,7 @@ describe("UserLevelService", () => {
         await service.increaseExp(
             mockUserLevel.profile.userId,
             mockUserLevel.levelUpExpCost,
+            manager,
         );
         expect(repository.save).toHaveBeenCalledWith(
             expect.objectContaining({
@@ -79,7 +82,11 @@ describe("UserLevelService", () => {
             finalResult = entity;
             return entity as DeepPartial<UserLevel> & UserLevel;
         });
-        await service.increaseExp(mockUserLevel.profile.userId, expAmount);
+        await service.increaseExp(
+            mockUserLevel.profile.userId,
+            expAmount,
+            manager,
+        );
 
         expect(finalResult.currentLevel).toBeGreaterThan(
             mockUserLevel.currentLevel + minimumLevelUpIncrease,
@@ -94,14 +101,14 @@ describe("UserLevelService", () => {
         repository.findOne.mockResolvedValue(userLevel);
         repository.create.mockReturnValue(userLevel);
 
-        await service.increaseExp(userLevel.profile.userId, 1000);
+        await service.increaseExp(userLevel.profile.userId, 1000, manager);
         // 100 + 148 + 228 + 312 = 788 spent on four levels
         expect(userLevel).toMatchObject({
             currentLevel: 5,
             currentLevelExp: 212,
             levelUpExpCost: 400,
         });
-        await service.increaseExp(userLevel.profile.userId, 30);
+        await service.increaseExp(userLevel.profile.userId, 30, manager);
         expect(userLevel).toMatchObject({
             currentLevel: 5,
             currentLevelExp: 242,
@@ -113,7 +120,11 @@ describe("UserLevelService", () => {
         repository.findOne.mockResolvedValue(userLevel);
         repository.create.mockReturnValue(userLevel);
 
-        await service.increaseExp(userLevel.profile.userId, 10_000_000);
+        await service.increaseExp(
+            userLevel.profile.userId,
+            10_000_000,
+            manager,
+        );
 
         expect(userLevel.currentLevel).toBe(50);
         expect(userLevel.currentLevelExp).toBe(userLevel.levelUpExpCost);

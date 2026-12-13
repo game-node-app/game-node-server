@@ -330,6 +330,7 @@ describe("library status history", () => {
         ).toHaveBeenCalledWith(
             "owner",
             LevelIncreaseActivities.COLLECTION_ENTRY_CREATED,
+            expect.anything(),
         );
 
         const reAdded = fixture();
@@ -351,7 +352,11 @@ describe("library status history", () => {
         await first.service.createOrUpdate("owner", dto());
         expect(
             first.levels.registerLevelExpIncreaseActivity,
-        ).toHaveBeenCalledWith("owner", LevelIncreaseActivities.GAME_FINISHED);
+        ).toHaveBeenCalledWith(
+            "owner",
+            LevelIncreaseActivities.GAME_FINISHED,
+            expect.anything(),
+        );
 
         const reFinish = fixture({
             id: "entry",

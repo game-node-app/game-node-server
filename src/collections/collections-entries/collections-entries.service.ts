@@ -835,16 +835,18 @@ export class CollectionsEntriesService {
         }
 
         if (isFirstManualAdd) {
-            this.levelService.registerLevelExpIncreaseActivity(
+            await this.levelService.registerLevelExpIncreaseActivity(
                 userId,
                 LevelIncreaseActivities.COLLECTION_ENTRY_CREATED,
+                this.collectionEntriesRepository.manager,
             );
         }
 
         if (isFirstFinish) {
-            this.levelService.registerLevelExpIncreaseActivity(
+            await this.levelService.registerLevelExpIncreaseActivity(
                 userId,
                 LevelIncreaseActivities.GAME_FINISHED,
+                this.collectionEntriesRepository.manager,
             );
         }
 
