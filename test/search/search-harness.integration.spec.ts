@@ -333,12 +333,13 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
             track_scores: true,
             options: {
                 max_matches: 100,
-                ranker: "expr(IF(field_mask & 1, 1000000000, 0) + sum(lcs*user_weight)*1000 + bm25)",
+                ranker: "expr(IF(field_mask & 1, IF(sum((user_weight>1)*(min_hit_pos==1))>0, 1000000000, 500000000), 0) + sum(lcs)*1000 + bm25)",
+                field_weights: { exact_names: 2, name_search: 1 },
             },
             expressions: {
-                exact_match: "IF(WEIGHT() >= 1000000000, 1, 0)",
-                text_relevance:
-                    "IF(WEIGHT() >= 1000000000, WEIGHT() - 1000000000, WEIGHT())",
+                exact_match:
+                    "IF(WEIGHT() >= 1000000000 OR (WEIGHT() >= 500000000 AND total_rating_count > 0), 1, 0)",
+                text_relevance: "WEIGHT() % 500000000",
             },
         });
         expect(exactRankedMatch.hits.hits[0]._source.exact_match).toBe(1);
@@ -367,12 +368,13 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
             track_scores: true,
             options: {
                 max_matches: 100,
-                ranker: "expr(IF(field_mask & 1, 1000000000, 0) + sum(lcs*user_weight)*1000 + bm25)",
+                ranker: "expr(IF(field_mask & 1, IF(sum((user_weight>1)*(min_hit_pos==1))>0, 1000000000, 500000000), 0) + sum(lcs)*1000 + bm25)",
+                field_weights: { exact_names: 2, name_search: 1 },
             },
             expressions: {
-                exact_match: "IF(WEIGHT() >= 1000000000, 1, 0)",
-                text_relevance:
-                    "IF(WEIGHT() >= 1000000000, WEIGHT() - 1000000000, WEIGHT())",
+                exact_match:
+                    "IF(WEIGHT() >= 1000000000 OR (WEIGHT() >= 500000000 AND total_rating_count > 0), 1, 0)",
+                text_relevance: "WEIGHT() % 500000000",
             },
         });
         expect(textOnlyRankedMatch.hits.hits[0]._source.exact_match).toBe(0);
@@ -1070,6 +1072,13 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
                     firstReleaseDate: "2026-01-01 00:00:00",
                     viewsCount: 1000000,
                 },
+                {
+                    id: 5025,
+                    name: "Error422",
+                    slug: "error422",
+                    alternativeNames: ["Minecraft"],
+                    firstReleaseDate: "2026-02-01 00:00:00",
+                },
             ],
             profiles,
         });
@@ -1279,7 +1288,7 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
             .send({ query: "Minecraft", limit: 10 })
             .expect(200);
         expect(minecraftRes.body.data.items.map((g: any) => g.id)).toEqual([
-            5020, 5022, 5023, 5021, 5024,
+            5020, 5022, 5023, 5021, 5024, 5025,
         ]);
         for (const internalField of [
             "exact_names",
@@ -1315,12 +1324,13 @@ describe("Search MySQL/Manticore disposable fixture harness & document schema (3
             track_scores: true,
             options: {
                 max_matches: 100,
-                ranker: "expr(IF(field_mask & 1, 1000000000, 0) + sum(lcs*user_weight)*1000 + bm25)",
+                ranker: "expr(IF(field_mask & 1, IF(sum((user_weight>1)*(min_hit_pos==1))>0, 1000000000, 500000000), 0) + sum(lcs)*1000 + bm25)",
+                field_weights: { exact_names: 2, name_search: 1 },
             },
             expressions: {
-                exact_match: "IF(WEIGHT() >= 1000000000, 1, 0)",
-                text_relevance:
-                    "IF(WEIGHT() >= 1000000000, WEIGHT() - 1000000000, WEIGHT())",
+                exact_match:
+                    "IF(WEIGHT() >= 1000000000 OR (WEIGHT() >= 500000000 AND total_rating_count > 0), 1, 0)",
+                text_relevance: "WEIGHT() % 500000000",
             },
         });
         const textRelevanceIds = relevanceOrder.hits.hits.map((hit: any) =>
