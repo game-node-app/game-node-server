@@ -27,3 +27,5 @@ services:
 networks:
   gamenode:
     external: true
+    # Staging runs this same file on its own network; production keeps the default.
+    name: ${MIGRATION_NETWORK:-gamenode}
