@@ -73,36 +73,28 @@ export class LevelService {
             userId,
             repository,
         );
-        const multipliedExpAmount = amount * userLevelEntity.expMultiplier;
-        let unprocessedExpAmount = structuredClone(multipliedExpAmount);
         const updatedUserLevelEntity = repository.create(userLevelEntity);
+        updatedUserLevelEntity.currentLevelExp +=
+            amount * userLevelEntity.expMultiplier;
 
-        while (unprocessedExpAmount > 0) {
-            const totalCurrentLevelExp =
-                updatedUserLevelEntity.currentLevelExp + unprocessedExpAmount;
-            const nextLevel = updatedUserLevelEntity.currentLevel + 1;
-            const nextLevelRequiredExp = this.getLevelUpExpCost(nextLevel);
-            /**
-             * Alas: exp processed in this iteration
-             */
-            const currentLevelRequiredExp = structuredClone(
+        while (
+            updatedUserLevelEntity.currentLevel < this.currentMaximumLevel &&
+            updatedUserLevelEntity.currentLevelExp >=
+                updatedUserLevelEntity.levelUpExpCost
+        ) {
+            updatedUserLevelEntity.currentLevelExp -=
+                updatedUserLevelEntity.levelUpExpCost;
+            updatedUserLevelEntity.currentLevel += 1;
+            updatedUserLevelEntity.levelUpExpCost = this.getLevelUpExpCost(
+                updatedUserLevelEntity.currentLevel,
+            );
+        }
+        // At the maximum level the bar stays full instead of banking exp.
+        if (updatedUserLevelEntity.currentLevel >= this.currentMaximumLevel) {
+            updatedUserLevelEntity.currentLevelExp = Math.min(
+                updatedUserLevelEntity.currentLevelExp,
                 updatedUserLevelEntity.levelUpExpCost,
             );
-
-            if (totalCurrentLevelExp >= updatedUserLevelEntity.levelUpExpCost) {
-                let remainingExp = 0;
-                if (totalCurrentLevelExp - currentLevelRequiredExp > 0) {
-                    remainingExp =
-                        totalCurrentLevelExp - currentLevelRequiredExp;
-                }
-                updatedUserLevelEntity.currentLevel = nextLevel;
-                updatedUserLevelEntity.currentLevelExp = remainingExp;
-                updatedUserLevelEntity.levelUpExpCost = nextLevelRequiredExp;
-            } else {
-                updatedUserLevelEntity.currentLevelExp += unprocessedExpAmount;
-            }
-
-            unprocessedExpAmount -= currentLevelRequiredExp;
         }
 
         await repository.save(updatedUserLevelEntity);
@@ -135,9 +127,10 @@ export class LevelService {
     private getLevelUpExpCost(level: number) {
         const maxLevelCostMultiplier = level / this.currentMaximumLevel - 0.5;
         const baseCurrentLevelCost = level * BASE_LEVEL_UP_COST;
-        return (
+        // Whole by construction; rounding drops float dust.
+        return Math.round(
             baseCurrentLevelCost *
-            (this.baseLevelUpCostMultiplier + maxLevelCostMultiplier)
+                (this.baseLevelUpCostMultiplier + maxLevelCostMultiplier),
         );
     }
 }

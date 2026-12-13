@@ -29,8 +29,6 @@ import { ImporterService } from "./importer.service";
 import { ImporterBatchImportService } from "./importer-batch-import.service";
 import { ImporterBatchEffectsService } from "./importer-batch-effects.service";
 import { ImporterBatchEffect } from "./entity/importer-batch-effect.entity";
-import { LevelService } from "../level/level.service";
-import { UserLevel } from "../level/entities/user-level.entity";
 import { Game } from "../game/game-repository/entities/game.entity";
 import { ExternalGameService } from "../game/external-game/external-game.service";
 import { ConnectionsSummaryService } from "../connection/connections-summary.service";
@@ -146,7 +144,6 @@ describe("batch import transactions", () => {
         );
         const effects = new ImporterBatchEffectsService(
             source.getRepository(ImporterBatchEffect),
-            levels as any,
             activities as any,
             achievements as any,
         );
@@ -226,14 +223,12 @@ describe("batch import transactions", () => {
         expect(created.collectionsMap.map((map) => map.collectionId)).toEqual([
             collection.id,
         ]);
-        expect(f.levels.increaseExp).toHaveBeenCalledTimes(1);
-        expect(f.activities.register).toHaveBeenCalledTimes(1);
-        // user_level is locked only after every job is enqueued
+        // Imports grant no XP
+        expect(f.levels.increaseExp).not.toHaveBeenCalled();
         expect(
-            f.levels.increaseExp.mock.invocationCallOrder[0],
-        ).toBeGreaterThan(
-            f.achievements.addTrackingJob.mock.invocationCallOrder[1],
-        );
+            f.levels.registerLevelExpIncreaseActivity,
+        ).not.toHaveBeenCalled();
+        expect(f.activities.register).toHaveBeenCalledTimes(1);
         expect(f.achievements.addTrackingJob.mock.calls).toEqual([
             [{ userId: f.userId, metric: "library_games" }],
             [{ userId: f.userId, metric: "games_finished" }],
@@ -354,7 +349,7 @@ describe("batch import transactions", () => {
     });
     it("reports committed counts when post-commit publication fails", async () => {
         const f = await fixture();
-        f.levels.increaseExp.mockRejectedValueOnce(
+        f.achievements.addTrackingJob.mockRejectedValueOnce(
             new Error("publication failure"),
         );
         expect(
@@ -540,7 +535,7 @@ describe("batch import transactions", () => {
                 .countBy({ libraryUserId: f.userId }),
         ).toBe(0);
     });
-    it("retries publication without granting XP twice", async () => {
+    it("retries publication until it succeeds", async () => {
         const f = await fixture();
         const collection = await source
             .getRepository(Collection)
@@ -548,10 +543,8 @@ describe("batch import transactions", () => {
         const secondCollection = await source
             .getRepository(Collection)
             .save({ libraryUserId: f.userId, name: "Retry second" });
-        const levels = new LevelService(source.getRepository(UserLevel));
         const effects = new ImporterBatchEffectsService(
             source.getRepository(ImporterBatchEffect),
-            levels,
             f.activities as any,
             f.achievements as any,
         );
@@ -568,11 +561,6 @@ describe("batch import transactions", () => {
                 .getRepository(ImporterBatchEffect)
                 .countBy({ libraryUserId: f.userId }),
         ).toBe(1);
-        expect(
-            await source
-                .getRepository(UserLevel)
-                .findOneBy({ userId: f.userId }),
-        ).toBeNull();
         await source
             .getRepository(ImporterBatchEffect)
             .update(
@@ -585,11 +573,6 @@ describe("batch import transactions", () => {
                 .getRepository(ImporterBatchEffect)
                 .countBy({ libraryUserId: f.userId }),
         ).toBe(0);
-        expect(
-            await source
-                .getRepository(UserLevel)
-                .findOneByOrFail({ userId: f.userId }),
-        ).toMatchObject({ currentLevelExp: 30 });
         expect(f.activities.register.mock.calls[0][1]).toBe(
             f.activities.register.mock.calls[2][1],
         );
@@ -598,7 +581,6 @@ describe("batch import transactions", () => {
         const f = await fixture();
         const effects = new ImporterBatchEffectsService(
             source.getRepository(ImporterBatchEffect),
-            new LevelService(source.getRepository(UserLevel)),
             f.activities as any,
             f.achievements as any,
         );
@@ -621,11 +603,6 @@ describe("batch import transactions", () => {
                 .getRepository(ImporterBatchEffect)
                 .countBy({ libraryUserId: f.userId }),
         ).toBe(0);
-        expect(
-            await source
-                .getRepository(UserLevel)
-                .findOneByOrFail({ userId: f.userId }),
-        ).toMatchObject({ currentLevelExp: 30 });
     });
     it("measures provider calls and local queries for representative batches", async () => {
         const games = Array.from({ length: 25 }, (_, index) => ({
