@@ -3,6 +3,8 @@ import { DataSource, EntityMetadata } from "typeorm";
 import { CapturesAlbumsService } from "../captures/captures-albums.service";
 import { CapturesService } from "../captures/captures.service";
 import { CollectionsService } from "../collections/collections.service";
+import { CommentSourceType } from "../comment/comment.constants";
+import { CommentService } from "../comment/comment.service";
 import {
     FindTranslationsRequestDto,
     TranslationResponseDto,
@@ -30,6 +32,7 @@ export class TranslationReadService {
         private readonly collectionsService: CollectionsService,
         private readonly capturesService: CapturesService,
         private readonly capturesAlbumsService: CapturesAlbumsService,
+        private readonly commentService: CommentService,
     ) {}
 
     async findTranslations(
@@ -88,6 +91,20 @@ export class TranslationReadService {
                         viewerId,
                         sourceIds,
                     );
+                break;
+            case ContentTranslationSourceType.ACTIVITY_COMMENT:
+                sourceIds = await this.commentService.filterVisibleCommentIds(
+                    CommentSourceType.ACTIVITY,
+                    viewerId,
+                    sourceIds,
+                );
+                break;
+            case ContentTranslationSourceType.POST_COMMENT:
+                sourceIds = await this.commentService.filterVisibleCommentIds(
+                    CommentSourceType.POST,
+                    viewerId,
+                    sourceIds,
+                );
                 break;
         }
         if (!sourceIds.length) return [];
