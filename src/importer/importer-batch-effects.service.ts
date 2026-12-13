@@ -4,12 +4,6 @@ import { Interval } from "@nestjs/schedule";
 import { LessThanOrEqual, Repository } from "typeorm";
 import { Transactional } from "typeorm-transactional";
 import { ImporterBatchEffect } from "./entity/importer-batch-effect.entity";
-import { UserLevel } from "../level/entities/user-level.entity";
-import { LevelService } from "../level/level.service";
-import {
-    LevelActivitiesToIncreaseAmountMap,
-    LevelIncreaseActivities,
-} from "../level/level.constants";
 import { ActivitiesQueueService } from "../activities/activities-queue/activities-queue.service";
 import { ActivityType } from "../activities/activities-queue/activities-queue.constants";
 import { AchievementsQueueService } from "../achievements/achievements-queue/achievements-queue.service";
@@ -22,7 +16,6 @@ export class ImporterBatchEffectsService {
     constructor(
         @InjectRepository(ImporterBatchEffect)
         private readonly effects: Repository<ImporterBatchEffect>,
-        private readonly levels: LevelService,
         private readonly activities: ActivitiesQueueService,
         private readonly achievements: AchievementsQueueService,
     ) {}
@@ -90,18 +83,6 @@ export class ImporterBatchEffectsService {
                 metric,
             });
         }
-        // Lock user_level last: enqueueing hundreds of jobs while holding it stalled the user's other exp writes for seconds.
-        await this.effects.manager.getRepository(UserLevel).findOne({
-            where: { userId: effect.libraryUserId },
-            lock: { mode: "pessimistic_write" },
-        });
-        await this.levels.increaseExp(
-            effect.libraryUserId,
-            effect.entryIds.length *
-                LevelActivitiesToIncreaseAmountMap[
-                    LevelIncreaseActivities.COLLECTION_ENTRY_CREATED
-                ],
-        );
         await this.effects.delete({ id });
     }
 }

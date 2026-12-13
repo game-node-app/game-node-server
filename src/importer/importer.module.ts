@@ -23,7 +23,6 @@ import { EpicSyncModule } from "../sync/epic/epic-sync.module";
 import { NintendoSyncModule } from "../sync/nintendo/nintendo-sync.module";
 import { ActivitiesQueueModule } from "../activities/activities-queue/activities-queue.module";
 import { AchievementsModule } from "../achievements/achievements.module";
-import { LevelModule } from "../level/level.module";
 
 @Module({
     imports: [
@@ -47,7 +46,6 @@ import { LevelModule } from "../level/level.module";
         CollectionsEntriesModule,
         ActivitiesQueueModule,
         AchievementsModule,
-        LevelModule,
     ],
     providers: [
         ImporterService,
