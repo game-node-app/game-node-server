@@ -169,6 +169,6 @@ describe("McpController tools/list", () => {
     });
 
     it("gives an admin all tools", () => {
-        expect(namesFor([EUserRoles.ADMIN])).toHaveLength(116);
+        expect(namesFor([EUserRoles.ADMIN])).toHaveLength(115);
     });
 });

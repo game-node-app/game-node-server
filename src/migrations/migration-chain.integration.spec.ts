@@ -45,7 +45,7 @@ describe("migration chain on an empty database", () => {
             database: DATABASE,
             timezone: "Z",
             synchronize: false,
-            // Same default as `pnpm migration:run` (data-source.ts): one transaction for all.
+            // Same default as `bun run migration:run` (data-source.ts): one transaction for all.
             migrations: files.map((name) => resolve(__dirname, name)),
         }).initialize();
     });
