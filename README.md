@@ -321,7 +321,7 @@ claude mcp add --transport http gamenode http://localhost:5000/v1/mcp
 Use the deployed HTTPS URL instead for a remote server. Open `/mcp` in Claude Code,
 select GameNode and authenticate to complete sign-in and consent.
 
-See [the MCP guide](docs/mcp.md) for the full 116-tool catalog by scope and
+See [the MCP guide](docs/mcp.md) for the full 115-tool catalog by scope and
 role, the confirmation and audit behavior, and the deploy checklist.
 
 To inspect discovery locally:

@@ -1,7 +1,5 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
-import { InjectQueue } from "@nestjs/bullmq";
 import type { CallToolResult } from "@modelcontextprotocol/server";
-import { Queue } from "bullmq";
 import { z } from "zod";
 import { AchievementsAdminService } from "../../achievements/achievements-admin.service";
 import { AchievementsCodeService } from "../../achievements/achievements-code.service";
@@ -19,10 +17,6 @@ import { AddCategorySuggestionDto } from "../../awards/dto/add-category-suggesti
 import { CreateUpdateAwardsCategoryDto } from "../../awards/dto/create-update-awards-category.dto";
 import { CreateUpdateAwardsEventDto } from "../../awards/dto/create-update-awards-event.dto";
 import { SubmitExternalGameDto } from "../../game/external-game/dto/submit-external-game.dto";
-import {
-    EPIC_NAMESPACE_FILL_JOB,
-    EXTERNAL_GAME_MAPPING_QUEUE,
-} from "../../game/external-game/external-game-mapping.constants";
 import { ExternalGameService } from "../../game/external-game/external-game.service";
 import { storeUrl } from "../../game/external-game/external-game.utils";
 import { EGameExternalGameCategory } from "../../game/game-repository/game-repository.constants";
@@ -352,8 +346,6 @@ export class ContentAdminTools implements McpToolsProvider {
         private readonly awardsAdminService: AwardsAdminService,
         private readonly recapWindowService: RecapWindowService,
         private readonly externalGameService: ExternalGameService,
-        @InjectQueue(EXTERNAL_GAME_MAPPING_QUEUE)
-        private readonly mappingQueue: Queue,
     ) {}
 
     tools(): McpToolDef[] {
@@ -664,17 +656,6 @@ export class ContentAdminTools implements McpToolsProvider {
                 target: (input) =>
                     `external_game:${input.category}:${input.source_id}`,
                 handler: (_ctx, input) => this.submitExternalGameMapping(input),
-            },
-            {
-                name: "start_epic_namespace_fill",
-                title: "Start Epic namespace fill",
-                description:
-                    "Queue the bulk Epic namespace fill job. A fill already queued or running is reported instead of starting a second one.",
-                kind: "write",
-                roles: ADMINS,
-                input: {},
-                target: () => EPIC_NAMESPACE_FILL_JOB,
-                handler: () => this.startEpicFill(),
             },
         ];
     }
@@ -1123,39 +1104,6 @@ export class ContentAdminTools implements McpToolsProvider {
                 source_id: dto.sourceId,
                 category: input.category,
                 game_id: dto.gameId,
-            });
-        });
-    }
-
-    private async startEpicFill(): Promise<CallToolResult> {
-        return run(async () => {
-            // The fixed id is only present while queued or active because finished jobs are removed.
-            const existing = await this.mappingQueue.getJob(
-                EPIC_NAMESPACE_FILL_JOB,
-            );
-            if (existing) {
-                return ok({
-                    queued: false,
-                    already_in_progress: true,
-                    job_id: existing.id,
-                    state: await existing.getState(),
-                });
-            }
-            const job = await this.mappingQueue.add(
-                EPIC_NAMESPACE_FILL_JOB,
-                {},
-                {
-                    jobId: EPIC_NAMESPACE_FILL_JOB,
-                    attempts: 3,
-                    backoff: { type: "exponential", delay: 60_000 },
-                    removeOnComplete: true,
-                    removeOnFail: true,
-                },
-            );
-            return ok({
-                queued: true,
-                job_id: job.id,
-                state: await job.getState(),
             });
         });
     }

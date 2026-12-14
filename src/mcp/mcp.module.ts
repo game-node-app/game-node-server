@@ -1,5 +1,4 @@
 import { Module } from "@nestjs/common";
-import { BullModule } from "@nestjs/bullmq";
 import { TypeOrmModule } from "@nestjs/typeorm";
 import { AchievementsModule } from "../achievements/achievements.module";
 import { ActivitiesFeedModule } from "../activities/activities-feed/activities-feed.module";
@@ -16,7 +15,6 @@ import { FollowModule } from "../follow/follow.module";
 import { GameCoverModule } from "../game/game-cover/game-cover.module";
 import { GameRepositoryModule } from "../game/game-repository/game-repository.module";
 import { ExternalGameModule } from "../game/external-game/external-game.module";
-import { EXTERNAL_GAME_MAPPING_QUEUE } from "../game/external-game/external-game-mapping.constants";
 import { GuildModule } from "../guild/guild.module";
 import { ImporterModule } from "../importer/importer.module";
 import { LevelModule } from "../level/level.module";
@@ -47,7 +45,6 @@ import { ProfileSocialTools } from "./tools/profile-social.tools";
 @Module({
     imports: [
         TypeOrmModule.forFeature([McpAuditLog]),
-        BullModule.registerQueue({ name: EXTERNAL_GAME_MAPPING_QUEUE }),
         SearchModule,
         GameRepositoryModule,
         CollectionsModule,
