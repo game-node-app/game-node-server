@@ -25,11 +25,13 @@ export async function registerUnmappedEpicNamespaces(
         libraryItems,
         (item) => item.namespace,
     );
-    const entries: { sourceUid: string; name?: string }[] = [];
+    const entries: { sourceUid: string; name?: string; platforms: string[] }[] =
+        [];
     for (const sourceUid of unmapped) {
         assertPlayerSyncActive();
         entries.push({
             sourceUid,
+            platforms: ["PC"],
             name: named.has(sourceUid)
                 ? undefined
                 : await epicSyncService.getCatalogTitle(

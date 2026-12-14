@@ -45,6 +45,7 @@ enum EGameExternalGameCategory {
     // Values from 1000 up are GameNode-only; IGDB never sends them.
     EpicGamesNamespace = 1001,
     NintendoTitleId = 1002,
+    RetroAchievements = 1003,
 }
 
 enum EGameExternalGameMedia {

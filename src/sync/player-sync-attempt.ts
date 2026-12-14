@@ -208,9 +208,13 @@ export function PlayerSyncAttempt() {
                             "GameAchievementSyncProcessor"
                                 ? "achievement"
                                 : "full",
-                        source: ["steam", "psn", "xbox", "gog"].includes(
-                            source ?? "",
-                        )
+                        source: [
+                            "steam",
+                            "psn",
+                            "xbox",
+                            "gog",
+                            "retroachievements",
+                        ].includes(source ?? "")
                             ? source
                             : "unknown",
                         outcome,

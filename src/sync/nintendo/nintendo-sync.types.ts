@@ -7,6 +7,11 @@ export const NINTENDO_PLATFORM_IDS: Record<NintendoPlatform, number> = {
     BEE: 508,
 };
 
+export const NINTENDO_PLATFORM_NAMES: Record<NintendoPlatform, string> = {
+    HAC: "Nintendo Switch",
+    BEE: "Nintendo Switch 2",
+};
+
 export interface NintendoPlayEntry {
     /** Upper-cased 16-hex title ID. */
     titleId: string;

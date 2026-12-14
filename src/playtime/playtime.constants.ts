@@ -9,6 +9,7 @@ export enum UserPlaytimeSource {
     NWII = "nwii",
     NWIIU = "nwiiu",
     NSWITCH = "nswitch",
+    RETROACHIEVEMENTS = "retroachievements",
 }
 
 export enum PlaytimeFiterPeriod {

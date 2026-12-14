@@ -17,6 +17,8 @@ export const connectionToImporterSource = (connectionType: EConnectionType) => {
             return EImporterSource.NINTENDO;
         case EConnectionType.AMAZON_GAMES:
             return EImporterSource.AMAZON_GAMES;
+        case EConnectionType.RETROACHIEVEMENTS:
+            return EImporterSource.RETROACHIEVEMENTS;
     }
 };
 
@@ -38,5 +40,7 @@ export const importerToConnectionSource = (
             return EConnectionType.NINTENDO;
         case EImporterSource.AMAZON_GAMES:
             return EConnectionType.AMAZON_GAMES;
+        case EImporterSource.RETROACHIEVEMENTS:
+            return EConnectionType.RETROACHIEVEMENTS;
     }
 };

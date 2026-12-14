@@ -6,8 +6,10 @@ import { runPlayerSyncAttempt } from "../../sync/player-sync-attempt";
 import { EGameExternalGameCategory } from "../game-repository/game-repository.constants";
 
 test("missing source IDs do not block valid mappings or unmapped registrations", async () => {
-    const find = jest.fn(async (_options: any) => [{ uid: "valid" }]);
-    const query = jest.fn(async (_sql: string, _params: any) => undefined);
+    const find = jest.fn<Promise<any[]>, [any]>(async () => [{ uid: "valid" }]);
+    const query = jest.fn<Promise<unknown>, [string, any?]>(
+        async () => undefined,
+    );
     const service = new ExternalGameService({ find } as any, { query } as any);
     const ids = [undefined, null, "", "  ", "valid"] as string[];
 
@@ -24,7 +26,7 @@ test("missing source IDs do not block valid mappings or unmapped registrations",
     );
     expect(query).toHaveBeenCalledTimes(2);
     expect(query.mock.calls[0][1]).toEqual([
-        [["valid", EGameExternalGameCategory.Microsoft, "Game"]],
+        [["valid", EGameExternalGameCategory.Microsoft, "Game", null]],
     ]);
     expect(query.mock.calls[1][1]).toEqual([
         "user",
@@ -47,6 +49,34 @@ test("missing source IDs do not block valid mappings or unmapped registrations",
     );
     expect(find).not.toHaveBeenCalled();
     expect(query).not.toHaveBeenCalled();
+});
+
+test("merges, trims and de-duplicates platforms and never cuts a name at the column limit", async () => {
+    const query = jest.fn<Promise<unknown>, [string, any?]>(
+        async () => undefined,
+    );
+    const service = new ExternalGameService({} as any, { query } as any);
+    const Steam = EGameExternalGameCategory.Steam;
+
+    await service.registerUnmappedGames(Steam, [
+        { sourceUid: "a", platforms: [" PS4 ", "PS5", "", "PS4"] },
+        { sourceUid: "a", platforms: ["PC"] },
+        { sourceUid: "b", platforms: ["x".repeat(250), "y".repeat(10)] },
+        { sourceUid: "c", platforms: ["z".repeat(300)] },
+        { sourceUid: "d", platforms: null },
+    ]);
+
+    expect(query.mock.calls[0][1]).toEqual([
+        [
+            ["a", Steam, null, "PS4, PS5, PC"],
+            ["b", Steam, null, "x".repeat(250)],
+            ["c", Steam, null, null],
+            ["d", Steam, null, null],
+        ],
+    ]);
+    expect(query.mock.calls[0][0]).toContain(
+        "`platforms` = COALESCE(VALUES(`platforms`), `platforms`)",
+    );
 });
 
 test("mapping reads use bounded distinct IDs and preserve source order within one attempt", async () => {

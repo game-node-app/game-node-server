@@ -4,8 +4,15 @@ import {
 } from "../../../sync/player-data/player-sync.fixture";
 import { GameAchievementSyncQueueService } from "./game-achievement-sync-queue.service";
 import { EConnectionType } from "../../../connection/connections.constants";
+import { Logger } from "@nestjs/common";
+import {
+    playerGameSelection,
+    PLAYER_REFRESH_INTERVAL_MS,
+    PLAYER_RECONCILE_INTERVAL_MS,
+} from "../../../sync/player-data/player-sync-policy";
 import {
     GAME_ACHIEVEMENT_PLAYSTATION_JOB_NAME,
+    GAME_ACHIEVEMENT_RETROACHIEVEMENTS_JOB_NAME,
     GAME_ACHIEVEMENT_STEAM_JOB_NAME,
     GAME_ACHIEVEMENT_XBOX_JOB_NAME,
 } from "./game-achievement-sync.constants";
@@ -29,6 +36,7 @@ describe("achievement queue admission", () => {
         EConnectionType.PSN,
         EConnectionType.XBOX,
         EConnectionType.GOG,
+        EConnectionType.RETROACHIEVEMENTS,
     ])("propagates rejected Redis writes for %s", async (source) => {
         const failure = new Error("Redis unavailable");
         const service = new GameAchievementSyncQueueService(
@@ -76,6 +84,29 @@ describe("achievement queue admission", () => {
             activityFingerprint: "same-activity",
             owner: { reason: "reconciliation" },
         });
+    });
+
+    it("uses the RetroAchievements job name for a RetroAchievements connection", async () => {
+        const queue = { add: jest.fn().mockResolvedValue(undefined) };
+        const state = playerStateFixture();
+        const service = new GameAchievementSyncQueueService(
+            queue as any,
+            state as any,
+        );
+
+        await service.addUserSyncJob(
+            "test-user",
+            1,
+            EConnectionType.RETROACHIEVEMENTS,
+        );
+
+        expect(queue.add).toHaveBeenCalledTimes(1);
+        expect(queue.add.mock.calls[0][0]).toBe(
+            GAME_ACHIEVEMENT_RETROACHIEVEMENTS_JOB_NAME,
+        );
+        expect(queue.add.mock.calls[0][1].owner.source).toBe(
+            EConnectionType.RETROACHIEVEMENTS,
+        );
     });
 
     it("keeps provider/game identities distinct in compact jobs", async () => {
@@ -174,12 +205,6 @@ describe("achievement queue admission", () => {
 });
 
 test("a 1,001-game library selects only five changed games on its second eligible run", async () => {
-    const {
-        playerGameSelection,
-        PLAYER_REFRESH_INTERVAL_MS,
-        PLAYER_RECONCILE_INTERVAL_MS,
-    } = require("../../../sync/player-data/player-sync-policy");
-    const { Logger } = require("@nestjs/common");
     const logging = jest
         .spyOn(Logger.prototype, "log")
         .mockImplementation(() => undefined);

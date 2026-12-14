@@ -63,6 +63,7 @@ export class NotificationImporterTargetDto {
             "nintendo",
             "gog",
             "amazongames",
+            "retroachievements",
         ],
     })
     provider: string;
@@ -86,6 +87,7 @@ export class NotificationConnectionTargetDto {
             "nintendo",
             "gog",
             "amazongames",
+            "retroachievements",
         ],
     })
     provider: string;
@@ -166,6 +168,7 @@ export class NotificationImportPreviewDto {
             "nintendo",
             "gog",
             "amazongames",
+            "retroachievements",
         ],
     })
     provider: string;

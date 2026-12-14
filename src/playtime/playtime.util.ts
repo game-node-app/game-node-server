@@ -20,6 +20,8 @@ export function connectionToPlaytimeImportSource(
             return UserPlaytimeSource.GOG;
         case EConnectionType.NINTENDO:
             return UserPlaytimeSource.NSWITCH;
+        case EConnectionType.RETROACHIEVEMENTS:
+            return UserPlaytimeSource.RETROACHIEVEMENTS;
     }
 }
 
@@ -33,6 +35,10 @@ export function playtimeSourceToConnectionType(
         .with(UserPlaytimeSource.EPICGAMES, () => EConnectionType.EPIC_GAMES)
         .with(UserPlaytimeSource.GOG, () => EConnectionType.GOG)
         .with(UserPlaytimeSource.NSWITCH, () => EConnectionType.NINTENDO)
+        .with(
+            UserPlaytimeSource.RETROACHIEVEMENTS,
+            () => EConnectionType.RETROACHIEVEMENTS,
+        )
         .otherwise(() => undefined);
 }
 

@@ -108,7 +108,7 @@ describe("EpicNamespaceFillProcessor", () => {
         expect(externalGameService.insertReserved).not.toHaveBeenCalled();
         expect(externalGameService.registerUnmappedGames).toHaveBeenCalledWith(
             NS,
-            [{ sourceUid: "ns-a" }],
+            [{ sourceUid: "ns-a", platforms: ["PC"] }],
         );
         expect(summary).toMatchObject({ mapped: 0, ambiguous: 1 });
     });
@@ -201,7 +201,7 @@ describe("EpicNamespaceFillProcessor", () => {
         expect(get).toHaveBeenCalledTimes(1);
         expect(externalGameService.registerUnmappedGames).toHaveBeenCalledWith(
             NS,
-            [{ sourceUid: "ns-a" }],
+            [{ sourceUid: "ns-a", platforms: ["PC"] }],
         );
         expect(summary).toMatchObject({ slugs: 2, resolved: 2, ambiguous: 1 });
     });
