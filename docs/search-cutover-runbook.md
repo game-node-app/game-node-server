@@ -61,7 +61,7 @@ bun run test:search:integration -t='preserves searchable last-good indexes|passe
 # alias aggregates before API activation.
 docker compose -p search-api-test -f test/search/docker-compose.yml exec -T manticore \
   /bin/bash /etc/manticoresearch/reindex.sh games
-node -e 'fetch("http://127.0.0.1:29308/search", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ table: "games", query: { range: { alias_data_complete: { lt: 1 } } }, limit: 0 }) }).then(async response => { if (!response.ok) throw new Error("Manticore HTTP " + response.status); const result = await response.json(); const count = Number(result.hits?.total); console.log("incomplete_games=" + count); if (count !== 0) process.exitCode = 1; }).catch(error => { console.error(error); process.exitCode = 1; });'
+bun -e 'fetch("http://127.0.0.1:29308/search", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ table: "games", query: { range: { alias_data_complete: { lt: 1 } } }, limit: 0 }) }).then(async response => { if (!response.ok) throw new Error("Manticore HTTP " + response.status); const result = await response.json(); const count = Number(result.hits?.total); console.log("incomplete_games=" + count); if (count !== 0) process.exitCode = 1; }).catch(error => { console.error(error); process.exitCode = 1; });'
 ```
 
 The integration cases verify the tokenizer and API behavior against MySQL
@@ -91,7 +91,7 @@ docker compose -f docker-compose.prod.yml up -d --force-recreate manticore
 docker compose -f docker-compose.prod.yml logs --tail=100 manticore
 docker compose -f docker-compose.prod.yml exec -T manticore \
   bash -c 'exec 3<>/dev/tcp/127.0.0.1/9308'
-docker compose -f docker-compose.prod.yml exec -T server node -e 'fetch("http://manticore:9308/search", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ table: "games", query: { range: { alias_data_complete: { lt: 1 } } }, limit: 0 }) }).then(async response => { if (!response.ok) throw new Error("Manticore HTTP " + response.status); const result = await response.json(); const count = Number(result.hits?.total); console.log("incomplete_games=" + count); if (count !== 0) process.exitCode = 1; }).catch(error => { console.error(error); process.exitCode = 1; });'
+docker compose -f docker-compose.prod.yml exec -T server bun -e 'fetch("http://manticore:9308/search", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ table: "games", query: { range: { alias_data_complete: { lt: 1 } } }, limit: 0 }) }).then(async response => { if (!response.ok) throw new Error("Manticore HTTP " + response.status); const result = await response.json(); const count = Number(result.hits?.total); console.log("incomplete_games=" + count); if (count !== 0) process.exitCode = 1; }).catch(error => { console.error(error); process.exitCode = 1; });'
 ```
 
 Confirm the logs contain `Completed index build for: games users`, then deploy

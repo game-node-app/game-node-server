@@ -808,7 +808,7 @@ Inspect BullMQ counts without payloads or credentials, using the deployment's
 existing prefix and Redis configuration:
 
 ```sh
-node -r dotenv/config -e '
+bun -r dotenv/config -e '
 const {Queue} = require("bullmq");
 (async () => {
   const url = new URL(process.env.BULLMQ_REDIS_URL);

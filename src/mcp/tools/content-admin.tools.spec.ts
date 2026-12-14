@@ -1,6 +1,5 @@
 import { ConflictException } from "@nestjs/common";
 import type { CallToolResult } from "@modelcontextprotocol/server";
-import type { Queue } from "bullmq";
 import { z } from "zod";
 import { AchievementsAdminService } from "../../achievements/achievements-admin.service";
 import { AchievementsCodeService } from "../../achievements/achievements-code.service";
@@ -172,7 +171,6 @@ describe("ContentAdminTools", () => {
     };
     const recap = { setRecapEdition: jest.fn() };
     const externalGame = { findAll: jest.fn(), submit: jest.fn() };
-    const queue = { getJob: jest.fn(), add: jest.fn() };
     const editor: McpToolContext = {
         userId: "editor",
         roles: [EUserRoles.EDITOR],
@@ -194,7 +192,6 @@ describe("ContentAdminTools", () => {
             awardsAdmin as unknown as AwardsAdminService,
             recap as unknown as RecapWindowService,
             externalGame as unknown as ExternalGameService,
-            queue as unknown as Queue,
         );
         auth.getLockoutStates.mockResolvedValue(new Map());
         achievementsAdmin.getMetrics.mockResolvedValue([]);
@@ -210,7 +207,7 @@ describe("ContentAdminTools", () => {
         });
     });
 
-    it("exposes exactly the 19 content admin tools, each with an admin scope", () => {
+    it("exposes exactly the 18 content admin tools, each with an admin scope", () => {
         const defs = service.tools();
         expect(defs.map((def) => def.name).sort()).toEqual([
             "add_awards_category_suggestion",
@@ -229,7 +226,6 @@ describe("ContentAdminTools", () => {
             "manage_guild_reward",
             "remove_awards_category_suggestion",
             "set_recap_edition",
-            "start_epic_namespace_fill",
             "submit_external_game_mapping",
             "upsert_awards_category",
         ]);
@@ -840,51 +836,6 @@ describe("ContentAdminTools", () => {
             expect(result.structuredContent).toMatchObject({
                 applied: true,
                 category: "AmazonAdg",
-            });
-        });
-
-        it("queues the Epic fill once and reports an existing run", async () => {
-            const getState = jest.fn(async () => "active");
-            queue.getJob.mockResolvedValue({
-                id: "epic-namespace-fill",
-                getState,
-            });
-            const tools = register(service.tools(), admin);
-
-            const running = await tools
-                .get("start_epic_namespace_fill")!
-                .handler({});
-            expect(queue.add).not.toHaveBeenCalled();
-            expect(running.structuredContent).toEqual({
-                queued: false,
-                already_in_progress: true,
-                job_id: "epic-namespace-fill",
-                state: "active",
-            });
-
-            queue.getJob.mockResolvedValue(undefined);
-            queue.add.mockResolvedValue({
-                id: "epic-namespace-fill",
-                getState: jest.fn(async () => "waiting"),
-            });
-            const queued = await tools
-                .get("start_epic_namespace_fill")!
-                .handler({});
-            expect(queue.add).toHaveBeenCalledTimes(1);
-            expect(queue.add).toHaveBeenCalledWith(
-                "epic-namespace-fill",
-                {},
-                {
-                    jobId: "epic-namespace-fill",
-                    attempts: 3,
-                    backoff: { type: "exponential", delay: 60_000 },
-                    removeOnComplete: true,
-                    removeOnFail: true,
-                },
-            );
-            expect(queued.structuredContent).toMatchObject({
-                queued: true,
-                job_id: "epic-namespace-fill",
             });
         });
     });

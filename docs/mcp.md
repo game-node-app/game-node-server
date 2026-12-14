@@ -41,7 +41,7 @@ is filtered by role, so a user only sees tools their role can call:
 | any authenticated user | 73 user tools |
 | `EDITOR` | + 11 guild/achievement administration + 11 blog tools (95 total) |
 | `MOD` | + 6 moderation + 11 blog tools (90 total) |
-| `ADMIN` | all 116 tools |
+| `ADMIN` | all 115 tools |
 
 Roles are read from the database on every request, so a revoked role takes
 effect on the next call even while the token is still valid. Holding a staff
@@ -56,7 +56,7 @@ the tools their old scopes cover and step up only when a new tool is called.
 
 ## Tool catalog
 
-116 tools, grouped by the provider that registers them. "Confirm" means the tool
+115 tools, grouped by the provider that registers them. "Confirm" means the tool
 adds `confirm: z.boolean().default(false)`; "conditional" means only some inputs
 require confirmation (see the next section). "Endpoint default" means the normal
 per-client HTTP rate limit applies; the explicit limits use a per-user key.
@@ -205,7 +205,6 @@ platforms on suggested games.
 | `remove_awards_category_suggestion` | `admin:write` | ADMIN | destructive | yes | endpoint default |
 | `set_recap_edition` | `admin:write` | ADMIN | write | no | endpoint default |
 | `submit_external_game_mapping` | `admin:write` | ADMIN | write | conditional | endpoint default |
-| `start_epic_namespace_fill` | `admin:write` | ADMIN | write | no | endpoint default |
 
 ### Blog CMS
 
