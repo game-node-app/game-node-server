@@ -163,7 +163,7 @@ export class EpicNamespaceFillProcessor extends WorkerHostProcessor {
             if (!chosen) {
                 await this.externalGameService.registerUnmappedGames(
                     EGameExternalGameCategory.EpicGamesNamespace,
-                    [{ sourceUid: namespace }],
+                    [{ sourceUid: namespace, platforms: ["PC"] }],
                 );
                 summary.ambiguous++;
                 continue;

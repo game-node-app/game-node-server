@@ -31,6 +31,8 @@ export class GameAchievementDto {
     psnDetails?: PsnAchievementDetails | null;
     // Only for xbox achievements
     xboxDetails?: XboxAchievementDetails | null;
+    // Only for retroachievements achievements
+    retroAchievementsDetails?: RetroAchievementsAchievementDetails | null;
 }
 
 export class SteamAchievementDetails {
@@ -54,4 +56,15 @@ export class XboxAchievementDetails {
      * Gamerscore granted by this achievement.
      */
     gamerScore: number;
+}
+
+export class RetroAchievementsAchievementDetails {
+    /**
+     * Points granted by this achievement.
+     */
+    points: number;
+    /**
+     * Global percentage of players that earned this achievement (essentially represents rarity).
+     */
+    globalPercentage: number;
 }

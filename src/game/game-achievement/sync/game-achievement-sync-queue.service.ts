@@ -11,6 +11,7 @@ import { InjectQueue } from "@nestjs/bullmq";
 import {
     GAME_ACHIEVEMENT_GOG_JOB_NAME,
     GAME_ACHIEVEMENT_PLAYSTATION_JOB_NAME,
+    GAME_ACHIEVEMENT_RETROACHIEVEMENTS_JOB_NAME,
     GAME_ACHIEVEMENT_STEAM_JOB_NAME,
     GAME_ACHIEVEMENT_SYNC_QUEUE_NAME,
     GAME_ACHIEVEMENT_XBOX_JOB_NAME,
@@ -18,7 +19,6 @@ import {
 import { Queue } from "bullmq";
 import { EConnectionType } from "../../../connection/connections.constants";
 import { match } from "ts-pattern";
-import type { GameAchievementObtainedUpdateJob } from "./game-achievement-sync.constants";
 
 @Injectable()
 export class GameAchievementSyncQueueService {
@@ -51,6 +51,10 @@ export class GameAchievementSyncQueueService {
                 () => GAME_ACHIEVEMENT_PLAYSTATION_JOB_NAME,
             )
             .with(EConnectionType.STEAM, () => GAME_ACHIEVEMENT_STEAM_JOB_NAME)
+            .with(
+                EConnectionType.RETROACHIEVEMENTS,
+                () => GAME_ACHIEVEMENT_RETROACHIEVEMENTS_JOB_NAME,
+            )
             .otherwise(() => {
                 this.logger.error(`Unsupported connection type: ${source}`);
                 throw new BadRequestException(

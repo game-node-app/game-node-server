@@ -1003,3 +1003,25 @@ registers without a name and keeps any previously known one. Amazon product IDs
 have no public store URL, so unmapped listing and resolution never fabricate one.
 MCP moderators can filter `AmazonAdg` and resolve entries with the existing
 `agent` mapping conflict rules.
+
+### RetroAchievements imports
+
+RetroAchievements uses source `retroachievements` and mapping category
+`RetroAchievements` (1003). Discovery reads the account's completion progress
+(`API_GetUserCompletionProgress.php`) using the stored ULID. Entries whose title
+contains `[Subset - ` and consoles without an IGDB platform mapping are skipped.
+
+Games without a `RetroAchievements` mapping are not auto-mapped; they enter the
+unmapped curation queue (`unmapped_external_game`) with their title, owner, and
+provider-reported console name in `platforms`, so the daily AI curation job and
+MCP moderators can tell same-title games on different consoles apart. Unmapped
+entries from other providers also record provider-reported platform names when
+known.
+
+Playtime (`API_GetGameInfoAndUserProgress.php`) is fetched per game for newly
+seen or recently played entries (most recently played first, up to 150 per run)
+under the global `retroachievements` provider budget (two concurrent calls,
+minimum 1500 ms hold per permit). Achievements share the same per-game endpoint
+for both catalogue details (`points`, `globalPercentage`) and unlocks
+(`DateEarned` or `DateEarnedHardcore`), and are queued from the playtime handler
+using a progress fingerprint.

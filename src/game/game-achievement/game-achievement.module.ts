@@ -9,6 +9,7 @@ import { SteamSyncModule } from "../../sync/steam/steam-sync.module";
 import { ConnectionsModule } from "../../connection/connections.module";
 import { PsnSyncModule } from "../../sync/psn/psn-sync.module";
 import { XboxSyncModule } from "../../sync/xbox/xbox-sync.module";
+import { RetroAchievementsSyncModule } from "../../sync/retroachievements/retroachievements-sync.module";
 import { GameAchievementV2Controller } from "./game-achievement-v2.controller";
 import { GameRepositoryModule } from "../game-repository/game-repository.module";
 import { TypeOrmModule } from "@nestjs/typeorm";
@@ -37,6 +38,7 @@ import { LibrariesModule } from "../../libraries/libraries.module";
         SteamSyncModule,
         PsnSyncModule,
         XboxSyncModule,
+        RetroAchievementsSyncModule,
         forwardRef(() => GogSyncModule),
         forwardRef(() => ConnectionsModule),
         GameRepositoryModule,

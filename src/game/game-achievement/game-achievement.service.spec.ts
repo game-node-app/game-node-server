@@ -3,6 +3,7 @@ import { EGameExternalGameCategory } from "../game-repository/game-repository.co
 import { ProviderSyncError } from "../../sync/provider-sync.error";
 import { getPSNAchievementId } from "./game-achievement.utils";
 import { UnsupportedGameAchievementSourceError } from "./game-achievement.errors";
+import { EConnectionType } from "../../connection/connections.constants";
 
 /** In-memory stand-in for the catalog table. */
 function catalogRepository(rows = new Map<number, any>()) {
@@ -542,4 +543,151 @@ test("findAllByGameId loads stored catalogs for all enabled sources in one batch
     expect(groups).toHaveLength(2);
     expect(catalogs.findBy).toHaveBeenCalledTimes(1);
     expect(catalogs.findOneBy).not.toHaveBeenCalled();
+});
+
+describe("RetroAchievements achievement catalogue", () => {
+    const externalGame = {
+        id: 5,
+        gameId: 10,
+        uid: "1441",
+        category: EGameExternalGameCategory.RetroAchievements,
+    };
+    const achievement = (overrides: object = {}) => ({
+        id: "1",
+        title: "Ring collector",
+        description: "Collect 100 rings",
+        points: 10,
+        badgeUrl: "https://media.retroachievements.org/Badge/1.png",
+        numAwarded: 25,
+        obtainedAt: null,
+        ...overrides,
+    });
+    const game = (overrides: object = {}) => ({
+        gameId: 1441,
+        title: "Sonic",
+        consoleId: 1,
+        numDistinctPlayers: 100,
+        achievements: [achievement()],
+        ...overrides,
+    });
+    const build = (
+        retro: {
+            getGame?: jest.Mock;
+            getGameProgress?: jest.Mock;
+        } = {},
+        connection: unknown = { sourceUserId: "01ARZ3NDEKTSV4RRFFQ69G5FAV" },
+    ) => {
+        const retroAchievements = {
+            getGame: retro.getGame ?? jest.fn().mockResolvedValue(game()),
+            getGameProgress:
+                retro.getGameProgress ?? jest.fn().mockResolvedValue(game()),
+        };
+        const connections = {
+            findOneByUserIdAndType: jest.fn().mockResolvedValue(connection),
+        };
+        const service = new GameAchievementService(
+            {
+                findOneByIdOrFail: jest.fn().mockResolvedValue(externalGame),
+            } as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            {
+                getGamePlatformsMap: jest.fn().mockResolvedValue(new Map()),
+            } as any,
+            {} as any,
+            connections as any,
+            catalogRepository(),
+            retroAchievements as any,
+        );
+        return { service, retroAchievements, connections };
+    };
+
+    it("maps points, rarity and the console platform", async () => {
+        const { service, retroAchievements } = build();
+        const result = await service.findAllByExternalGameId(5);
+        expect(retroAchievements.getGame).toHaveBeenCalledWith("1441");
+        expect(result[0]).toMatchObject({
+            name: "Ring collector",
+            description: "Collect 100 rings",
+            iconUrl: "https://media.retroachievements.org/Badge/1.png",
+            externalId: "1",
+            source: EGameExternalGameCategory.RetroAchievements,
+            externalGameId: 5,
+            gameId: 10,
+            platformIds: [29],
+            retroAchievementsDetails: { points: 10, globalPercentage: 25 },
+        });
+    });
+
+    it("uses zero rarity when no player owns the game and caps at 100", async () => {
+        const noPlayers = build({
+            getGame: jest
+                .fn()
+                .mockResolvedValue(game({ numDistinctPlayers: 0 })),
+        });
+        const zero = await noPlayers.service.findAllByExternalGameId(5);
+        expect(zero[0].retroAchievementsDetails).toEqual({
+            points: 10,
+            globalPercentage: 0,
+        });
+
+        const over = build({
+            getGame: jest.fn().mockResolvedValue(
+                game({
+                    numDistinctPlayers: 10,
+                    achievements: [achievement({ numAwarded: 15 })],
+                }),
+            ),
+        });
+        const capped = await over.service.findAllByExternalGameId(5);
+        expect(capped[0].retroAchievementsDetails?.globalPercentage).toBe(100);
+    });
+
+    it("turns an unsupported game into no available achievements", async () => {
+        const { service } = build({
+            getGame: jest
+                .fn()
+                .mockRejectedValue(
+                    new ProviderSyncError("unsupported", "Game not found"),
+                ),
+        });
+        await expect(service.findAllByExternalGameId(5)).rejects.toMatchObject({
+            status: 404,
+        });
+    });
+
+    it("uses the syncing user's connection and game progress for sync", async () => {
+        const { service, retroAchievements, connections } = build();
+        const result = await service.findAllByExternalGameIdForSync(5, "user");
+        expect(connections.findOneByUserIdAndType).toHaveBeenCalledWith(
+            "user",
+            EConnectionType.RETROACHIEVEMENTS,
+        );
+        expect(retroAchievements.getGameProgress).toHaveBeenCalledWith(
+            "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+            "1441",
+        );
+        expect(retroAchievements.getGame).not.toHaveBeenCalled();
+        expect(result[0]).toMatchObject({
+            externalId: "1",
+            platformIds: [29],
+            retroAchievementsDetails: { points: 10, globalPercentage: 25 },
+        });
+    });
+
+    it("requires a user and a RetroAchievements connection for sync", async () => {
+        const { service, retroAchievements } = build();
+        await expect(
+            service.findAllByExternalGameIdForSync(5, undefined as any),
+        ).rejects.toMatchObject({ outcome: "unavailable" });
+        const missing = build(undefined, null);
+        await expect(
+            missing.service.findAllByExternalGameIdForSync(5, "user"),
+        ).rejects.toMatchObject({ outcome: "unavailable" });
+        expect(retroAchievements.getGameProgress).not.toHaveBeenCalled();
+        expect(
+            missing.retroAchievements.getGameProgress,
+        ).not.toHaveBeenCalled();
+    });
 });

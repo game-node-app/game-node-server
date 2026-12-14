@@ -19,6 +19,7 @@ const externalGameCategoryToIconMap: { [p: string]: number[] } = {
     android: [EGameExternalGameCategory.Android],
     playstation: [EGameExternalGameCategory.PlaystationStoreUs],
     twitch: [EGameExternalGameCategory.Twitch],
+    retroachievements: [EGameExternalGameCategory.RetroAchievements],
 };
 
 export function getIconNameForExternalGameCategory(
@@ -62,6 +63,8 @@ export function getStoreNameForExternalGameCategory(
             return "Playstation Store";
         case EGameExternalGameCategory.Twitch:
             return "Twitch";
+        case EGameExternalGameCategory.RetroAchievements:
+            return "RetroAchievements";
     }
 
     return null;
@@ -74,6 +77,7 @@ export function getStoreAbbreviatedNameForExternalGameCategory(
         .with(EGameExternalGameCategory.Steam, () => "Steam")
         .with(EGameExternalGameCategory.Gog, () => "GOG")
         .with(EGameExternalGameCategory.AmazonAdg, () => "Amazon")
+        .with(EGameExternalGameCategory.RetroAchievements, () => "RA")
         .with(EGameExternalGameCategory.PlaystationStoreUs, () => "PSN")
         .with(
             P.union(
@@ -103,6 +107,10 @@ export function storeUrl(category: EGameExternalGameCategory, uid: string) {
         .with(
             EGameExternalGameCategory.Microsoft,
             () => `https://www.xbox.com/en-US/games/store/_/${uid}`,
+        )
+        .with(
+            EGameExternalGameCategory.RetroAchievements,
+            () => `https://retroachievements.org/game/${uid}`,
         )
         .otherwise(() => null);
 }

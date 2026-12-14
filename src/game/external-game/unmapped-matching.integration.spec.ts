@@ -26,6 +26,7 @@ describe("unmapped matching context (MySQL)", () => {
     const gameIds: number[] = [];
     const mappingIds: number[] = [];
     const alternativeNameIds: number[] = [];
+    const platformIds: number[] = [];
 
     beforeAll(async () => {
         source = await createNotificationTestDataSource();
@@ -61,6 +62,15 @@ describe("unmapped matching context (MySQL)", () => {
                 [alternativeNameIds],
             );
         if (gameIds.length)
+            await source.query(
+                "DELETE FROM game_platform_games_game WHERE gameId IN (?)",
+                [gameIds],
+            );
+        if (platformIds.length)
+            await source.query("DELETE FROM game_platform WHERE id IN (?)", [
+                platformIds,
+            ]);
+        if (gameIds.length)
             await source.query("DELETE FROM game WHERE id IN (?)", [gameIds]);
         await source.destroy();
     });
@@ -92,14 +102,28 @@ describe("unmapped matching context (MySQL)", () => {
         name: string | null,
         category = Steam,
         isActive = true,
+        platforms: string | null = null,
     ) {
         const sourceUid = `${run}-${randomUUID().slice(0, 8)}`;
         const { identifiers } = await source
             .getRepository(UnmappedExternalGame)
-            .insert({ sourceUid, category, name, isActive });
+            .insert({ sourceUid, category, name, platforms, isActive });
         const id = identifiers[0].id as number;
         entryIds.push(id);
-        return { id, sourceUid, category, name };
+        return { id, sourceUid, category, name, platforms };
+    }
+
+    async function addPlatform(gameId: number, name: string) {
+        const id = gameBase + 1000 + platformIds.length;
+        platformIds.push(id);
+        await source.query(
+            "INSERT INTO game_platform (id, name) VALUES (?, ?)",
+            [id, name],
+        );
+        await source.query(
+            "INSERT INTO game_platform_games_game (gameId, gamePlatformId) VALUES (?, ?)",
+            [gameId, id],
+        );
     }
 
     async function addOwners(entryId: number, ownerIds: string[]) {
@@ -172,6 +196,9 @@ describe("unmapped matching context (MySQL)", () => {
         await game(fuzzyGame, fuzzyName, 0, null);
         await game(ownedGame, ownedName, 0, "2001-11-15");
         await addAlternativeName(altGame, title);
+        await addPlatform(titleGame, "Nintendo Switch");
+        await addPlatform(titleGame, "PC");
+        await addPlatform(altGame, "PC");
         const owners = [await user(), await user(), await user()];
         const stored = await entry(title);
         await addOwners(stored.id, owners);
@@ -207,6 +234,12 @@ describe("unmapped matching context (MySQL)", () => {
             firstReleaseYear: 2017,
             category: "Remaster",
         });
+        expect(context.suggestedGames.map((c) => [c.id, c.platforms])).toEqual([
+            [titleGame, ["Nintendo Switch", "PC"]],
+            [altGame, ["PC"]],
+            [ownedGame, []],
+            [fuzzyGame, []],
+        ]);
         expect(
             context.suggestedGames.find((c) => c.id === ownedGame)
                 ?.externalMappings,
@@ -250,12 +283,12 @@ describe("unmapped matching context (MySQL)", () => {
         );
     });
 
-    test("lists cross-category siblings and dismissed entries, and empty lists without a name", async () => {
+    test("lists cross-category siblings and dismissed entries with their platforms, and empty lists without a name", async () => {
         const title = `Prey ${run}`;
-        const stored = await entry(title);
-        const sibling = await entry(title, Gog);
+        const stored = await entry(title, Steam, true, "Game Boy Advance");
+        const sibling = await entry(title, Gog, true, "SNES");
         await entry(title, Steam);
-        const dismissed = await entry(title, Steam, false);
+        const dismissed = await entry(title, Steam, false, "PS4");
         await entry(`Other Game ${run}`, Steam);
         const nameless = await entry(null);
 
@@ -275,6 +308,11 @@ describe("unmapped matching context (MySQL)", () => {
             sourceUid: sibling.sourceUid,
             category: "Gog",
             name: title,
+            platforms: "SNES",
+        });
+        expect(context.dismissedEntries[0]).toMatchObject({
+            sourceUid: dismissed.sourceUid,
+            platforms: "PS4",
         });
         expect(contexts.get(nameless.id)).toEqual({
             suggestedGames: [],

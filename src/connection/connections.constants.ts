@@ -6,6 +6,7 @@ export enum EConnectionType {
     NINTENDO = "nintendo",
     GOG = "gog",
     AMAZON_GAMES = "amazongames",
+    RETROACHIEVEMENTS = "retroachievements",
 }
 
 export enum EConnectionAuthMode {
@@ -27,6 +28,7 @@ export const IMPORTER_VIABLE_CONNECTIONS = [
     EConnectionType.NINTENDO,
     EConnectionType.GOG,
     EConnectionType.AMAZON_GAMES,
+    EConnectionType.RETROACHIEVEMENTS,
 ];
 
 export const IMPORTER_WATCH_VIABLE_CONNECTIONS = [
@@ -37,6 +39,7 @@ export const IMPORTER_WATCH_VIABLE_CONNECTIONS = [
     EConnectionType.NINTENDO,
     EConnectionType.GOG,
     EConnectionType.AMAZON_GAMES,
+    EConnectionType.RETROACHIEVEMENTS,
 ];
 
 export const PLAYTIME_IMPORT_VIABLE_CONNECTIONS: EConnectionType[] = [
@@ -46,9 +49,11 @@ export const PLAYTIME_IMPORT_VIABLE_CONNECTIONS: EConnectionType[] = [
     EConnectionType.EPIC_GAMES,
     EConnectionType.NINTENDO,
     EConnectionType.GOG,
+    EConnectionType.RETROACHIEVEMENTS,
 ];
 
 export const ACHIEVEMENT_IMPORT_VIABLE_CONNECTIONS: EConnectionType[] = [
     EConnectionType.GOG,
     EConnectionType.STEAM,
+    EConnectionType.RETROACHIEVEMENTS,
 ];

@@ -7,6 +7,7 @@ export const GAME_ACHIEVEMENT_ENABLED_SOURCES = [
     EGameExternalGameCategory.PlaystationStoreUs,
     EGameExternalGameCategory.Microsoft,
     EGameExternalGameCategory.XboxGamePassUltimateCloud,
+    EGameExternalGameCategory.RetroAchievements,
 ];
 
 export const ACHIEVEMENT_CONNECTION_SOURCE = new Map([
@@ -16,4 +17,8 @@ export const ACHIEVEMENT_CONNECTION_SOURCE = new Map([
     [EGameExternalGameCategory.Microsoft, EConnectionType.XBOX],
     [EGameExternalGameCategory.XboxMarketplace, EConnectionType.XBOX],
     [EGameExternalGameCategory.XboxGamePassUltimateCloud, EConnectionType.XBOX],
+    [
+        EGameExternalGameCategory.RetroAchievements,
+        EConnectionType.RETROACHIEVEMENTS,
+    ],
 ]);

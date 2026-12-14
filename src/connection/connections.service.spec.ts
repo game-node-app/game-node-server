@@ -1,10 +1,7 @@
 jest.mock("typeorm-transactional", () => ({
     runInTransaction: (work: () => Promise<unknown>) => work(),
 }));
-import {
-    playerStateFixture,
-    playerOwner,
-} from "../sync/player-data/player-sync.fixture";
+import { playerStateFixture } from "../sync/player-data/player-sync.fixture";
 jest.mock("../sync/steam/steam-sync.service", () => ({
     SteamSyncService: class {},
 }));
@@ -139,6 +136,16 @@ describe("ConnectionsService DTO safety & discovery", () => {
                     authMode: EConnectionAuthMode.PUBLIC_IDENTIFIER,
                 }),
                 expect.objectContaining({
+                    type: EConnectionType.RETROACHIEVEMENTS,
+                    name: "retroachievements",
+                    iconName: "retroachievements",
+                    authMode: EConnectionAuthMode.PUBLIC_IDENTIFIER,
+                    isImporterViable: true,
+                    isImporterWatchViable: true,
+                    isPlaytimeImportViable: true,
+                    isAchievementImportViable: true,
+                }),
+                expect.objectContaining({
                     type: EConnectionType.AMAZON_GAMES,
                     name: "amazongames",
                     iconName: "amazongames",
@@ -171,6 +178,70 @@ describe("ConnectionsService DTO safety & discovery", () => {
             isPlaytimeImportViable: false,
             isAchievementImportViable: false,
         });
+    });
+});
+
+describe("RetroAchievements onboarding", () => {
+    it("connects through resolvePublicIdentifier and stores the ULID and username", async () => {
+        const providerRegistry = new ConnectionProviderRegistry();
+        const resolvePublicIdentifier = jest.fn().mockResolvedValue({
+            sourceUserId: "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+            sourceUsername: "CanonicalName",
+        });
+        providerRegistry.registerAuthStrategy(
+            EConnectionType.RETROACHIEVEMENTS,
+            { resolvePublicIdentifier },
+        );
+        const save = jest.fn().mockImplementation(async (connection) => ({
+            id: 2,
+            ...connection,
+        }));
+        const registerJob = jest.fn().mockResolvedValue(undefined);
+        const service = new ConnectionsService(
+            {
+                findOne: jest.fn().mockResolvedValue(null),
+                findOneBy: jest.fn().mockResolvedValue(null),
+                save,
+            } as any,
+            { registerJob } as any,
+            {} as any,
+            playerStateFixture() as any,
+            providerRegistry,
+            {} as any,
+            {} as any,
+        );
+
+        const provider = providerRegistry.get(
+            EConnectionType.RETROACHIEVEMENTS,
+        );
+        expect(provider).toMatchObject({
+            authMode: EConnectionAuthMode.PUBLIC_IDENTIFIER,
+            isImporterViable: true,
+            isImporterWatchViable: true,
+            isPlaytimeImportViable: true,
+            isAchievementImportViable: true,
+        });
+
+        await service.createOrUpdate("test-user", {
+            type: EConnectionType.RETROACHIEVEMENTS,
+            userIdentifier: "someName",
+            isAutoImportEnabled: true,
+        } as any);
+
+        expect(resolvePublicIdentifier).toHaveBeenCalledWith("someName");
+        expect(save).toHaveBeenCalledWith(
+            expect.objectContaining({
+                type: EConnectionType.RETROACHIEVEMENTS,
+                profileUserId: "test-user",
+                sourceUserId: "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+                sourceUsername: "CanonicalName",
+                isAutoImportEnabled: true,
+            }),
+        );
+        expect(registerJob).toHaveBeenCalledWith(
+            "test-user",
+            EConnectionType.RETROACHIEVEMENTS,
+        );
     });
 });
 

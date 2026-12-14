@@ -11,9 +11,16 @@ import { setCacheManager } from "../../utils/cacheable";
 import { SteamSyncService } from "../../sync/steam/steam-sync.service";
 import { generateChecksum } from "../../utils/checksum";
 import { EConnectionType } from "../../connection/connections.constants";
+import { UserPlaytimeSource } from "../playtime.constants";
 import { EGameExternalGameCategory } from "../../game/game-repository/game-repository.constants";
 import dayjs from "dayjs";
 import duration from "dayjs/plugin/duration";
+import { RETROACHIEVEMENTS_PLATFORM_IDS } from "../../sync/retroachievements/retroachievements-platforms";
+import { NINTENDO_PLATFORM_NAMES } from "../../sync/nintendo/nintendo-sync.types";
+import { psnPlatformName } from "../../sync/psn/psn-platform-name";
+
+const defined = (values: Array<string | undefined>) =>
+    [...new Set(values)].filter((value): value is string => value != null);
 
 dayjs.extend(duration);
 
@@ -61,6 +68,7 @@ test("playtime executes the registered handler and rejects missing capabilities"
         {} as any,
         {} as any,
         registry,
+        {} as any,
         {} as any,
         {} as any,
         {} as any,
@@ -114,6 +122,7 @@ test("a capped TitleHub response leaves previous playtime and queued achievement
         {} as any,
         {} as any,
         {} as any,
+        {} as any,
     );
     await expect(
         processor.updateXboxPlaytimeInfo({ data: { userId: "user" } } as any),
@@ -157,6 +166,7 @@ test("a late PSN library cannot reach playtime writes or achievement admission",
         {} as any,
         { addUserSyncJob: enqueue } as any,
         new ConnectionProviderRegistry(),
+        {} as any,
         {} as any,
         {} as any,
         {} as any,
@@ -206,6 +216,7 @@ it.each(["steam", "psn", "xbox"])(
             {} as any,
             {} as any,
             {} as any,
+            {} as any,
         );
         const updateProgress = jest.fn().mockResolvedValue(undefined);
         const job = {
@@ -246,6 +257,7 @@ test("legacy jobs never reach provider work", async () => {
         {} as any,
         {} as any,
         new ConnectionProviderRegistry(),
+        {} as any,
         {} as any,
         {} as any,
         {} as any,
@@ -339,6 +351,7 @@ test("Steam selection uses recent-list data for timestamp-free and Family Sharin
         {} as any,
         { addUserSyncJob: enqueue } as any,
         new ConnectionProviderRegistry(),
+        {} as any,
         {} as any,
         {} as any,
         {} as any,
@@ -467,6 +480,7 @@ test("PSN title progress fingerprints keep same-service communication IDs distin
         {} as any,
         {} as any,
         {} as any,
+        {} as any,
     );
     const job = { data: { userId: "user" }, updateProgress: jest.fn() } as any;
 
@@ -568,6 +582,7 @@ test("Xbox achievement selection follows title progress when playtime stats are 
         { getGamePlatformsMap: jest.fn().mockResolvedValue(new Map()) } as any,
         { addUserSyncJob: enqueue } as any,
         new ConnectionProviderRegistry(),
+        {} as any,
         {} as any,
         {} as any,
         {} as any,
@@ -722,6 +737,7 @@ test("PSN maps persist before one enqueue per concept and same-name titles stay 
         {} as any,
         {} as any,
         {} as any,
+        {} as any,
     );
 
     await processor.updatePsnPlaytimeInfo({
@@ -731,7 +747,13 @@ test("PSN maps persist before one enqueue per concept and same-name titles stay 
 
     expect(registerUnmappedGames).toHaveBeenCalledWith(
         category,
-        [{ sourceUid: "2", name: "Same display name" }],
+        [
+            {
+                sourceUid: "2",
+                name: "Same display name",
+                platforms: defined([psnPlatformName("ps4_game")]),
+            },
+        ],
         "user",
     );
     expect(upsertPsnMappings).toHaveBeenCalledWith(mappings[0]);
@@ -843,6 +865,7 @@ it.each(["steam", "xbox"])(
                 {} as any,
                 {} as any,
                 {} as any,
+                {} as any,
             );
             const job = {
                 data: { userId: "user" },
@@ -892,6 +915,7 @@ test("Steam editions sharing one game contribute once to its cumulative observat
         {} as any,
         { addUserSyncJob: jest.fn() } as any,
         new ConnectionProviderRegistry(),
+        {} as any,
         {} as any,
         {} as any,
         {} as any,
@@ -970,6 +994,7 @@ describe("Epic playtime", () => {
             } as any,
             {} as any,
             {} as any,
+            {} as any,
         );
         await processor.updateEpicPlaytimeInfo({
             data: { userId: "user" },
@@ -994,7 +1019,7 @@ describe("Epic playtime", () => {
         expect(saved[0].lastPlayedDate).toBeUndefined();
         expect(registerUnmappedGames).toHaveBeenCalledWith(
             EGameExternalGameCategory.EpicGamesNamespace,
-            [{ sourceUid: "other", name: "Other Game" }],
+            [{ sourceUid: "other", name: "Other Game", platforms: ["PC"] }],
             "user",
         );
     });
@@ -1008,7 +1033,7 @@ describe("Epic playtime", () => {
         expect(getCatalogTitle).not.toHaveBeenCalled();
         expect(registerUnmappedGames).toHaveBeenCalledWith(
             EGameExternalGameCategory.EpicGamesNamespace,
-            [{ sourceUid: "other", name: undefined }],
+            [{ sourceUid: "other", name: undefined, platforms: ["PC"] }],
             "user",
         );
     });
@@ -1069,6 +1094,7 @@ describe("Nintendo playtime", () => {
             new ConnectionProviderRegistry(),
             {} as any,
             { getPlayHistory: jest.fn().mockResolvedValue(entries) } as any,
+            {} as any,
             {} as any,
         );
         const result = await processor.updateNintendoPlaytimeInfo({
@@ -1133,7 +1159,13 @@ describe("Nintendo playtime", () => {
         expect(saveImported.mock.calls[0][0]).toEqual([]);
         expect(registerUnmappedGames).toHaveBeenCalledWith(
             1002,
-            [{ sourceUid: "Z", name: "Zed" }],
+            [
+                {
+                    sourceUid: "Z",
+                    name: "Zed",
+                    platforms: [NINTENDO_PLATFORM_NAMES.HAC],
+                },
+            ],
             "user",
         );
     });
@@ -1176,6 +1208,7 @@ describe("unmapped game registration", () => {
             {} as any,
             {} as any,
             {} as any,
+            {} as any,
         );
         return { processor, registerUnmappedGames };
     };
@@ -1199,8 +1232,8 @@ describe("unmapped game registration", () => {
         expect(registerUnmappedGames).toHaveBeenCalledWith(
             EGameExternalGameCategory.Steam,
             [
-                { sourceUid: "43", name: "Hollow Knight" },
-                { sourceUid: "44", name: undefined },
+                { sourceUid: "43", name: "Hollow Knight", platforms: ["PC"] },
+                { sourceUid: "44", name: undefined, platforms: ["PC"] },
             ],
             "user",
         );
@@ -1233,7 +1266,13 @@ describe("unmapped game registration", () => {
         expect(registerUnmappedGames).toHaveBeenCalledTimes(1);
         expect(registerUnmappedGames).toHaveBeenCalledWith(
             EGameExternalGameCategory.Microsoft,
-            [{ sourceUid: "orphan", name: "Halo Soundtrack" }],
+            [
+                {
+                    sourceUid: "orphan",
+                    name: "Halo Soundtrack",
+                    platforms: [],
+                },
+            ],
             "user",
         );
     });
@@ -1283,6 +1322,7 @@ describe("GOG playtime and achievement admission", () => {
             {} as any,
             {} as any,
             gog as any,
+            {} as any,
         );
         return { previous, playtimes, gog, queue, processor };
     };
@@ -1342,5 +1382,437 @@ describe("GOG playtime and achievement admission", () => {
         ).rejects.toThrow("missing time");
         expect(playtimes.saveImported).not.toHaveBeenCalled();
         expect(queue.addUserSyncJob).not.toHaveBeenCalled();
+    });
+});
+
+test("PSN unmapped concept registration reports the platforms of all its titles", async () => {
+    const registerUnmappedGames = jest.fn().mockResolvedValue(undefined);
+    const processor = new PlaytimeWatchProcessor(
+        batchPlaytimeFixture({
+            findOne: jest.fn().mockResolvedValue(undefined),
+            save: jest.fn(),
+        }) as any,
+        {
+            findOneByUserIdAndTypeOrFail: jest
+                .fn()
+                .mockResolvedValue({ sourceUserId: "account" }),
+        } as any,
+        {
+            getExternalGamesForSourceIds: jest.fn().mockResolvedValue([]),
+            registerUnmappedGames,
+        } as any,
+        {} as any,
+        {} as any,
+        {
+            getAllGames: jest.fn().mockResolvedValue([
+                {
+                    concept: { id: "7" },
+                    name: "Cross-gen",
+                    category: "ps4_game",
+                    firstPlayedDateTime: "2025-01-01T00:00:00Z",
+                    lastPlayedDateTime: "2026-10-20T00:00:00Z",
+                    playDuration: "PT1H",
+                    playCount: 1,
+                },
+                {
+                    concept: { id: "7" },
+                    name: "Cross-gen",
+                    category: "ps5_native_game",
+                    firstPlayedDateTime: "2025-01-01T00:00:00Z",
+                    lastPlayedDateTime: "2026-10-20T00:00:00Z",
+                    playDuration: "PT1H",
+                    playCount: 1,
+                },
+            ]),
+            getUserTrophyTitles: jest.fn().mockResolvedValue([]),
+        } as any,
+        {} as any,
+        {
+            getGamePlatformsMap: jest.fn().mockResolvedValue(new Map()),
+        } as any,
+        { addUserSyncJob: jest.fn() } as any,
+        new ConnectionProviderRegistry(),
+        {} as any,
+        {} as any,
+        {} as any,
+        {} as any,
+    );
+    await processor.updatePsnPlaytimeInfo({
+        data: { userId: "user" },
+        updateProgress: jest.fn(),
+    } as any);
+    expect(registerUnmappedGames).toHaveBeenCalledWith(
+        EGameExternalGameCategory.PlaystationStoreUs,
+        [
+            {
+                sourceUid: "7",
+                name: "Cross-gen",
+                platforms: defined([
+                    psnPlatformName("ps4_game"),
+                    psnPlatformName("ps5_native_game"),
+                ]),
+            },
+        ],
+        "user",
+    );
+});
+
+describe("RetroAchievements playtime", () => {
+    const entry = (overrides: object = {}) => ({
+        gameId: 1441,
+        title: "Sonic",
+        consoleId: 1,
+        consoleName: "Mega Drive",
+        maxPossible: 100,
+        numAwarded: 5,
+        numAwardedHardcore: 3,
+        lastAwardedAt: new Date("2026-12-01T10:20:30Z"),
+        ...overrides,
+    });
+
+    const build = ({
+        entries,
+        externalGames,
+        existing = new Map(),
+        recentlyPlayed = new Map(),
+        getGameProgress = jest.fn().mockResolvedValue({ playtimeSeconds: 0 }),
+        registerUnmappedGames = jest.fn().mockResolvedValue(undefined),
+        saveImported = jest.fn(),
+    }: any) => {
+        const enqueue = jest.fn();
+        const processor = new PlaytimeWatchProcessor(
+            {
+                findForImport: jest.fn().mockResolvedValue(existing),
+                saveImported,
+            } as any,
+            {
+                findOneByUserIdAndTypeOrFail: jest
+                    .fn()
+                    .mockResolvedValue({ sourceUserId: "ra-account" }),
+            } as any,
+            {
+                getExternalGamesForSourceIds: jest
+                    .fn()
+                    .mockResolvedValue(externalGames),
+                registerUnmappedGames,
+            } as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            { addUserSyncJob: enqueue } as any,
+            new ConnectionProviderRegistry(),
+            {} as any,
+            {} as any,
+            {} as any,
+            {
+                getLibrary: jest.fn().mockResolvedValue(entries),
+                getRecentlyPlayed: jest.fn().mockResolvedValue(recentlyPlayed),
+                getGameProgress,
+            } as any,
+        );
+        const updateProgress = jest.fn();
+        const job = { data: { userId: "user" }, updateProgress } as any;
+        return {
+            processor,
+            job,
+            enqueue,
+            getGameProgress,
+            registerUnmappedGames,
+            saveImported,
+            updateProgress,
+        };
+    };
+
+    it("fetches and saves a new game on its console platform and queues achievements before playtime", async () => {
+        const getGameProgress = jest
+            .fn()
+            .mockResolvedValue({ playtimeSeconds: 3600 });
+        const { processor, job, enqueue, saveImported, updateProgress } = build(
+            {
+                entries: [entry()],
+                externalGames: [
+                    { id: 900, uid: "1441", gameId: 500, name: "Sonic" },
+                ],
+                recentlyPlayed: new Map([
+                    [1441, new Date("2026-12-10T00:00:00Z")],
+                ]),
+                getGameProgress,
+            },
+        );
+
+        await processor.updateRetroAchievementsPlaytimeInfo(job);
+
+        expect(enqueue).toHaveBeenCalledWith(
+            "user",
+            900,
+            EConnectionType.RETROACHIEVEMENTS,
+            generateChecksum([5, 3, "2026-12-01T10:20:30.000Z", 100]),
+        );
+        expect(getGameProgress).toHaveBeenCalledWith("ra-account", 1441);
+        expect(saveImported).toHaveBeenCalledTimes(1);
+        expect(saveImported.mock.calls[0][0]).toEqual([
+            expect.objectContaining({
+                gameId: 500,
+                platformId: RETROACHIEVEMENTS_PLATFORM_IDS[1],
+                source: UserPlaytimeSource.RETROACHIEVEMENTS,
+                totalPlaytimeSeconds: 3600,
+                totalPlayCount: 0,
+                firstPlayedDate: undefined,
+                lastPlayedDate: new Date("2026-12-10T00:00:00Z"),
+                recentPlaytimeSeconds: undefined,
+            }),
+        ]);
+        expect(updateProgress).toHaveBeenCalledWith({ totalUpdatedGames: 1 });
+    });
+
+    it("makes no getGameProgress call for an unchanged game", async () => {
+        const platformId = RETROACHIEVEMENTS_PLATFORM_IDS[1];
+        const existing = new Map([
+            [
+                `500:${platformId}`,
+                {
+                    gameId: 500,
+                    platformId,
+                    totalPlaytimeSeconds: 3600,
+                    lastPlayedDate: new Date("2026-12-05T00:00:00Z"),
+                },
+            ],
+        ]);
+        const getGameProgress = jest.fn();
+        const { processor, job, enqueue, saveImported, updateProgress } = build(
+            {
+                entries: [entry()],
+                externalGames: [
+                    { id: 900, uid: "1441", gameId: 500, name: "Sonic" },
+                ],
+                existing,
+                recentlyPlayed: new Map([
+                    [1441, new Date("2026-12-01T00:00:00Z")],
+                ]),
+                getGameProgress,
+            },
+        );
+
+        await processor.updateRetroAchievementsPlaytimeInfo(job);
+
+        expect(getGameProgress).not.toHaveBeenCalled();
+        expect(saveImported).not.toHaveBeenCalled();
+        expect(enqueue).toHaveBeenCalledTimes(1);
+        expect(updateProgress).toHaveBeenCalledWith({ totalUpdatedGames: 0 });
+    });
+
+    it("fetches a stored game again when it was played after its stored date", async () => {
+        const platformId = RETROACHIEVEMENTS_PLATFORM_IDS[1];
+        const oldDate = new Date("2026-12-01T00:00:00Z");
+        const existing = new Map([
+            [
+                `500:${platformId}`,
+                {
+                    gameId: 500,
+                    platformId,
+                    totalPlaytimeSeconds: 3600,
+                    lastPlayedDate: oldDate,
+                    totalPlayCount: 4,
+                    firstPlayedDate: new Date("2025-01-01T00:00:00Z"),
+                },
+            ],
+        ]);
+        const getGameProgress = jest
+            .fn()
+            .mockResolvedValue({ playtimeSeconds: 5400 });
+        const { processor, job, saveImported } = build({
+            entries: [entry()],
+            externalGames: [
+                { id: 900, uid: "1441", gameId: 500, name: "Sonic" },
+            ],
+            existing,
+            recentlyPlayed: new Map([[1441, new Date("2026-12-10T00:00:00Z")]]),
+            getGameProgress,
+        });
+
+        await processor.updateRetroAchievementsPlaytimeInfo(job);
+
+        expect(getGameProgress).toHaveBeenCalledWith("ra-account", 1441);
+        expect(saveImported).toHaveBeenCalledWith(
+            [
+                expect.objectContaining({
+                    gameId: 500,
+                    platformId,
+                    totalPlaytimeSeconds: 5400,
+                    totalPlayCount: 4,
+                    firstPlayedDate: undefined,
+                    lastPlayedDate: new Date("2026-12-10T00:00:00Z"),
+                }),
+            ],
+            existing,
+        );
+    });
+
+    it("sums two RA games mapped to the same game and platform", async () => {
+        const getGameProgress = jest
+            .fn()
+            .mockImplementation(async (_ulid: string, gameId: number) => ({
+                playtimeSeconds: gameId === 1 ? 3600 : 1200,
+            }));
+        const { processor, job, enqueue, saveImported } = build({
+            entries: [
+                entry({ gameId: 1, title: "Sonic 1" }),
+                entry({ gameId: 2, title: "Sonic 2" }),
+            ],
+            externalGames: [
+                { id: 901, uid: "1", gameId: 500, name: "Sonic" },
+                { id: 902, uid: "2", gameId: 500, name: "Sonic" },
+            ],
+            getGameProgress,
+        });
+
+        await processor.updateRetroAchievementsPlaytimeInfo(job);
+
+        expect(saveImported).toHaveBeenCalledTimes(1);
+        expect(saveImported.mock.calls[0][0]).toEqual([
+            expect.objectContaining({
+                gameId: 500,
+                platformId: RETROACHIEVEMENTS_PLATFORM_IDS[1],
+                totalPlaytimeSeconds: 4800,
+            }),
+        ]);
+        expect(enqueue).toHaveBeenCalledTimes(2);
+    });
+
+    it("starts at most 150 playtime fetches per run and leaves the rest for the next refresh", async () => {
+        const entries = Array.from({ length: 151 }, (_, index) =>
+            entry({
+                gameId: 2000 + index,
+                title: `Game ${index}`,
+                lastAwardedAt: null,
+            }),
+        );
+        const externalGames = entries.map((item, index) => ({
+            id: 3000 + index,
+            uid: String(item.gameId),
+            gameId: 1000 + index,
+            name: item.title,
+        }));
+        const getGameProgress = jest
+            .fn()
+            .mockResolvedValue({ playtimeSeconds: 60 });
+        const { processor, job, saveImported, updateProgress } = build({
+            entries,
+            externalGames,
+            getGameProgress,
+        });
+
+        await processor.updateRetroAchievementsPlaytimeInfo(job);
+
+        expect(getGameProgress).toHaveBeenCalledTimes(150);
+        expect(saveImported).toHaveBeenCalledTimes(1);
+        const saved = saveImported.mock.calls[0][0];
+        expect(saved).toHaveLength(150);
+        expect(saved.map((row: any) => row.gameId)).not.toContain(1150);
+        expect(updateProgress).toHaveBeenCalledWith({ totalUpdatedGames: 150 });
+    });
+
+    it("saves fully fetched groups, rethrows a mid-run failure, and has already queued achievements", async () => {
+        const getGameProgress = jest
+            .fn()
+            .mockResolvedValueOnce({ playtimeSeconds: 120 })
+            .mockRejectedValueOnce(new Error("throttled"));
+        const existing = new Map();
+        const { processor, job, enqueue, saveImported } = build({
+            entries: [
+                entry({ gameId: 1, title: "First" }),
+                entry({ gameId: 2, title: "Second" }),
+            ],
+            externalGames: [
+                { id: 901, uid: "1", gameId: 500, name: "First" },
+                { id: 902, uid: "2", gameId: 501, name: "Second" },
+            ],
+            existing,
+            getGameProgress,
+        });
+
+        await expect(
+            processor.updateRetroAchievementsPlaytimeInfo(job),
+        ).rejects.toThrow("throttled");
+
+        expect(enqueue).toHaveBeenCalledTimes(2);
+        expect(saveImported).toHaveBeenCalledTimes(1);
+        expect(saveImported).toHaveBeenCalledWith(
+            [
+                expect.objectContaining({
+                    gameId: 500,
+                    totalPlaytimeSeconds: 120,
+                }),
+            ],
+            existing,
+        );
+    });
+
+    it("does not hide the original error when saving fetched rows is refused", async () => {
+        const getGameProgress = jest
+            .fn()
+            .mockResolvedValueOnce({ playtimeSeconds: 120 })
+            .mockRejectedValueOnce(new Error("throttled"));
+        const saveImported = jest
+            .fn()
+            .mockRejectedValue(new Error("attempt deadline exceeded"));
+        const { processor, job } = build({
+            entries: [
+                entry({ gameId: 1, title: "First" }),
+                entry({ gameId: 2, title: "Second" }),
+            ],
+            externalGames: [
+                { id: 901, uid: "1", gameId: 500, name: "First" },
+                { id: 902, uid: "2", gameId: 501, name: "Second" },
+            ],
+            getGameProgress,
+            saveImported,
+        });
+
+        await expect(
+            processor.updateRetroAchievementsPlaytimeInfo(job),
+        ).rejects.toThrow("throttled");
+    });
+
+    it("registers unmapped RA games with their console platform", async () => {
+        const registerUnmappedGames = jest.fn().mockResolvedValue(undefined);
+        const saveImported = jest.fn();
+        const { processor, job, getGameProgress, updateProgress } = build({
+            entries: [entry()],
+            externalGames: [],
+            registerUnmappedGames,
+            saveImported,
+        });
+
+        await processor.updateRetroAchievementsPlaytimeInfo(job);
+
+        expect(registerUnmappedGames).toHaveBeenCalledWith(
+            EGameExternalGameCategory.RetroAchievements,
+            [
+                {
+                    sourceUid: "1441",
+                    name: "Sonic",
+                    platforms: ["Mega Drive"],
+                },
+            ],
+            "user",
+        );
+        expect(getGameProgress).not.toHaveBeenCalled();
+        expect(saveImported).not.toHaveBeenCalled();
+        expect(updateProgress).toHaveBeenCalledWith({ totalUpdatedGames: 0 });
+    });
+
+    it("returns the empty outcome for an empty RA library", async () => {
+        const { processor, job, saveImported, updateProgress } = build({
+            entries: [],
+            externalGames: [],
+        });
+        await expect(
+            processor.updateRetroAchievementsPlaytimeInfo(job),
+        ).resolves.toEqual({ outcome: "empty" });
+        expect(saveImported).not.toHaveBeenCalled();
+        expect(updateProgress).toHaveBeenCalledWith({ totalUpdatedGames: 0 });
     });
 });

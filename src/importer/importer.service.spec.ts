@@ -36,6 +36,7 @@ function buildImporterService(
         nintendo?: any;
         gog?: any;
         amazon?: any;
+        retroAchievements?: any;
     } = {},
 ) {
     return new ImporterService(
@@ -63,6 +64,7 @@ function buildImporterService(
         overrides.nintendo ?? ({} as any),
         overrides.gog ?? ({} as any),
         overrides.amazon ?? ({} as any),
+        overrides.retroAchievements ?? ({} as any),
     );
 }
 
@@ -112,6 +114,7 @@ test("PSN discovery keeps first-source platform order and filters processed iden
         {} as any,
         {} as any,
         {} as any,
+        {} as any,
     );
     const [games, count] = await service.findUnprocessedEntries(
         "user",
@@ -151,6 +154,7 @@ test("discovery executes a registered handler without provider branches", async 
         {} as any,
         {} as any,
         {} as any,
+        {} as any,
     );
     const handler = jest.fn().mockResolvedValue([{ id: 1, gameId: 10 }]);
     registry.register({
@@ -181,6 +185,7 @@ test("candidate validation is restricted to the user's selected provider snapsho
         {} as any,
         {} as any,
         registry,
+        {} as any,
         {} as any,
         {} as any,
         {} as any,
@@ -247,6 +252,7 @@ test("snapshot binds discovery to the selected connection account", async () => 
         {} as any,
         {} as any,
         {} as any,
+        {} as any,
     );
     registry.register({
         ...registry.get("steam"),
@@ -300,6 +306,7 @@ test("listing filters the user's library before search and pagination and hydrat
         registry,
         { find: findLibrary } as any,
         { find: findGames } as any,
+        {} as any,
         {} as any,
         {} as any,
         {} as any,
@@ -376,6 +383,7 @@ test("shared matching returns processed entries only when marked entries are inc
         {} as any,
         {} as any,
         {} as any,
+        {} as any,
     );
     const ids = async (includeMarked: boolean) =>
         (
@@ -428,6 +436,7 @@ describe("Epic Games discovery", () => {
             {} as any,
             {} as any,
             {} as any,
+            {} as any,
         );
         return {
             service,
@@ -471,7 +480,7 @@ describe("Epic Games discovery", () => {
         expect(registerUnmappedGames).toHaveBeenCalledTimes(1);
         expect(registerUnmappedGames).toHaveBeenCalledWith(
             1001,
-            [{ sourceUid: "orphan", name: "Orphan Game" }],
+            [{ sourceUid: "orphan", name: "Orphan Game", platforms: ["PC"] }],
             "user",
         );
     });
@@ -490,7 +499,7 @@ describe("Epic Games discovery", () => {
         expect(getCatalogTitle).not.toHaveBeenCalled();
         expect(registerUnmappedGames).toHaveBeenCalledWith(
             1001,
-            [{ sourceUid: "orphan", name: undefined }],
+            [{ sourceUid: "orphan", name: undefined, platforms: ["PC"] }],
             "user",
         );
     });
@@ -541,6 +550,7 @@ describe("Nintendo discovery", () => {
             } as any,
             {} as any,
             {} as any,
+            {} as any,
         );
         return { service, registerUnmappedGames };
     };
@@ -575,8 +585,16 @@ describe("Nintendo discovery", () => {
         expect(registerUnmappedGames).toHaveBeenCalledWith(
             1002,
             [
-                { sourceUid: "B", name: "Name B" },
-                { sourceUid: "C", name: "Name C" },
+                {
+                    sourceUid: "B",
+                    name: "Name B",
+                    platforms: ["Nintendo Switch"],
+                },
+                {
+                    sourceUid: "C",
+                    name: "Name C",
+                    platforms: ["Nintendo Switch"],
+                },
             ],
             "user",
         );
@@ -620,6 +638,7 @@ describe("unmapped registration during discovery", () => {
             {} as any,
             {} as any,
             {} as any,
+            {} as any,
         );
         return { service, registerUnmappedGames };
     };
@@ -642,8 +661,8 @@ describe("unmapped registration during discovery", () => {
         expect(registerUnmappedGames).toHaveBeenCalledWith(
             EGameExternalGameCategory.Steam,
             [
-                { sourceUid: "1", name: "Hollow Knight" },
-                { sourceUid: "2", name: undefined },
+                { sourceUid: "1", name: "Hollow Knight", platforms: ["PC"] },
+                { sourceUid: "2", name: undefined, platforms: ["PC"] },
             ],
             "user",
         );
@@ -670,7 +689,7 @@ describe("unmapped registration during discovery", () => {
         expect(registerUnmappedGames).toHaveBeenCalledTimes(1);
         expect(registerUnmappedGames).toHaveBeenCalledWith(
             EGameExternalGameCategory.PlaystationStoreUs,
-            [{ sourceUid: "7", name: "Bloodborne" }],
+            [{ sourceUid: "7", name: "Bloodborne", platforms: ["PS4"] }],
             "user",
         );
     });
@@ -689,9 +708,272 @@ describe("unmapped registration during discovery", () => {
         expect(registerUnmappedGames).toHaveBeenCalledTimes(1);
         expect(registerUnmappedGames).toHaveBeenCalledWith(
             EGameExternalGameCategory.Microsoft,
-            [{ sourceUid: "p1", name: "Halo" }],
+            [{ sourceUid: "p1", name: "Halo", platforms: [] }],
             "user",
         );
+    });
+});
+
+describe("PSN multi-platform unmapped concepts", () => {
+    it("reports every mapped platform of one concept once in encounter order", async () => {
+        const registerUnmappedGames = jest.fn();
+        const service = new ImporterService(
+            { findBy: jest.fn().mockResolvedValue([]) } as any,
+            { findBy: jest.fn().mockResolvedValue([]) } as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            {
+                getExternalGamesForSourceIds: jest.fn().mockResolvedValue([]),
+                registerUnmappedGames,
+            } as any,
+            {
+                getAllGames: jest.fn().mockResolvedValue([
+                    {
+                        concept: { id: 7 },
+                        name: "Cross-gen",
+                        category: "ps4_game",
+                    },
+                    {
+                        concept: { id: 7 },
+                        name: "Cross-gen",
+                        category: "ps5_native_game",
+                    },
+                    {
+                        concept: { id: 7 },
+                        name: "Cross-gen",
+                        category: "ps4_game",
+                    },
+                    {
+                        concept: { id: 7 },
+                        name: "Cross-gen",
+                        category: "pspc_game",
+                    },
+                    {
+                        concept: { id: 8 },
+                        name: "Unknown category",
+                        category: "ps3_game",
+                    },
+                ]),
+            } as any,
+            {} as any,
+            {
+                getGamePlatformsMap: jest.fn().mockResolvedValue(new Map()),
+            } as any,
+            new ConnectionProviderRegistry(),
+            {} as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            {} as any,
+        );
+        await service.findProviderCandidates(
+            "user",
+            EImporterSource.PSN,
+            false,
+            "account",
+        );
+        expect(registerUnmappedGames).toHaveBeenCalledWith(
+            EGameExternalGameCategory.PlaystationStoreUs,
+            [
+                {
+                    sourceUid: "7",
+                    name: "Cross-gen",
+                    platforms: ["PS4", "PS5", "PC"],
+                },
+                { sourceUid: "8", name: "Unknown category" },
+            ],
+            "user",
+        );
+    });
+});
+
+describe("RetroAchievements discovery", () => {
+    const entry = (overrides: object = {}) => ({
+        gameId: 1441,
+        title: "Sonic",
+        consoleId: 1,
+        consoleName: "Mega Drive",
+        maxPossible: 100,
+        numAwarded: 5,
+        numAwardedHardcore: 3,
+        lastAwardedAt: new Date("2026-12-01T10:20:30.000Z"),
+        ...overrides,
+    });
+    const build = (
+        entries: ReturnType<typeof entry>[],
+        mapped: any[],
+        failure?: Error,
+        marked: { processed?: number[]; ignored?: number[] } = {},
+    ) => {
+        const registerUnmappedGames = jest.fn();
+        const getExternalGamesForSourceIds = jest
+            .fn()
+            .mockResolvedValue(mapped);
+        const getLibrary = failure
+            ? jest.fn().mockRejectedValue(failure)
+            : jest.fn().mockResolvedValue(entries);
+        const connections = {
+            findOneByUserIdAndTypeOrFail: jest.fn(
+                async (_userId: string, type: string) => ({
+                    sourceUserId: "ra-account",
+                    type,
+                }),
+            ),
+        };
+        const service = new ImporterService(
+            {
+                findBy: jest.fn().mockResolvedValue(
+                    (marked.processed ?? []).map((id) => ({
+                        gameExternalGameId: id,
+                    })),
+                ),
+            } as any,
+            {
+                findBy: jest.fn().mockResolvedValue(
+                    (marked.ignored ?? []).map((id) => ({
+                        gameExternalGameId: id,
+                    })),
+                ),
+            } as any,
+            {} as any,
+            connections as any,
+            {} as any,
+            { getExternalGamesForSourceIds, registerUnmappedGames } as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            new ConnectionProviderRegistry(),
+            {} as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            { getLibrary } as any,
+        );
+        const discover = (includeMarked = false, sourceUserId?: string) =>
+            service.findProviderCandidates(
+                "user",
+                EImporterSource.RETROACHIEVEMENTS,
+                includeMarked,
+                sourceUserId,
+            );
+        return {
+            service,
+            discover,
+            getLibrary,
+            connections,
+            registerUnmappedGames,
+            getExternalGamesForSourceIds,
+        };
+    };
+
+    it("lists candidates with console platform and last played metadata", async () => {
+        const { discover, getLibrary, connections } = build(
+            [
+                entry(),
+                entry({
+                    gameId: 2,
+                    title: "No awards",
+                    consoleId: 102,
+                    consoleName: "Standalone (PC)",
+                    lastAwardedAt: null,
+                }),
+            ],
+            [
+                { id: 11, gameId: 101, uid: "1441" },
+                { id: 12, gameId: 102, uid: "2" },
+            ],
+        );
+        const items = await discover();
+        expect(items).toMatchObject([
+            {
+                id: 11,
+                gameId: 101,
+                preferredPlatformId: 29,
+                lastPlayedAt: "2026-12-01T10:20:30.000Z",
+            },
+            {
+                id: 12,
+                gameId: 102,
+                preferredPlatformId: 6,
+                lastPlayedAt: null,
+            },
+        ]);
+        expect(items.map((item) => item.playtimeMinutes)).toEqual([
+            undefined,
+            undefined,
+        ]);
+        expect(getLibrary).toHaveBeenCalledWith("ra-account");
+        expect(connections.findOneByUserIdAndTypeOrFail).toHaveBeenCalledWith(
+            "user",
+            EConnectionType.RETROACHIEVEMENTS,
+        );
+    });
+
+    it("filters processed and ignored entries through the shared path", async () => {
+        const { discover, getExternalGamesForSourceIds } = build(
+            [entry({ gameId: 1 }), entry({ gameId: 2 }), entry({ gameId: 3 })],
+            [
+                { id: 1, gameId: 11, uid: "1" },
+                { id: 2, gameId: 12, uid: "2" },
+                { id: 3, gameId: 13, uid: "3" },
+            ],
+            undefined,
+            { processed: [1], ignored: [2] },
+        );
+        expect((await discover()).map((item) => item.id)).toEqual([3]);
+        expect((await discover(true)).map((item) => item.id)).toEqual([
+            1, 2, 3,
+        ]);
+        expect(getExternalGamesForSourceIds).toHaveBeenCalledWith(
+            ["1", "2", "3"],
+            EGameExternalGameCategory.RetroAchievements,
+            true,
+        );
+    });
+
+    it("registers unmapped games with their title and console", async () => {
+        const { discover, registerUnmappedGames } = build(
+            [
+                entry(),
+                entry({
+                    gameId: 2,
+                    title: "No console name",
+                    consoleName: "",
+                }),
+            ],
+            [],
+        );
+        await discover();
+        expect(registerUnmappedGames).toHaveBeenCalledWith(
+            EGameExternalGameCategory.RetroAchievements,
+            [
+                {
+                    sourceUid: "1441",
+                    name: "Sonic",
+                    platforms: ["Mega Drive"],
+                },
+                { sourceUid: "2", name: "No console name" },
+            ],
+            "user",
+        );
+    });
+
+    it("reports an unavailable server key as a service error, not a private library", async () => {
+        const { discover } = build(
+            [],
+            [],
+            new ProviderSyncError("unavailable", "key missing"),
+        );
+        const error = await discover().catch((caught) => caught);
+        expect(error).not.toBeInstanceOf(BadRequestException);
+        expect(error.getStatus()).toBe(503);
+        expect(error.message).toBe("RetroAchievements is unavailable.");
+        expect(error.message).not.toMatch(/private/i);
     });
 });
 
@@ -728,6 +1010,7 @@ describe("GOG discovery", () => {
             {} as any,
             {} as any,
             gog as any,
+            {} as any,
             {} as any,
         );
         return { service, matched, gog };
@@ -812,6 +1095,7 @@ describe("Amazon Games discovery", () => {
             {} as any,
             {} as any,
             amazon as any,
+            {} as any,
         );
         return { service, matched, registerUnmappedGames, amazon };
     };
@@ -873,8 +1157,12 @@ describe("Amazon Games discovery", () => {
         expect(registerUnmappedGames).toHaveBeenCalledWith(
             EGameExternalGameCategory.AmazonAdg,
             [
-                { sourceUid: product("d"), name: "DIRT 5" },
-                { sourceUid: product("e"), name: undefined },
+                {
+                    sourceUid: product("d"),
+                    name: "DIRT 5",
+                    platforms: ["PC"],
+                },
+                { sourceUid: product("e"), name: undefined, platforms: ["PC"] },
             ],
             "owner",
         );
@@ -902,6 +1190,15 @@ test("Amazon Games maps to the amazongames importer source", () => {
     );
     expect(importerToConnectionSource(EImporterSource.AMAZON_GAMES)).toBe(
         EConnectionType.AMAZON_GAMES,
+    );
+});
+
+test("RetroAchievements maps to the retroachievements importer source", () => {
+    expect(connectionToImporterSource(EConnectionType.RETROACHIEVEMENTS)).toBe(
+        EImporterSource.RETROACHIEVEMENTS,
+    );
+    expect(importerToConnectionSource(EImporterSource.RETROACHIEVEMENTS)).toBe(
+        EConnectionType.RETROACHIEVEMENTS,
     );
 });
 

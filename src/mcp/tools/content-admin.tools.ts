@@ -236,6 +236,7 @@ const externalGameCategory = z.enum([
     "NintendoTitleId",
     "Gog",
     "AmazonAdg",
+    "RetroAchievements",
 ]);
 
 /** Maps snake_case tool fields onto the existing request DTOs, so REST rules are not copied. */
