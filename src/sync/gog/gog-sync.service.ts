@@ -235,7 +235,11 @@ export class GogSyncService {
         if (!ids.length) return;
         const category = EGameExternalGameCategory.Gog;
         const named = await externalGames.findNamedUnmappedUids(category, ids);
-        const entries: { sourceUid: string; name?: string }[] = [];
+        const entries: {
+            sourceUid: string;
+            name?: string;
+            platforms: string[];
+        }[] = [];
         for (const id of ids) {
             assertPlayerSyncActive();
             let name: string | undefined;
@@ -262,7 +266,7 @@ export class GogSyncService {
                     /* Optional metadata must not suppress an unmapped registration. */
                 }
             }
-            entries.push({ sourceUid: id, name });
+            entries.push({ sourceUid: id, name, platforms: ["PC"] });
         }
         assertPlayerSyncActive();
         await externalGames.registerUnmappedGames(category, entries, userId);

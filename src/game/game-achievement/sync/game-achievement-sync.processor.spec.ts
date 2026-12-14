@@ -10,8 +10,10 @@ import { EGameExternalGameCategory } from "../../game-repository/game-repository
 import {
     GAME_ACHIEVEMENT_GOG_JOB_NAME,
     GAME_ACHIEVEMENT_PLAYSTATION_JOB_NAME,
+    GAME_ACHIEVEMENT_RETROACHIEVEMENTS_JOB_NAME,
     GAME_ACHIEVEMENT_STEAM_JOB_NAME,
 } from "./game-achievement-sync.constants";
+import { EConnectionType } from "../../../connection/connections.constants";
 import { ProviderSyncError } from "../../../sync/provider-sync.error";
 import { UnsupportedGameAchievementSourceError } from "../game-achievement.errors";
 import {
@@ -603,6 +605,72 @@ describe("GOG achievement job identity", () => {
         ).resolves.toEqual({ outcome: "stale-skip" });
         expect(catalogue.findAllByExternalGameIdForSync).not.toHaveBeenCalled();
     });
+});
+
+describe("RetroAchievements achievement job identity", () => {
+    const job = (owner: ReturnType<typeof playerOwner>) =>
+        ({
+            name: GAME_ACHIEVEMENT_RETROACHIEVEMENTS_JOB_NAME,
+            data: { userId: "user", externalGameId: 1, owner },
+            attemptsMade: 0,
+            opts: { attempts: 5 },
+        }) as any;
+
+    it("accepts a RetroAchievements owner and runs the sync", async () => {
+        const state = playerStateFixture();
+        const findAllByExternalGameIdForSync = jest.fn().mockResolvedValue([]);
+        const fetchObtainedByExternalGameId = jest.fn().mockResolvedValue([]);
+        const processor = new GameAchievementSyncProcessor(
+            {
+                warmCatalog: jest.fn(),
+                findAllByExternalGameIdForSync,
+            } as any,
+            {
+                fetchObtainedByExternalGameId,
+                persistObtainedAchievements: jest.fn().mockResolvedValue([]),
+            } as any,
+            { save: jest.fn(), publish: jest.fn() } as any,
+            { updateGameCompletionStatus: jest.fn() } as any,
+            state as any,
+            localDataSource() as any,
+        );
+
+        await expect(
+            processor.process(
+                job(playerOwner("user", EConnectionType.RETROACHIEVEMENTS, 1)),
+            ),
+        ).resolves.toBe("empty");
+        expect(fetchObtainedByExternalGameId).toHaveBeenCalledWith("user", 1);
+        expect(findAllByExternalGameIdForSync).toHaveBeenCalledWith(1, "user");
+    });
+
+    it.each([
+        EConnectionType.XBOX,
+        EConnectionType.STEAM,
+        EConnectionType.GOG,
+        EConnectionType.PSN,
+    ])(
+        "rejects a RetroAchievements job whose owner source is %s",
+        async (source) => {
+            const findAllByExternalGameIdForSync = jest.fn();
+            const processor = new GameAchievementSyncProcessor(
+                {
+                    warmCatalog: jest.fn(),
+                    findAllByExternalGameIdForSync,
+                } as any,
+                {} as any,
+                {} as any,
+                {} as any,
+                playerStateFixture() as any,
+                {} as any,
+            );
+
+            await expect(
+                processor.process(job(playerOwner("user", source, 1))),
+            ).rejects.toThrow("Invalid achievement job identity");
+            expect(findAllByExternalGameIdForSync).not.toHaveBeenCalled();
+        },
+    );
 });
 
 describe("achievement guild contract evaluation hook", () => {

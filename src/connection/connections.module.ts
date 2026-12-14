@@ -12,6 +12,8 @@ import { UserConnectionCredential } from "./entity/user-connection-credential.en
 import { SteamSyncModule } from "../sync/steam/steam-sync.module";
 import { SteamConnectionAuthProvider } from "../sync/steam/steam-connection-auth.provider";
 import { PsnSyncModule } from "../sync/psn/psn-sync.module";
+import { RetroAchievementsSyncModule } from "../sync/retroachievements/retroachievements-sync.module";
+import { RetroAchievementsSyncService } from "../sync/retroachievements/retroachievements-sync.service";
 import { PlaytimeModule } from "../playtime/playtime.module";
 import { PlaytimeWatchModule } from "../playtime/watch/playtime-watch.module";
 import { XboxSyncModule } from "../sync/xbox/xbox-sync.module";
@@ -51,6 +53,7 @@ import type { OnModuleInit } from "@nestjs/common";
         ]),
         SteamSyncModule,
         PsnSyncModule,
+        RetroAchievementsSyncModule,
         PlaytimeModule,
         XboxSyncModule,
         EpicSyncModule,
@@ -85,6 +88,7 @@ export class ConnectionsModule implements OnModuleInit {
         private readonly epicAuth: EpicConnectionAuthProvider,
         private readonly nintendoAuth: NintendoConnectionAuthProvider,
         private readonly psnSync: PsnSyncService,
+        private readonly retroAchievementsSync: RetroAchievementsSyncService,
         private readonly gogAuth: GogConnectionAuthProvider,
         private readonly amazonAuth: AmazonConnectionAuthProvider,
     ) {}
@@ -98,6 +102,18 @@ export class ConnectionsModule implements OnModuleInit {
         this.registry.registerAuthStrategy(EConnectionType.PSN, {
             resolvePublicIdentifier: async (identifier) => {
                 const user = await this.psnSync.resolveUserInfo(identifier);
+                return {
+                    sourceUserId: user.userId,
+                    sourceUsername: user.username,
+                };
+            },
+        });
+        this.registry.registerAuthStrategy(EConnectionType.RETROACHIEVEMENTS, {
+            resolvePublicIdentifier: async (identifier) => {
+                const user =
+                    await this.retroAchievementsSync.resolveUserInfo(
+                        identifier,
+                    );
                 return {
                     sourceUserId: user.userId,
                     sourceUsername: user.username,

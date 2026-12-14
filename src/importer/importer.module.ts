@@ -21,6 +21,7 @@ import { ImporterBatchEffectsService } from "./importer-batch-effects.service";
 import { ImporterBatchEffect } from "./entity/importer-batch-effect.entity";
 import { EpicSyncModule } from "../sync/epic/epic-sync.module";
 import { NintendoSyncModule } from "../sync/nintendo/nintendo-sync.module";
+import { RetroAchievementsSyncModule } from "../sync/retroachievements/retroachievements-sync.module";
 import { ActivitiesQueueModule } from "../activities/activities-queue/activities-queue.module";
 import { AchievementsModule } from "../achievements/achievements.module";
 
@@ -41,6 +42,7 @@ import { AchievementsModule } from "../achievements/achievements.module";
         forwardRef(() => AmazonSyncModule),
         EpicSyncModule,
         NintendoSyncModule,
+        RetroAchievementsSyncModule,
         ExternalGameModule,
         GameRepositoryModule,
         CollectionsEntriesModule,

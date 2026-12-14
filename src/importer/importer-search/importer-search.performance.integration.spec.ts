@@ -82,6 +82,7 @@ describe("importer queue search", () => {
             {} as any,
             {} as any,
             {} as any,
+            {} as any,
         );
         // Provider mappings carry no name, like Epic namespaces; only the catalog can match.
         registry.register({

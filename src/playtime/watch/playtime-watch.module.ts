@@ -16,9 +16,9 @@ import { ExternalGameModule } from "../../game/external-game/external-game.modul
 import { XboxSyncModule } from "../../sync/xbox/xbox-sync.module";
 import { EpicSyncModule } from "../../sync/epic/epic-sync.module";
 import { NintendoSyncModule } from "../../sync/nintendo/nintendo-sync.module";
+import { RetroAchievementsSyncModule } from "../../sync/retroachievements/retroachievements-sync.module";
 import { seconds } from "@nestjs/throttler";
 import { GameRepositoryModule } from "../../game/game-repository/game-repository.module";
-import { GameAchievementModule } from "../../game/game-achievement/game-achievement.module";
 import { GameAchievementSyncModule } from "../../game/game-achievement/sync/game-achievement-sync.module";
 
 @Module({
@@ -44,6 +44,7 @@ import { GameAchievementSyncModule } from "../../game/game-achievement/sync/game
         forwardRef(() => GogSyncModule),
         EpicSyncModule,
         NintendoSyncModule,
+        RetroAchievementsSyncModule,
         GameRepositoryModule,
         GameAchievementSyncModule,
     ],

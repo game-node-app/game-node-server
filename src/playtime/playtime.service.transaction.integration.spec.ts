@@ -582,6 +582,7 @@ describe("playtime observation transaction on disposable MySQL", () => {
                         {} as any,
                         {} as any,
                         {} as any,
+                        {} as any,
                     );
                     for (let attempt = 0; attempt < 2; attempt++) {
                         await processor.updateXboxPlaytimeInfo({

@@ -19,6 +19,7 @@ export class UnmappedExternalGameDto {
     sourceUid: string;
     category: EGameExternalGameCategory;
     name: string | null;
+    platforms: string | null;
     ownerCount: number;
 }
 

@@ -9,6 +9,7 @@ import { ExternalGameService } from "../external-game/external-game.service";
 import { SteamSyncService } from "../../sync/steam/steam-sync.service";
 import { PsnSyncService } from "../../sync/psn/psn-sync.service";
 import { XboxSyncService } from "../../sync/xbox/xbox-sync.service";
+import { RetroAchievementsSyncService } from "../../sync/retroachievements/retroachievements-sync.service";
 import { ConnectionsService } from "../../connection/connections.service";
 import { EGameExternalGameCategory } from "../game-repository/game-repository.constants";
 import dayjs from "dayjs";
@@ -56,6 +57,8 @@ export class GameObtainedAchievementService {
         private readonly gogSyncService: GogSyncService,
         @Optional()
         private readonly guildQueueService?: GuildQueueService,
+        @Optional()
+        private readonly retroAchievementsSyncService?: RetroAchievementsSyncService,
     ) {
         providerRegistry.registerSyncHandlers(EConnectionType.GOG, {
             fetchObtainedAchievements: (userId, game) =>
@@ -73,6 +76,13 @@ export class GameObtainedAchievementService {
             fetchObtainedAchievements: (userId, game) =>
                 this.fetchXbox(userId, game),
         });
+        providerRegistry.registerSyncHandlers(
+            EConnectionType.RETROACHIEVEMENTS,
+            {
+                fetchObtainedAchievements: (userId, game) =>
+                    this.fetchRetroAchievements(userId, game),
+            },
+        );
     }
 
     /**
@@ -124,6 +134,33 @@ export class GameObtainedAchievementService {
                 item.date_unlocked === null
                     ? null
                     : new Date(item.date_unlocked),
+        }));
+    }
+
+    private async fetchRetroAchievements(
+        userId: string,
+        externalGame: GameExternalGame,
+    ): Promise<GameObtainedAchievementDto[]> {
+        const connection = await this.connectionsService.findOneByUserIdAndType(
+            userId,
+            EConnectionType.RETROACHIEVEMENTS,
+        );
+        if (!connection)
+            throw new ProviderSyncError(
+                "unavailable",
+                "No RetroAchievements connection for achievement sync",
+            );
+        const game = await this.retroAchievementsSyncService!.getGameProgress(
+            connection.sourceUserId,
+            externalGame.uid,
+        );
+        return game.achievements.map((item) => ({
+            externalId: item.id,
+            externalGameId: externalGame.id,
+            gameId: externalGame.gameId,
+            source: EGameExternalGameCategory.RetroAchievements,
+            isObtained: item.obtainedAt !== null,
+            obtainedAt: item.obtainedAt,
         }));
     }
 

@@ -27,3 +27,17 @@ test("existing categories keep their helpers", () => {
         "https://store.steampowered.com/app/412020",
     );
 });
+
+test("RetroAchievements has icon, names and a store URL", () => {
+    const category = EGameExternalGameCategory.RetroAchievements;
+    expect(getIconNameForExternalGameCategory(category)).toBe(
+        "retroachievements",
+    );
+    expect(getStoreNameForExternalGameCategory(category)).toBe(
+        "RetroAchievements",
+    );
+    expect(getStoreAbbreviatedNameForExternalGameCategory(category)).toBe("RA");
+    expect(storeUrl(category, "1441")).toBe(
+        "https://retroachievements.org/game/1441",
+    );
+});

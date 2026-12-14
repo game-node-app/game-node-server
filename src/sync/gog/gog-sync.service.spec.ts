@@ -275,8 +275,8 @@ it("keeps curation registration when optional names fail and avoids refetching k
     expect(external.registerUnmappedGames).toHaveBeenCalledWith(
         5,
         [
-            { sourceUid: "1", name: undefined },
-            { sourceUid: "2", name: undefined },
+            { sourceUid: "1", name: undefined, platforms: ["PC"] },
+            { sourceUid: "2", name: undefined, platforms: ["PC"] },
         ],
         "owner",
     );
@@ -297,7 +297,7 @@ it("uses verified matching product metadata and excludes confirmed non-games", a
     ]);
     expect(external.registerUnmappedGames).toHaveBeenCalledWith(
         5,
-        [{ sourceUid: "1", name: "Game" }],
+        [{ sourceUid: "1", name: "Game", platforms: ["PC"] }],
         "owner",
     );
 });

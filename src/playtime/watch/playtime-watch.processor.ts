@@ -29,7 +29,14 @@ import { CreateUserPlaytimeDto } from "../dto/create-user-playtime.dto";
 import { XboxSyncService } from "../../sync/xbox/xbox-sync.service";
 import { EpicSyncService } from "../../sync/epic/epic-sync.service";
 import { NintendoSyncService } from "../../sync/nintendo/nintendo-sync.service";
-import { NINTENDO_PLATFORM_IDS } from "../../sync/nintendo/nintendo-sync.types";
+import {
+    NINTENDO_PLATFORM_IDS,
+    NINTENDO_PLATFORM_NAMES,
+} from "../../sync/nintendo/nintendo-sync.types";
+import { RetroAchievementsSyncService } from "../../sync/retroachievements/retroachievements-sync.service";
+import { RETROACHIEVEMENTS_PLATFORM_IDS } from "../../sync/retroachievements/retroachievements-platforms";
+import type { RetroAchievementsProgressEntry } from "../../sync/retroachievements/retroachievements-sync.types";
+import { psnPlatformName } from "../../sync/psn/psn-platform-name";
 import { registerUnmappedEpicNamespaces } from "../../sync/epic/register-unmapped-epic-namespaces";
 import { ExternalGameMappingsService } from "../../game/external-game/external-game-mappings.service";
 import * as process from "process";
@@ -42,6 +49,9 @@ import type {
     PlaytimeWatchJob,
     PlaytimeWatchJobProgress,
 } from "./playtime-watch.constants";
+
+// shortcut: 150 playtime calls per run keeps a sync within the attempt deadline; raise when larger libraries need one refresh.
+const MAX_RETROACHIEVEMENTS_PLAYTIME_CALLS = 150;
 
 @Processor(PLAYTIME_WATCH_QUEUE_NAME, {
     concurrency: 1,
@@ -70,6 +80,7 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
         private readonly epicSyncService: EpicSyncService,
         private readonly nintendoSyncService: NintendoSyncService,
         private readonly gogSyncService: GogSyncService,
+        private readonly retroAchievementsSyncService: RetroAchievementsSyncService,
     ) {
         super();
         registry.registerSyncHandlers(EConnectionType.STEAM, {
@@ -89,6 +100,10 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
         });
         registry.registerSyncHandlers(EConnectionType.NINTENDO, {
             fetchPlaytime: (job) => this.updateNintendoPlaytimeInfo(job),
+        });
+        registry.registerSyncHandlers(EConnectionType.RETROACHIEVEMENTS, {
+            fetchPlaytime: (job) =>
+                this.updateRetroAchievementsPlaytimeInfo(job),
         });
     }
 
@@ -206,6 +221,7 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
                 .map((sourceUid) => ({
                     sourceUid,
                     name: steamNames.get(sourceUid),
+                    platforms: ["PC"],
                 })),
             userId,
         );
@@ -372,6 +388,9 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
         const psnNames = new Map(
             userGames.map((item) => [`${item.concept.id}`, item.name]),
         );
+        const groupedByConcept = Map.groupBy(userGames, (item) =>
+            String(item.concept.id),
+        );
         assertPlayerSyncActive();
         await this.externalGameService
             .registerUnmappedGames(
@@ -381,14 +400,21 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
                     .map((sourceUid) => ({
                         sourceUid,
                         name: psnNames.get(sourceUid),
+                        platforms: [
+                            ...new Set(
+                                (groupedByConcept.get(sourceUid) ?? [])
+                                    .map((item) =>
+                                        psnPlatformName(item.category),
+                                    )
+                                    .filter(
+                                        (name): name is string => name != null,
+                                    ),
+                            ),
+                        ],
                     })),
                 userId,
             )
             .catch((err) => this.logger.error(err));
-
-        const groupedByConcept = Map.groupBy(userGames, (item) =>
-            String(item.concept.id),
-        );
         const platformsMap =
             await this.gameRepositoryService.getGamePlatformsMap(
                 "abbreviation",
@@ -522,6 +548,9 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
         const xboxNames = new Map(
             allGames.map((game) => [game.productId, game.name]),
         );
+        const xboxDevices = new Map(
+            allGames.map((game) => [game.productId, game.devices]),
+        );
         assertPlayerSyncActive();
         await this.externalGameService.registerUnmappedGames(
             EGameExternalGameCategory.Microsoft,
@@ -530,6 +559,7 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
                 .map((sourceUid) => ({
                     sourceUid,
                     name: xboxNames.get(sourceUid),
+                    platforms: xboxDevices.get(sourceUid),
                 })),
             userId,
         );
@@ -835,6 +865,16 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
                         (entry) =>
                             entry.titleId === sourceUid && entry.titleName,
                     )?.titleName,
+                    platforms: [
+                        ...new Set(
+                            entries
+                                .filter((entry) => entry.titleId === sourceUid)
+                                .map(
+                                    (entry) =>
+                                        NINTENDO_PLATFORM_NAMES[entry.platform],
+                                ),
+                        ),
+                    ],
                 })),
                 userId,
             );
@@ -903,6 +943,202 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
 
         job.updateProgress({
             totalUpdatedGames: combined.size,
+        } satisfies PlaytimeWatchJobProgress);
+    }
+
+    async updateRetroAchievementsPlaytimeInfo(job: Job<PlaytimeWatchJob>) {
+        const userId = job.data.userId;
+
+        const connection =
+            await this.connectionsService.findOneByUserIdAndTypeOrFail(
+                userId,
+                EConnectionType.RETROACHIEVEMENTS,
+            );
+
+        const entries = await this.retroAchievementsSyncService.getLibrary(
+            connection.sourceUserId,
+        );
+        recordPlayerSyncStats({ gamesSeen: entries.length });
+        if (entries.length === 0) {
+            job.updateProgress({ totalUpdatedGames: 0 });
+            return { outcome: "empty" as const };
+        }
+
+        const sourceUids = entries.map((entry) => String(entry.gameId));
+        const externalGames =
+            await this.externalGameService.getExternalGamesForSourceIds(
+                sourceUids,
+                EGameExternalGameCategory.RetroAchievements,
+            );
+        const mappedUids = new Set(externalGames.map((game) => game.uid));
+        const entryBySourceUid = new Map(
+            entries.map((entry) => [String(entry.gameId), entry]),
+        );
+        assertPlayerSyncActive();
+        await this.externalGameService.registerUnmappedGames(
+            EGameExternalGameCategory.RetroAchievements,
+            sourceUids
+                .filter((uid) => !mappedUids.has(uid))
+                .map((sourceUid) => ({
+                    sourceUid,
+                    name: entryBySourceUid.get(sourceUid)?.title,
+                    platforms: [entryBySourceUid.get(sourceUid)!.consoleName],
+                })),
+            userId,
+        );
+
+        for (const externalGame of externalGames) {
+            const entry = entryBySourceUid.get(externalGame.uid);
+            if (!entry) continue;
+            assertPlayerSyncActive();
+            await this.gameAchievementSyncQueueService.addUserSyncJob(
+                userId,
+                externalGame.id,
+                EConnectionType.RETROACHIEVEMENTS,
+                generateChecksum([
+                    entry.numAwarded,
+                    entry.numAwardedHardcore,
+                    entry.lastAwardedAt?.toISOString() ?? null,
+                    entry.maxPossible,
+                ]),
+            );
+        }
+
+        const recentlyPlayed =
+            await this.retroAchievementsSyncService.getRecentlyPlayed(
+                connection.sourceUserId,
+            );
+
+        const groups = new Map<
+            string,
+            {
+                key: string;
+                gameId: number;
+                platformId: number;
+                entries: Map<number, RetroAchievementsProgressEntry>;
+            }
+        >();
+        for (const externalGame of externalGames) {
+            const entry = entryBySourceUid.get(externalGame.uid);
+            if (!entry) continue;
+            const platformId = RETROACHIEVEMENTS_PLATFORM_IDS[entry.consoleId];
+            if (platformId == undefined) continue;
+            const key = `${externalGame.gameId}:${platformId}`;
+            let group = groups.get(key);
+            if (!group) {
+                group = {
+                    key,
+                    gameId: externalGame.gameId,
+                    platformId,
+                    entries: new Map(),
+                };
+                groups.set(key, group);
+            }
+            if (!group.entries.has(entry.gameId))
+                group.entries.set(entry.gameId, entry);
+        }
+
+        const existing = await this.playtimeService.findForImport(
+            userId,
+            UserPlaytimeSource.RETROACHIEVEMENTS,
+            [...new Set([...groups.values()].map((group) => group.gameId))],
+        );
+        const selected = [...groups.values()]
+            .map((group) => {
+                const groupEntries = [...group.entries.values()];
+                let recentDate: Date | undefined;
+                let lastAwardedAt: Date | undefined;
+                for (const entry of groupEntries) {
+                    const played = recentlyPlayed.get(entry.gameId);
+                    if (played && (!recentDate || played > recentDate))
+                        recentDate = played;
+                    if (
+                        entry.lastAwardedAt &&
+                        (!lastAwardedAt || entry.lastAwardedAt > lastAwardedAt)
+                    )
+                        lastAwardedAt = entry.lastAwardedAt;
+                }
+                const existingPlaytimeInfo = existing.get(group.key);
+                return {
+                    ...group,
+                    groupEntries,
+                    activity: recentDate ?? lastAwardedAt,
+                    existingPlaytimeInfo,
+                    needsFetch:
+                        existingPlaytimeInfo == undefined ||
+                        (recentDate != undefined &&
+                            (existingPlaytimeInfo.lastPlayedDate == undefined ||
+                                recentDate >
+                                    existingPlaytimeInfo.lastPlayedDate)),
+                };
+            })
+            .filter((group) => group.needsFetch)
+            .sort(
+                (a, b) =>
+                    (b.activity?.getTime() ?? 0) - (a.activity?.getTime() ?? 0),
+            );
+
+        const playtimes: CreateUserPlaytimeDto[] = [];
+        let apiCalls = 0;
+        try {
+            for (const group of selected) {
+                assertPlayerSyncActive();
+                if (
+                    apiCalls + group.groupEntries.length >
+                    MAX_RETROACHIEVEMENTS_PLAYTIME_CALLS
+                )
+                    break;
+                let totalPlaytimeSeconds = 0;
+                for (const entry of group.groupEntries) {
+                    assertPlayerSyncActive();
+                    const progress =
+                        await this.retroAchievementsSyncService.getGameProgress(
+                            connection.sourceUserId,
+                            entry.gameId,
+                        );
+                    apiCalls++;
+                    totalPlaytimeSeconds += progress.playtimeSeconds;
+                }
+                let lastPlayedDate = group.activity;
+                if (
+                    group.existingPlaytimeInfo?.lastPlayedDate &&
+                    (!lastPlayedDate ||
+                        group.existingPlaytimeInfo.lastPlayedDate >
+                            lastPlayedDate)
+                ) {
+                    lastPlayedDate = group.existingPlaytimeInfo.lastPlayedDate;
+                }
+                playtimes.push({
+                    totalPlayCount: 0,
+                    ...group.existingPlaytimeInfo,
+                    gameId: group.gameId,
+                    profileUserId: userId,
+                    firstPlayedDate: undefined,
+                    lastPlayedDate,
+                    totalPlaytimeSeconds,
+                    recentPlaytimeSeconds: undefined,
+                    source: UserPlaytimeSource.RETROACHIEVEMENTS,
+                    platformId: group.platformId,
+                });
+            }
+        } catch (error) {
+            if (playtimes.length > 0) {
+                try {
+                    await this.playtimeService.saveImported(
+                        playtimes,
+                        existing,
+                    );
+                } catch {
+                    // The attempt deadline can refuse the write; keep the original error.
+                }
+            }
+            throw error;
+        }
+        if (playtimes.length > 0) {
+            await this.playtimeService.saveImported(playtimes, existing);
+        }
+        job.updateProgress({
+            totalUpdatedGames: playtimes.length,
         } satisfies PlaytimeWatchJobProgress);
     }
 }
