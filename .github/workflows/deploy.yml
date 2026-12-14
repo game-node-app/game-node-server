@@ -141,11 +141,12 @@ jobs:
           set -euo pipefail
           auth="Authorization: Bearer ${{ secrets.COOLIFY_TOKEN }}"
           base="${{ secrets.COOLIFY_URL }}/api/v1"
+          access_auth=(-H "CF-Access-Client-Id: ${{ secrets.CF_ACCESS_CLIENT_ID }}" -H "CF-Access-Client-Secret: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}")
 
           set_env() {
             local uuid="$1" key="$2" value="$3"
             curl -fsS -X PATCH "$base/applications/$uuid/envs" \
-              -H "$auth" -H "Content-Type: application/json" \
+              -H "$auth" "${access_auth[@]}" -H "Content-Type: application/json" \
               -d "{\"key\":\"$key\",\"value\":\"$value\",\"is_literal\":true}" >/dev/null
           }
 
@@ -155,11 +156,11 @@ jobs:
             local url="$base/deploy?uuid=$uuid"
             [ "$force" = "true" ] && url="$url&force=true"
             local deployment
-            deployment=$(curl -fsS -X POST "$url" -H "$auth" | jq -r '.deployments[0].deployment_uuid')
+            deployment=$(curl -fsS -X POST "$url" -H "$auth" "${access_auth[@]}" | jq -r '.deployments[0].deployment_uuid')
             echo "Coolify deployment: $deployment"
             for _ in $(seq 120); do
               local status
-              status=$(curl -fsS "$base/deployments/$deployment" -H "$auth" | jq -r .status)
+              status=$(curl -fsS "$base/deployments/$deployment" -H "$auth" "${access_auth[@]}" | jq -r .status)
               echo "$label status: $status"
               case "$status" in
                 finished)
@@ -181,7 +182,7 @@ jobs:
           deploy_image_app() {
             local label="$1" uuid="$2" tag="$3"
             curl -fsS -X PATCH "$base/applications/$uuid" \
-              -H "$auth" -H "Content-Type: application/json" \
+              -H "$auth" "${access_auth[@]}" -H "Content-Type: application/json" \
               -d "{\"docker_registry_image_tag\":\"$tag\"}" >/dev/null
             wait_deploy "$label" "$uuid"
           }
@@ -193,7 +194,7 @@ jobs:
           # The migration app is a one-shot: its containers exit on purpose. Stopping it marks that stop as
           # expected, so Coolify does not mail "gamenode-migration has stopped" after every deploy.
           curl -fsS -X POST "$base/applications/$COOLIFY_MIGRATION_UUID/stop?docker_cleanup=false" \
-            -H "$auth" >/dev/null || echo "warning: could not mark the migration stop as expected"
+            -H "$auth" "${access_auth[@]}" >/dev/null || echo "warning: could not mark the migration stop as expected"
 
           # 2. Infra stack (Redis, Manticore, CMS, autoheal) — before API replicas so new search attributes exist before queries use them.
           if [ "${{ needs.manticore.outputs.infra_changed }}" = "true" ]; then
@@ -236,6 +237,7 @@ jobs:
 
           auth="Authorization: Bearer ${{ secrets.COOLIFY_TOKEN }}"
           base="${{ secrets.COOLIFY_URL }}/api/v1"
+          access_auth=(-H "CF-Access-Client-Id: ${{ secrets.CF_ACCESS_CLIENT_ID }}" -H "CF-Access-Client-Secret: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}")
           uuid="$COOLIFY_STAGING_MIGRATION_UUID"
           tag="${{ github.sha }}"
 
@@ -243,14 +245,14 @@ jobs:
           # finishes after migration_gate sees a successful run, so a failed migration
           # stops here instead of rolling the API onto an old schema.
           curl -fsS -X PATCH "$base/applications/$uuid/envs" \
-            -H "$auth" -H "Content-Type: application/json" \
+            -H "$auth" "${access_auth[@]}" -H "Content-Type: application/json" \
             -d "{\"key\":\"SERVER_IMAGE_TAG\",\"value\":\"$tag\",\"is_literal\":true}" >/dev/null
 
-          deployment=$(curl -fsS -X POST "$base/deploy?uuid=$uuid&force=true" -H "$auth" | jq -r '.deployments[0].deployment_uuid')
+          deployment=$(curl -fsS -X POST "$base/deploy?uuid=$uuid&force=true" -H "$auth" "${access_auth[@]}" | jq -r '.deployments[0].deployment_uuid')
           echo "Coolify staging migration deployment: $deployment"
           status=""
           for _ in $(seq 120); do
-            status=$(curl -fsS "$base/deployments/$deployment" -H "$auth" | jq -r .status)
+            status=$(curl -fsS "$base/deployments/$deployment" -H "$auth" "${access_auth[@]}" | jq -r .status)
             echo "staging migration status: $status"
             case "$status" in
               finished) break ;;
@@ -266,7 +268,7 @@ jobs:
           # The app is a one-shot: its containers exit on purpose. Stopping it marks that
           # stop as expected, so Coolify does not mail "has stopped" after every deploy.
           curl -fsS -X POST "$base/applications/$uuid/stop?docker_cleanup=false" \
-            -H "$auth" >/dev/null || echo "warning: could not mark the staging migration stop as expected"
+            -H "$auth" "${access_auth[@]}" >/dev/null || echo "warning: could not mark the staging migration stop as expected"
 
       - name: Point the staging API at this commit and deploy it
         env:
@@ -280,20 +282,21 @@ jobs:
 
           auth="Authorization: Bearer ${{ secrets.COOLIFY_TOKEN }}"
           base="${{ secrets.COOLIFY_URL }}/api/v1"
+          access_auth=(-H "CF-Access-Client-Id: ${{ secrets.CF_ACCESS_CLIENT_ID }}" -H "CF-Access-Client-Secret: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}")
           uuid="$COOLIFY_STAGING_API_UUID"
           tag="${{ github.sha }}"
 
           # Migrations already ran on the staging migration app above; this only rolls
           # the API onto the image they were checked against.
           curl -fsS -X PATCH "$base/applications/$uuid" \
-            -H "$auth" -H "Content-Type: application/json" \
+            -H "$auth" "${access_auth[@]}" -H "Content-Type: application/json" \
             -d "{\"docker_registry_image_tag\":\"$tag\"}" >/dev/null
 
-          deployment=$(curl -fsS -X POST "$base/deploy?uuid=$uuid" -H "$auth" | jq -r '.deployments[0].deployment_uuid')
+          deployment=$(curl -fsS -X POST "$base/deploy?uuid=$uuid" -H "$auth" "${access_auth[@]}" | jq -r '.deployments[0].deployment_uuid')
           echo "Coolify staging deployment: $deployment"
           status=""
           for _ in $(seq 480); do
-            status=$(curl -fsS "$base/deployments/$deployment" -H "$auth" | jq -r .status)
+            status=$(curl -fsS "$base/deployments/$deployment" -H "$auth" "${access_auth[@]}" | jq -r .status)
             echo "staging status: $status"
             case "$status" in
               finished) break ;;
