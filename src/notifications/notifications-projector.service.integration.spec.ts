@@ -339,6 +339,7 @@ describe("NotificationsProjectorService", () => {
             [EConnectionType.XBOX, "Xbox"],
             [EConnectionType.NINTENDO, "Nintendo"],
             [EConnectionType.AMAZON_GAMES, "Amazon Games"],
+            [EConnectionType.RETROACHIEVEMENTS, "RetroAchievements"],
         ])(
             "projects ungrouped %s reauth notifications and suppresses deleted connections",
             async (provider, name) => {

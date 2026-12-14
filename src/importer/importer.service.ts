@@ -39,7 +39,13 @@ import { EpicSyncService } from "../sync/epic/epic-sync.service";
 import { GogSyncService } from "../sync/gog/gog-sync.service";
 import { AmazonSyncService } from "../sync/amazon/amazon-sync.service";
 import { NintendoSyncService } from "../sync/nintendo/nintendo-sync.service";
-import { NINTENDO_PLATFORM_IDS } from "../sync/nintendo/nintendo-sync.types";
+import {
+    NINTENDO_PLATFORM_IDS,
+    NINTENDO_PLATFORM_NAMES,
+} from "../sync/nintendo/nintendo-sync.types";
+import { RetroAchievementsSyncService } from "../sync/retroachievements/retroachievements-sync.service";
+import { RETROACHIEVEMENTS_PLATFORM_IDS } from "../sync/retroachievements/retroachievements-platforms";
+import { psnPlatformName } from "../sync/psn/psn-platform-name";
 import { ImporterSearchService } from "./importer-search/importer-search.service";
 import { PreferredPlatformService } from "../preferred-platform/preferred-platform.service";
 import { getPreferredXboxPlatformAbbreviation } from "../sync/xbox/util/get-preferred-xbox-platform-abbreviation";
@@ -157,6 +163,7 @@ export class ImporterService {
         private readonly nintendoSyncService: NintendoSyncService,
         private readonly gogSyncService: GogSyncService,
         private readonly amazonSyncService: AmazonSyncService,
+        private readonly retroAchievementsSyncService: RetroAchievementsSyncService,
     ) {
         providerRegistry.registerSyncHandlers(EConnectionType.STEAM, {
             fetchLibraryGames: (userId, includeMarked, sourceUserId) =>
@@ -214,6 +221,17 @@ export class ImporterService {
                     sourceUserId,
                 ),
         });
+        providerRegistry.registerSyncHandlers(
+            EConnectionType.RETROACHIEVEMENTS,
+            {
+                fetchLibraryGames: (userId, includeMarked, sourceUserId) =>
+                    this.findUnprocessedRetroAchievementsEntries(
+                        userId,
+                        includeMarked,
+                        sourceUserId,
+                    ),
+            },
+        );
     }
 
     public async getProcessedEntries(userId: string): Promise<ImporterEntry[]> {
@@ -233,14 +251,21 @@ export class ImporterService {
         userId: string,
         category: EGameExternalGameCategory,
         names: Map<string, string | undefined>,
+        platforms?: Map<string, readonly string[] | undefined>,
     ) {
         return (uids: string[]) =>
             this.externalGameService.registerUnmappedGames(
                 category,
-                uids.map((sourceUid) => ({
-                    sourceUid,
-                    name: names.get(sourceUid),
-                })),
+                uids.map((sourceUid) => {
+                    const entryPlatforms = platforms?.get(sourceUid);
+                    return {
+                        sourceUid,
+                        name: names.get(sourceUid),
+                        ...(entryPlatforms
+                            ? { platforms: entryPlatforms }
+                            : {}),
+                    };
+                }),
                 userId,
             );
     }
@@ -371,6 +396,7 @@ export class ImporterService {
                         steamGameName(item),
                     ]),
                 ),
+                new Map(games.map((item) => [`${item.game.id}`, ["PC"]])),
             ),
             (externalGame) => metaByApp.get(externalGame.uid) ?? {},
         );
@@ -422,6 +448,15 @@ export class ImporterService {
             });
             metaByConcept.set(key, meta);
         }
+        const platformsByConcept = new Map<string, string[]>();
+        for (const item of games) {
+            const platform = psnPlatformName(item.category);
+            if (!platform) continue;
+            const key = `${item.concept.id}`;
+            const platforms = platformsByConcept.get(key) ?? [];
+            if (!platforms.includes(platform)) platforms.push(platform);
+            platformsByConcept.set(key, platforms);
+        }
         return this.matchUnprocessed(
             userId,
             includeMarked,
@@ -439,6 +474,7 @@ export class ImporterService {
                 new Map(
                     [...gamesByConcept].map(([id, game]) => [id, game.name]),
                 ),
+                platformsByConcept,
             ),
             (externalGame) => metaByConcept.get(externalGame.uid) ?? {},
         );
@@ -497,6 +533,12 @@ export class ImporterService {
                 EGameExternalGameCategory.Microsoft,
                 new Map(
                     [...gamesByProduct].map(([id, game]) => [id, game.name]),
+                ),
+                new Map(
+                    [...gamesByProduct].map(([id, game]) => [
+                        id,
+                        game.devices.flat(1),
+                    ]),
                 ),
             ),
             (externalGame) => metaByProduct.get(externalGame.uid) ?? {},
@@ -626,6 +668,19 @@ export class ImporterService {
                         items.find((item) => item.titleName)?.titleName,
                     ]),
                 ),
+                new Map(
+                    [...byTitle].map(([id, items]) => [
+                        id,
+                        [
+                            ...new Set(
+                                items.map(
+                                    (item) =>
+                                        NINTENDO_PLATFORM_NAMES[item.platform],
+                                ),
+                            ),
+                        ],
+                    ]),
+                ),
             ),
             (externalGame) => metaByTitle.get(externalGame.uid) ?? {},
         );
@@ -662,7 +717,56 @@ export class ImporterService {
                         entitlement.title,
                     ]),
                 ),
+                new Map(
+                    entitlements.map((entitlement) => [
+                        entitlement.productId,
+                        ["PC"],
+                    ]),
+                ),
             ),
+        );
+    }
+
+    private async findUnprocessedRetroAchievementsEntries(
+        userId: string,
+        includeMarked = false,
+        sourceUserId?: string,
+    ) {
+        sourceUserId ??= (
+            await this.connectionsService.findOneByUserIdAndTypeOrFail(
+                userId,
+                EConnectionType.RETROACHIEVEMENTS,
+            )
+        ).sourceUserId;
+        const entries =
+            await this.retroAchievementsSyncService.getLibrary(sourceUserId);
+        const byId = new Map(
+            entries.map((entry) => [String(entry.gameId), entry]),
+        );
+        return this.matchUnprocessed(
+            userId,
+            includeMarked,
+            [...byId.keys()],
+            EGameExternalGameCategory.RetroAchievements,
+            (externalGame) =>
+                RETROACHIEVEMENTS_PLATFORM_IDS[
+                    byId.get(externalGame.uid)!.consoleId
+                ],
+            this.registerUnmapped(
+                userId,
+                EGameExternalGameCategory.RetroAchievements,
+                new Map([...byId].map(([id, entry]) => [id, entry.title])),
+                new Map(
+                    [...byId]
+                        .filter(([, entry]) => entry.consoleName)
+                        .map(([id, entry]) => [id, [entry.consoleName]]),
+                ),
+            ),
+            (externalGame) => ({
+                lastPlayedAt:
+                    byId.get(externalGame.uid)?.lastAwardedAt?.toISOString() ??
+                    null,
+            }),
         );
     }
 
@@ -696,8 +800,14 @@ export class ImporterService {
             if (
                 error instanceof ProviderSyncError &&
                 error.outcome === "unavailable"
-            )
+            ) {
+                if (source === EImporterSource.RETROACHIEVEMENTS)
+                    throw new HttpException(
+                        "RetroAchievements is unavailable.",
+                        HttpStatus.SERVICE_UNAVAILABLE,
+                    );
                 throw this.libraryPrivateError();
+            }
             throw error;
         }
     }

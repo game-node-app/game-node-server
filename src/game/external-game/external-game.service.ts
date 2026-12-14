@@ -190,6 +190,7 @@ export class ExternalGameService {
             .addSelect("entry.sourceUid", "sourceUid")
             .addSelect("entry.category", "category")
             .addSelect("entry.name", "name")
+            .addSelect("entry.platforms", "platforms")
             .addSelect("COUNT(owner.userId)", "ownerCount")
             .groupBy("entry.id")
             .orderBy("ownerCount", "DESC")
@@ -240,32 +241,63 @@ export class ExternalGameService {
     }
 
     /**
-     * Registers every unmapped source ID of one sync or import. A new name replaces the stored one,
-     * a missing name keeps it, and `isActive` is never touched so resolved entries stay resolved.
+     * Registers every unmapped source ID of one sync or import. A new name or platform list replaces
+     * the stored one, a missing one keeps it, and `isActive` is never touched so resolved entries
+     * stay resolved. Platforms from duplicate source IDs in one call are merged.
      * `userId` is recorded as an owner once per entry; omit it for registrations not made for a user.
      */
     @PlayerSyncWrite()
     public async registerUnmappedGames(
         category: EGameExternalGameCategory,
-        entries: { sourceUid: string; name?: string | null }[],
+        entries: {
+            sourceUid: string;
+            name?: string | null;
+            platforms?: readonly string[] | null;
+        }[],
         userId?: string,
     ) {
         // Later entries win, so a name found for a duplicated source ID is not lost.
-        const byUid = new Map<string, string | null>();
-        for (const { sourceUid, name } of entries) {
+        const byUid = new Map<
+            string,
+            { name: string | null; platforms: string[] }
+        >();
+        for (const { sourceUid, name, platforms } of entries) {
             if (typeof sourceUid !== "string" || !sourceUid.trim()) continue;
-            byUid.set(
-                sourceUid,
-                name?.trim().slice(0, 255) || byUid.get(sourceUid) || null,
-            );
+            const existing = byUid.get(sourceUid) ?? {
+                name: null,
+                platforms: [],
+            };
+            existing.name = name?.trim().slice(0, 255) || existing.name;
+            for (const value of platforms ?? []) {
+                const platform = typeof value === "string" ? value.trim() : "";
+                if (platform && !existing.platforms.includes(platform))
+                    existing.platforms.push(platform);
+            }
+            byUid.set(sourceUid, existing);
         }
-        const rows = [...byUid];
+        const rows = [...byUid].map(([uid, { name, platforms }]) => {
+            // Join whole names only, so the 255-character column never cuts a platform in half.
+            let joined = "";
+            for (const platform of platforms) {
+                const next = joined ? `${joined}, ${platform}` : platform;
+                if (next.length > 255) break;
+                joined = next;
+            }
+            return [uid, name, joined || null] as const;
+        });
         for (let offset = 0; offset < rows.length; offset += 500) {
             const chunk = rows.slice(offset, offset + 500);
             await this.unmappedExternalGameRepository.query(
-                "INSERT INTO `unmapped_external_game` (`sourceUid`, `category`, `name`) VALUES ? " +
-                    "ON DUPLICATE KEY UPDATE `name` = COALESCE(VALUES(`name`), `name`)",
-                [chunk.map(([uid, name]) => [uid, category, name])],
+                "INSERT INTO `unmapped_external_game` (`sourceUid`, `category`, `name`, `platforms`) VALUES ? " +
+                    "ON DUPLICATE KEY UPDATE `name` = COALESCE(VALUES(`name`), `name`), `platforms` = COALESCE(VALUES(`platforms`), `platforms`)",
+                [
+                    chunk.map(([uid, name, platforms]) => [
+                        uid,
+                        category,
+                        name,
+                        platforms,
+                    ]),
+                ],
             );
             if (userId) {
                 await this.unmappedExternalGameRepository.query(

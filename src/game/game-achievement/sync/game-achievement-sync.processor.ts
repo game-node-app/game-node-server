@@ -18,6 +18,7 @@ import { Job, UnrecoverableError } from "bullmq";
 import {
     GAME_ACHIEVEMENT_GOG_JOB_NAME,
     GAME_ACHIEVEMENT_PLAYSTATION_JOB_NAME,
+    GAME_ACHIEVEMENT_RETROACHIEVEMENTS_JOB_NAME,
     GAME_ACHIEVEMENT_STEAM_JOB_NAME,
     GAME_ACHIEVEMENT_SYNC_QUEUE_NAME,
     GAME_ACHIEVEMENT_XBOX_JOB_NAME,
@@ -63,17 +64,21 @@ export class GameAchievementSyncProcessor extends WorkerHostProcessor {
             GAME_ACHIEVEMENT_STEAM_JOB_NAME,
             GAME_ACHIEVEMENT_XBOX_JOB_NAME,
             GAME_ACHIEVEMENT_PLAYSTATION_JOB_NAME,
+            GAME_ACHIEVEMENT_RETROACHIEVEMENTS_JOB_NAME,
         ];
+        const EXPECTED_SOURCES: Record<string, EConnectionType> = {
+            [GAME_ACHIEVEMENT_GOG_JOB_NAME]: EConnectionType.GOG,
+            [GAME_ACHIEVEMENT_STEAM_JOB_NAME]: EConnectionType.STEAM,
+            [GAME_ACHIEVEMENT_XBOX_JOB_NAME]: EConnectionType.XBOX,
+            [GAME_ACHIEVEMENT_PLAYSTATION_JOB_NAME]: EConnectionType.PSN,
+            [GAME_ACHIEVEMENT_RETROACHIEVEMENTS_JOB_NAME]:
+                EConnectionType.RETROACHIEVEMENTS,
+        };
 
         if (VALID_JOBS.includes(job.name)) {
-            const expectedSource =
-                job.name === GAME_ACHIEVEMENT_GOG_JOB_NAME
-                    ? EConnectionType.GOG
-                    : job.name === GAME_ACHIEVEMENT_STEAM_JOB_NAME
-                      ? EConnectionType.STEAM
-                      : job.name === GAME_ACHIEVEMENT_PLAYSTATION_JOB_NAME
-                        ? EConnectionType.PSN
-                        : EConnectionType.XBOX;
+            const expectedSource = EXPECTED_SOURCES[job.name];
+            if (!expectedSource)
+                throw new UnrecoverableError("Invalid job name: " + job.name);
             const owner = job.data.owner;
             if (!owner) return { outcome: "legacy-skip" };
             if (

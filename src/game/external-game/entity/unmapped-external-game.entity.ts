@@ -29,4 +29,7 @@ export class UnmappedExternalGame {
     // The game's name as the provider reports it. Null when the provider reports none.
     @Column("varchar", { length: 255, nullable: true })
     name: string | null;
+    // Provider-reported platform names joined by ", ". Evidence for curators, not a lookup key.
+    @Column("varchar", { length: 255, nullable: true })
+    platforms: string | null;
 }

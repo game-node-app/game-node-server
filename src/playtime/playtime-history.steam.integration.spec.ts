@@ -198,6 +198,7 @@ describe("Steam first-import playtime estimates on disposable MySQL", () => {
             {} as any,
             {} as any,
             {} as any,
+            {} as any,
         );
         await withFrozenNow(NOW, async () => {
             await processor.updateSteamPlaytimeInfo({

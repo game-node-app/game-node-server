@@ -71,6 +71,47 @@ describe("unmapped external games", () => {
         expect((await entry(a)).name).toBe("Hollow Knight: Silksong");
     });
 
+    test("stores platforms, replaces them with a new value and keeps them without one", async () => {
+        const a = uid("platforms");
+        await service.registerUnmappedGames(Steam, [
+            { sourceUid: a, platforms: ["PC", "Linux"] },
+        ]);
+        expect((await entry(a)).platforms).toBe("PC, Linux");
+        await service.registerUnmappedGames(Steam, [{ sourceUid: a }]);
+        expect((await entry(a)).platforms).toBe("PC, Linux");
+        await service.registerUnmappedGames(Steam, [
+            { sourceUid: a, platforms: ["PS5"] },
+        ]);
+        expect((await entry(a)).platforms).toBe("PS5");
+    });
+
+    test("merges duplicate source IDs' platforms within one call and caps at whole names", async () => {
+        const a = uid("platform-merge");
+        const b = uid("platform-limit");
+        await service.registerUnmappedGames(Steam, [
+            { sourceUid: a, platforms: [" PS4 ", "PS5", "", "PS4"] },
+            { sourceUid: a, platforms: ["PC"] },
+            { sourceUid: b, platforms: ["x".repeat(250), "y".repeat(10)] },
+        ]);
+        expect((await entry(a)).platforms).toBe("PS4, PS5, PC");
+        expect((await entry(b)).platforms).toBe("x".repeat(250));
+    });
+
+    test("returns stored platforms in the unmapped list", async () => {
+        const category = EGameExternalGameCategory.Gog;
+        const a = `${run}-listed-platforms`;
+        await service.registerUnmappedGames(category, [
+            { sourceUid: a, platforms: ["Quest 2", "Quest 3"] },
+        ]);
+        const [rows] = await service.getUnmappedGames({
+            category,
+            limit: 10000,
+        });
+        expect(rows.find((row) => row.sourceUid === a)?.platforms).toBe(
+            "Quest 2, Quest 3",
+        );
+    });
+
     test("an untitled Amazon entitlement keeps its previously known name", async () => {
         const a = uid("amazon-untitled");
         const category = EGameExternalGameCategory.AmazonAdg;

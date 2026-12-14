@@ -6,6 +6,7 @@ export enum EImporterSource {
     NINTENDO = "nintendo",
     GOG = "gog",
     AMAZON_GAMES = "amazongames",
+    RETROACHIEVEMENTS = "retroachievements",
 }
 
 export enum EImporterOrderBy {

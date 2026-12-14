@@ -6,6 +6,7 @@ GameNode supports multi-platform gaming service connections (`steam`, `psn`, `xb
 - **Steam**: OpenID 2.0 federated redirect authentication with server-side signature verification (`check_authentication`).
 - **Xbox**: Microsoft OAuth 2.0 authorization code grant (`Xboxlive.signin`, `Xboxlive.offline_access`), multi-tier exchange (MS OAuth &rarr; XBL User Token &rarr; XSTS Token), per-user encrypted token rotation with Redis refresh locks, and catalog credential isolation.
 - **PlayStation Network (PSN)**: Direct public identifier resolution (`onlineId` / PSN Account ID) via `POST /v1/connections`.
+- **RetroAchievements**: Direct public identifier resolution (username validated with the server API key) via `POST /v1/connections`, storing the account ULID as the stable ID and the canonical username. Account ownership is not proven, the same limit as PSN.
 
 ---
 
@@ -19,6 +20,7 @@ GameNode supports multi-platform gaming service connections (`steam`, `psn`, `xb
 | `XBOX_OAUTH_REDIRECT_URI` | String (URL) | Microsoft OAuth registered redirect URI pointing to the frontend callback route (e.g., `https://gamenode.app/connections/callback/xbox` or `http://localhost:3000/connections/callback/xbox`). |
 | `STEAM_API_KEY` | String | Steam Web API key for server-to-server profile summaries and library/achievement sync. |
 | `PSN_NPSSO_KEY` | String | PlayStation Network NPSSO token for PlayStation API access. |
+| `RETROACHIEVEMENTS_API_KEY` | String | RetroAchievements Web API key from the RetroAchievements account settings, needed by API and worker. |
 
 Xbox catalog lookups requiring authentication use a connected Xbox account's
 credentials. They are unavailable if no Xbox account is connected.
@@ -138,7 +140,7 @@ Authorization: Bearer <session-or-jwt>
 
 ---
 
-### 3. Public Identifier Flow (PSN)
+### 3. Public Identifier Flow (PSN, RetroAchievements)
 
 For providers with `authMode: "public_identifier"`, onboarding continues via:
 ```http
@@ -248,3 +250,13 @@ contacting Amazon. No new environment variable is required.
 Amazon Games imports the entitlement library only; playtime and achievements are
 not viable and are never fabricated. Prime Gaming keys claimed for other stores
 (GOG, Epic, etc.) do not appear in the Amazon library.
+
+### RetroAchievements
+
+RetroAchievements uses `public_identifier` through `POST /v1/connections`
+with `type: "retroachievements"` and the RetroAchievements username as
+`userIdentifier`. The server validates it with `RETROACHIEVEMENTS_API_KEY` and
+stores the account ULID as `sourceUserId` and the canonical username as
+`sourceUsername`. Account ownership is not proven (RetroAchievements has no
+OAuth flow for this), the same limit as PSN. Manual connection creation shares
+PSN's public-identifier path and limits.

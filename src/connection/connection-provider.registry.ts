@@ -139,6 +139,26 @@ export class ConnectionProviderRegistry {
         });
 
         this.register({
+            type: EConnectionType.RETROACHIEVEMENTS,
+            name: EConnectionType.RETROACHIEVEMENTS.valueOf(),
+            iconName: EConnectionType.RETROACHIEVEMENTS.valueOf(),
+            authMode: EConnectionAuthMode.PUBLIC_IDENTIFIER,
+            isImporterViable: IMPORTER_VIABLE_CONNECTIONS.includes(
+                EConnectionType.RETROACHIEVEMENTS,
+            ),
+            isImporterWatchViable: IMPORTER_WATCH_VIABLE_CONNECTIONS.includes(
+                EConnectionType.RETROACHIEVEMENTS,
+            ),
+            isPlaytimeImportViable: PLAYTIME_IMPORT_VIABLE_CONNECTIONS.includes(
+                EConnectionType.RETROACHIEVEMENTS,
+            ),
+            isAchievementImportViable:
+                ACHIEVEMENT_IMPORT_VIABLE_CONNECTIONS.includes(
+                    EConnectionType.RETROACHIEVEMENTS,
+                ),
+        });
+
+        this.register({
             type: EConnectionType.XBOX,
             name: EConnectionType.XBOX.valueOf(),
             iconName: EConnectionType.XBOX.valueOf(),

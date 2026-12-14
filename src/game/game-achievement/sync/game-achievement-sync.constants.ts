@@ -10,6 +10,9 @@ export const GAME_ACHIEVEMENT_GOG_JOB_NAME = "game-achievement-gog-sync";
 
 export const GAME_ACHIEVEMENT_STEAM_JOB_NAME = "game-achievement-steam-sync";
 
+export const GAME_ACHIEVEMENT_RETROACHIEVEMENTS_JOB_NAME =
+    "game-achievement-retroachievements-sync";
+
 export interface GameAchievementObtainedUpdateJob {
     userId: string;
     owner?: PlayerSyncOwner;

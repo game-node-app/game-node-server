@@ -681,6 +681,7 @@ export class NotificationsProjectorService {
                     nintendo: "Nintendo",
                     gog: "GOG",
                     amazongames: "Amazon Games",
+                    retroachievements: "RetroAchievements",
                 }[connection.type];
                 return {
                     recipientUserId: connection.profileUserId,

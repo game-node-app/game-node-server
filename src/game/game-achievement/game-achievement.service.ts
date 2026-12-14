@@ -1,7 +1,13 @@
 import { GogSyncService } from "../../sync/gog/gog-sync.service";
 import { ConnectionsService } from "../../connection/connections.service";
 import { EConnectionType } from "../../connection/connections.constants";
-import { HttpException, HttpStatus, Injectable, Logger } from "@nestjs/common";
+import {
+    HttpException,
+    HttpStatus,
+    Injectable,
+    Logger,
+    Optional,
+} from "@nestjs/common";
 import { ExternalGameService } from "../external-game/external-game.service";
 import { ProviderSyncError } from "../../sync/provider-sync.error";
 import { SteamSyncService } from "../../sync/steam/steam-sync.service";
@@ -13,6 +19,9 @@ import {
 } from "./dto/game-achievement.dto";
 import { PsnSyncService } from "../../sync/psn/psn-sync.service";
 import { XboxSyncService } from "../../sync/xbox/xbox-sync.service";
+import { RetroAchievementsSyncService } from "../../sync/retroachievements/retroachievements-sync.service";
+import { RETROACHIEVEMENTS_PLATFORM_IDS } from "../../sync/retroachievements/retroachievements-platforms";
+import type { RetroAchievementsGame } from "../../sync/retroachievements/retroachievements-sync.types";
 import { GAME_ACHIEVEMENT_ENABLED_SOURCES } from "./game-achievement.constants";
 
 import {
@@ -56,6 +65,8 @@ export class GameAchievementService {
         private readonly connectionsService: ConnectionsService,
         @InjectRepository(GameAchievementCatalog)
         private readonly catalogRepository: Repository<GameAchievementCatalog>,
+        @Optional()
+        private readonly retroAchievementsSyncService?: RetroAchievementsSyncService,
     ) {}
 
     public async findOneByExternalGameId(
@@ -490,6 +501,67 @@ export class GameAchievementService {
                     });
                 },
             )
+            .with(EGameExternalGameCategory.RetroAchievements, async () => {
+                let game: RetroAchievementsGame | null;
+                if (forSync) {
+                    if (!userId)
+                        throw new ProviderSyncError(
+                            "unavailable",
+                            "RetroAchievements achievement sync requires a user",
+                        );
+                    const connection =
+                        await this.connectionsService.findOneByUserIdAndType(
+                            userId,
+                            EConnectionType.RETROACHIEVEMENTS,
+                        );
+                    if (!connection)
+                        throw new ProviderSyncError(
+                            "unavailable",
+                            "No RetroAchievements connection for achievement sync",
+                        );
+                    game =
+                        await this.retroAchievementsSyncService!.getGameProgress(
+                            connection.sourceUserId,
+                            externalGame.uid,
+                        );
+                } else {
+                    game = await this.retroAchievementsSyncService!.getGame(
+                        externalGame.uid,
+                    ).catch((error: unknown) => {
+                        if (
+                            error instanceof ProviderSyncError &&
+                            error.outcome === "unsupported"
+                        )
+                            return null;
+                        throw error;
+                    });
+                }
+                if (!game) return [];
+                const platformId =
+                    RETROACHIEVEMENTS_PLATFORM_IDS[game.consoleId];
+                return game.achievements.map((achievement) => ({
+                    name: achievement.title,
+                    description: achievement.description,
+                    iconUrl: achievement.badgeUrl,
+                    externalId: achievement.id,
+                    source: EGameExternalGameCategory.RetroAchievements,
+                    externalGameId: externalGame.id,
+                    gameId: externalGame.gameId,
+                    platformIds: platformId === undefined ? [] : [platformId],
+                    retroAchievementsDetails: {
+                        points: achievement.points,
+                        globalPercentage:
+                            game.numDistinctPlayers > 0
+                                ? Math.min(
+                                      100,
+                                      (achievement.numAwarded /
+                                          game.numDistinctPlayers) *
+                                          100,
+                                  )
+                                : 0,
+                    },
+                }));
+            })
             .otherwise(() => {
                 throw new UnsupportedGameAchievementSourceError();
             });

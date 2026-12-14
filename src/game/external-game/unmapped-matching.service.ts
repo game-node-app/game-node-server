@@ -33,6 +33,7 @@ export interface UnmappedSuggestedGame {
     match: UnmappedCandidateMatch;
     ownersOwning: number;
     ownerCount: number;
+    platforms: string[];
     externalMappings: UnmappedCandidateMapping[];
 }
 
@@ -41,6 +42,7 @@ export interface UnmappedEntryRef {
     sourceUid: string;
     category: string;
     name: string | null;
+    platforms: string | null;
 }
 
 export interface UnmappedEntryContext {
@@ -141,6 +143,7 @@ interface RelativeRow {
     sourceUid: string;
     category: number;
     name: string;
+    platforms: string | null;
     isActive: number | boolean;
 }
 
@@ -222,9 +225,10 @@ export class UnmappedMatchingService {
                 [...draftsByEntry.values()].flat().map((draft) => draft.gameId),
             ),
         ];
-        const [games, mappings] = await Promise.all([
+        const [games, mappings, platforms] = await Promise.all([
             this.findGames(gameIds),
             this.findMappings(gameIds),
+            this.findPlatforms(gameIds),
         ]);
         const ratingCounts = new Map(
             [...games].map(([id, game]) => [
@@ -258,6 +262,7 @@ export class UnmappedMatchingService {
                             match: draft.match,
                             ownersOwning: draft.ownersOwning,
                             ownerCount: entry.ownerCount,
+                            platforms: platforms.get(draft.gameId) ?? [],
                             externalMappings: mappings.get(draft.gameId) ?? [],
                         },
                     ];
@@ -322,6 +327,26 @@ export class UnmappedMatchingService {
         });
         for (const row of rows) games.set(Number(row.id), row);
         return games;
+    }
+
+    /** One grouped query for the catalog platform names of every candidate on the page. */
+    private async findPlatforms(gameIds: number[]) {
+        const platforms = new Map<number, string[]>();
+        if (gameIds.length === 0) return platforms;
+        const rows: { gameId: number | string; name: string }[] =
+            await this.dataSource.query(
+                `SELECT link.gameId AS gameId, platform.name AS name
+                FROM game_platform_games_game link
+                INNER JOIN game_platform platform ON platform.id = link.gamePlatformId
+                WHERE link.gameId IN (?)
+                ORDER BY link.gameId, platform.name`,
+                [gameIds],
+            );
+        for (const row of rows) {
+            const gameId = Number(row.gameId);
+            platforms.set(gameId, [...(platforms.get(gameId) ?? []), row.name]);
+        }
+        return platforms;
     }
 
     private async findMappings(gameIds: number[]) {
@@ -410,7 +435,7 @@ export class UnmappedMatchingService {
         if (entriesByName.size === 0) return relatives;
 
         const rows: RelativeRow[] = await this.dataSource.query(
-            `SELECT id, sourceUid, category, name, isActive
+            `SELECT id, sourceUid, category, name, platforms, isActive
             FROM unmapped_external_game
             WHERE name IS NOT NULL
                 AND ${NORMALIZED_NAME_EXPRESSION} IN (?)
@@ -424,6 +449,7 @@ export class UnmappedMatchingService {
                 sourceUid: row.sourceUid,
                 category: EGameExternalGameCategory[row.category],
                 name: row.name,
+                platforms: row.platforms ?? null,
             };
             // The SQL comparison is case/accent-insensitive; regroup under the JS normalization.
             for (const entry of entriesByName.get(normalizeTitle(row.name)) ??
