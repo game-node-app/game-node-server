@@ -107,7 +107,6 @@ const CONTENT_ADMIN_TOOLS = [
     "remove_awards_category_suggestion",
     "set_recap_edition",
     "submit_external_game_mapping",
-    "start_epic_namespace_fill",
 ];
 
 const staffTools = [
@@ -170,6 +169,6 @@ describe("McpController tools/list", () => {
     });
 
     it("gives an admin all tools", () => {
-        expect(namesFor([EUserRoles.ADMIN])).toHaveLength(116);
+        expect(namesFor([EUserRoles.ADMIN])).toHaveLength(115);
     });
 });

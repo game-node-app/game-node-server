@@ -64,7 +64,7 @@ describe("external game lookup validation", () => {
 describe("ExternalGameController.findAll access", () => {
     const controller = (findAll = jest.fn().mockResolvedValue([[], 0])) => ({
         findAll,
-        controller: new ExternalGameController({ findAll } as any, {} as any),
+        controller: new ExternalGameController({ findAll } as any),
     });
     const session = (role?: string) => ({ user: { role } }) as any;
 

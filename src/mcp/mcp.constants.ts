@@ -113,7 +113,6 @@ export const MCP_TOOL_SCOPES = {
     remove_awards_category_suggestion: "admin:write",
     set_recap_edition: "admin:write",
     submit_external_game_mapping: "admin:write",
-    start_epic_namespace_fill: "admin:write",
     // Blog CMS (roles on the tool defs)
     list_blog_articles: "blog:write",
     get_blog_article: "blog:write",
