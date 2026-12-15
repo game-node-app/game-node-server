@@ -5,6 +5,7 @@ import {
     Injectable,
     InternalServerErrorException,
     Logger,
+    PayloadTooLargeException,
 } from "@nestjs/common";
 import { Repository, In } from "typeorm";
 import { randomUUID } from "node:crypto";
@@ -34,11 +35,12 @@ import {
 } from "./profile-video-media";
 import { MEDIA_NOBODY_GID, MEDIA_NOBODY_UID } from "./media-process";
 import {
+    PROFILE_GIF_MAX_UPLOAD_BYTES,
     PROFILE_VIDEO_STALE_MS,
     profileVideoTempRoot,
 } from "./profile-video.constants";
 import { ProfileVideoQueueService } from "./profile-video-queue.service";
-import type { ConvertedVideo } from "./profile-video-media";
+import type { ConvertedVideo, SourceProbe } from "./profile-video-media";
 import type {
     ProfileVideoJobData,
     ProfileVideoUpload,
@@ -117,8 +119,9 @@ export class ProfileVideoService {
         await ensureProfileVideoTempRoot();
         await chmod(file.path, 0o644);
 
+        let source: SourceProbe;
         try {
-            await probe(file.path);
+            source = await probe(file.path);
         } catch (error) {
             if (
                 error instanceof ProfileVideoError &&
@@ -127,6 +130,15 @@ export class ProfileVideoService {
                 throw new BadRequestException("Invalid video file.");
             }
             throw error;
+        }
+
+        if (
+            source.gif &&
+            (await stat(file.path)).size > PROFILE_GIF_MAX_UPLOAD_BYTES
+        ) {
+            throw new PayloadTooLargeException(
+                "GIF upload exceeds the size limit.",
+            );
         }
 
         const attemptId = randomUUID();

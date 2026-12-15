@@ -7,6 +7,7 @@ export const PROFILE_VIDEO_QUEUE_NAME = "profile-video";
 export const PROFILE_VIDEO_JOB_NAME = "process-profile-video";
 
 export const PROFILE_VIDEO_MAX_UPLOAD_BYTES = 64 * 1024 * 1024;
+export const PROFILE_GIF_MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 export const PROFILE_VIDEO_STALE_MS = 30 * 60 * 1000;
 export const PROFILE_VIDEO_TEMP_MAX_AGE_MS = 60 * 60 * 1000;
 /** Read lazily: specs point PROFILE_VIDEO_TEMP_DIR at a per-file directory. */
