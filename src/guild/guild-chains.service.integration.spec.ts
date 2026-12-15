@@ -16,7 +16,8 @@ import { Profile } from "../profile/entities/profile.entity";
 import { YearGoal } from "../recap/entity/year-goal.entity";
 import { RecapGoalsService } from "../recap/recap-goals.service";
 import { IgdbPlaytimeSyncService } from "../sync/igdb/playtime/igdb-playtime-sync.service";
-import { GameTimeToBeat } from "./entities/game-time-to-beat.entity";
+import { GameTimeToBeat } from "../playtime/entity/game-time-to-beat.entity";
+import { TimeToBeatService } from "../playtime/time-to-beat/time-to-beat.service";
 import { GuildContract } from "./entities/guild-contract.entity";
 import { GuildProfile } from "./entities/guild-profile.entity";
 import { GuildReward } from "./entities/guild-reward.entity";
@@ -93,10 +94,9 @@ describe("GuildChainsService (integration)", () => {
         );
         const lina = new LinaReceptionService(source, profiles);
         const timeToBeat = new GuildTimeToBeatService(
-            source.getRepository(GameTimeToBeat),
-            {
+            new TimeToBeatService(source.getRepository(GameTimeToBeat), {
                 getTimesToBeat: jest.fn(async () => []),
-            } as unknown as IgdbPlaytimeSyncService,
+            } as unknown as IgdbPlaytimeSyncService),
         );
         const board = new GuildBoardService(source, timeToBeat);
         const seals = new GuildSealsService(source);

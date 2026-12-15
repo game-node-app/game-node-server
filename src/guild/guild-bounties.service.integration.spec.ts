@@ -26,7 +26,8 @@ import { GuildProfile } from "./entities/guild-profile.entity";
 import { GuildReward } from "./entities/guild-reward.entity";
 import { GuildSealLedger } from "./entities/guild-seal-ledger.entity";
 import { GuildTimeToBeatService } from "./guild-time-to-beat.service";
-import { GameTimeToBeat } from "./entities/game-time-to-beat.entity";
+import { GameTimeToBeat } from "../playtime/entity/game-time-to-beat.entity";
+import { TimeToBeatService } from "../playtime/time-to-beat/time-to-beat.service";
 import { GuildRankProgressionService } from "./guild-rank-progression.service";
 import { GuildRewardsService } from "./guild-rewards.service";
 import { GuildSealsService } from "./guild-seals.service";
@@ -65,8 +66,9 @@ describe("GuildBountiesService (integration)", () => {
         const rewards = new GuildRewardsService(source, achievements, seals);
         const progression = new GuildRankProgressionService(source, rewards);
         const timeToBeat = new GuildTimeToBeatService(
-            source.getRepository(GameTimeToBeat),
-            { getTimesToBeat: jest.fn().mockResolvedValue([]) } as any,
+            new TimeToBeatService(source.getRepository(GameTimeToBeat), {
+                getTimesToBeat: jest.fn().mockResolvedValue([]),
+            } as any),
         );
         service = new GuildBountiesService(
             source,

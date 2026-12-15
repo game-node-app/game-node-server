@@ -1,4 +1,3 @@
-export * from "./game-time-to-beat.entity";
 export * from "./guild-board-entry.entity";
 export * from "./guild-community-bounty-claim.entity";
 export * from "./guild-community-bounty-contribution.entity";
@@ -17,7 +16,6 @@ export * from "./guild-seal-ledger.entity";
 export * from "./guild-user-chain.entity";
 export * from "./user-guild-reward.entity";
 
-import { GameTimeToBeat } from "./game-time-to-beat.entity";
 import { GuildBoardEntry } from "./guild-board-entry.entity";
 import { GuildCommunityBountyClaim } from "./guild-community-bounty-claim.entity";
 import { GuildCommunityBountyContribution } from "./guild-community-bounty-contribution.entity";
@@ -38,7 +36,6 @@ import { UserGuildReward } from "./user-guild-reward.entity";
 
 /** Every Guild entity, for module registration and tests. */
 export const GUILD_ENTITIES = [
-    GameTimeToBeat,
     GuildBoardEntry,
     GuildCommunityBounty,
     GuildCommunityBountyClaim,

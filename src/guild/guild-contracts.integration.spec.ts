@@ -25,7 +25,8 @@ import { Profile } from "../profile/entities/profile.entity";
 import { YearGoal } from "../recap/entity/year-goal.entity";
 import { RecapGoalsService } from "../recap/recap-goals.service";
 import { IgdbPlaytimeSyncService } from "../sync/igdb/playtime/igdb-playtime-sync.service";
-import { GameTimeToBeat } from "./entities/game-time-to-beat.entity";
+import { GameTimeToBeat } from "../playtime/entity/game-time-to-beat.entity";
+import { TimeToBeatService } from "../playtime/time-to-beat/time-to-beat.service";
 import { GuildBoardEntry } from "./entities/guild-board-entry.entity";
 import { GuildContract } from "./entities/guild-contract.entity";
 import { GuildProfile } from "./entities/guild-profile.entity";
@@ -138,8 +139,9 @@ describe("Guild contracts (integration)", () => {
         );
         lina = new LinaReceptionService(source, profiles);
         const timeToBeat = new GuildTimeToBeatService(
-            source.getRepository(GameTimeToBeat),
-            { getTimesToBeat } as unknown as IgdbPlaytimeSyncService,
+            new TimeToBeatService(source.getRepository(GameTimeToBeat), {
+                getTimesToBeat,
+            } as unknown as IgdbPlaytimeSyncService),
         );
         board = new GuildBoardService(source, timeToBeat);
         rewards = new GuildRewardsService(source, achievements);
