@@ -122,13 +122,15 @@ export function deriveCalendarHighlights(
 export function deriveTopGames(
     playedGames: readonly RecapPlayedGameSource[],
 ): RecapTopGameDto[] {
-    const totalSeconds = playedGames.reduce(
+    // Library fallback rows have zero playtime and must not become "top" or chart nodes.
+    const played = playedGames.filter((game) => game.totalPlaytimeSeconds > 0);
+    const totalSeconds = played.reduce(
         (total, game) => total + game.totalPlaytimeSeconds,
         0,
     );
     const byGame = new Map<number, RecapTopGameDto>();
 
-    for (const playedGame of playedGames) {
+    for (const playedGame of played) {
         const existing = byGame.get(playedGame.gameId);
         if (!existing) {
             byGame.set(playedGame.gameId, {
@@ -179,13 +181,14 @@ export function deriveTopGames(
 export function derivePlaytimeByPlatform(
     playedGames: readonly RecapPlayedGameSource[],
 ): RecapPlaytimeByPlatformDto[] {
-    const totalSeconds = playedGames.reduce(
+    const played = playedGames.filter((game) => game.totalPlaytimeSeconds > 0);
+    const totalSeconds = played.reduce(
         (total, game) => total + game.totalPlaytimeSeconds,
         0,
     );
     const byPlatform = new Map<number, number>();
 
-    for (const playedGame of playedGames) {
+    for (const playedGame of played) {
         byPlatform.set(
             playedGame.platformId,
             (byPlatform.get(playedGame.platformId) ?? 0) +

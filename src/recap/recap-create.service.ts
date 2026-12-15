@@ -265,7 +265,8 @@ export class RecapCreateService {
                 };
             });
 
-        // Collection entry fallback for users that don't have playtime data
+        // Collection entry fallback keeps games without playtime in the played list;
+        // hours-based derivations ignore their zero total.
         for (const collectionEntry of entriesPlayed) {
             const exists = playedGamesParsed.find(
                 (game) => game.gameId === collectionEntry.gameId,
