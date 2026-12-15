@@ -30,6 +30,7 @@ import {
 } from "./captures.constants";
 import { CapturesImageService } from "./captures-image.service";
 import { CapturesService } from "./captures.service";
+import { NotificationOutbox } from "../notifications/entity/notification-outbox.entity";
 import {
     BulkCaptureActionDto,
     CaptureFeedQueryDto,
@@ -40,6 +41,7 @@ import {
 import { CaptureAlbumItem } from "./entities/capture-album-item.entity";
 import { CaptureAlbum } from "./entities/capture-album.entity";
 import { CaptureComment } from "./entities/capture-comment.entity";
+import { CaptureLike } from "./entities/capture-like.entity";
 import { Capture } from "./entities/capture.entity";
 import { CaptureShowcase } from "./entities/capture-showcase.entity";
 
@@ -213,13 +215,17 @@ describe("CapturesService", () => {
         follow: repositoryMock(),
         collectionEntry: repositoryMock(),
         connection: repositoryMock(),
+        outbox: repositoryMock(),
     };
     const manager = {
+        queryRunner: { isTransactionActive: true },
         getRepository: jest.fn((entity: unknown) => {
             if (entity === Capture) return repositories.capture;
+            if (entity === CaptureLike) return repositories.like;
             if (entity === CaptureComment) return repositories.comment;
             if (entity === CaptureShowcase) return repositories.showcase;
             if (entity === Profile) return repositories.profile;
+            if (entity === NotificationOutbox) return repositories.outbox;
             throw new Error("Unexpected repository in test");
         }),
     };
@@ -1680,9 +1686,22 @@ describe("CapturesService", () => {
             repositories.like.count.mockResolvedValue(4);
 
             const liked = await service.like("viewer-1", "capture-1");
-            expect(repositories.like.upsert).toHaveBeenCalledWith(
-                { captureId: "capture-1", profileUserId: "viewer-1" },
-                ["captureId", "profileUserId"],
+            expect(repositories.like.insert).toHaveBeenCalledWith({
+                captureId: "capture-1",
+                profileUserId: "viewer-1",
+            });
+            expect(repositories.outbox.insert).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    eventType: "content.liked",
+                    recipientUserId: "author-1",
+                    actorUserId: "viewer-1",
+                    payload: {
+                        subjectType: "capture",
+                        subjectId: "capture-1",
+                        rootType: "capture",
+                        rootId: "capture-1",
+                    },
+                }),
             );
             expect(liked).toEqual({
                 likesCount: 4,
@@ -1773,6 +1792,18 @@ describe("CapturesService", () => {
             expect(contentTranslationQueue.enqueue).toHaveBeenCalledWith(
                 ContentTranslationSourceType.CAPTURE_COMMENT,
                 "comment-1",
+            );
+            expect(repositories.outbox.insert).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    eventType: "comment.created",
+                    recipientUserId: "author-1",
+                    actorUserId: "viewer-1",
+                    payload: {
+                        commentId: "comment-1",
+                        rootType: "capture",
+                        rootId: "capture-1",
+                    },
+                }),
             );
         });
     });
