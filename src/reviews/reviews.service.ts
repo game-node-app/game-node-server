@@ -51,7 +51,6 @@ import {
     ReviewFeedSummaryBucketDto,
     ReviewFeedSummaryCoverDto,
     ReviewFeedSummaryDto,
-    ReviewFeedTranslationDto,
     ReviewFeedViewerDto,
     ReviewFeedViewerEntryDto,
 } from "./dto/review-feed-response.dto";
@@ -68,7 +67,6 @@ import {
     StatisticsRankingMode,
     StatisticsRankingsRequestDto,
 } from "../statistics/dto/statistics-api.dto";
-import type { SupportedLocale } from "../translation/translation.registry";
 import type { FindOptionsRelations } from "typeorm";
 
 export class ReviewsService {
@@ -633,41 +631,9 @@ export class ReviewsService {
         return { commentsByReviewId, totalsByTargetId, statesByTargetId };
     }
 
-    private async loadFeedTranslations(
-        reviewIds: string[],
-        targetLocale: SupportedLocale,
-    ): Promise<Map<string, ReviewFeedTranslationDto>> {
-        const rows = await this.reviewsRepository.manager.query<
-            Array<{
-                sourceId: string;
-                content: string;
-                sourceLanguage: string;
-                targetLocale: string;
-            }>
-        >(
-            `SELECT t.reviewId AS sourceId, t.content, t.sourceLanguage, t.targetLocale
-             FROM content_translation t
-             INNER JOIN review r ON r.id = t.reviewId
-             WHERE t.reviewId IN (?) AND t.targetLocale = ?
-               AND t.sourceChecksum = SHA2(r.content, 256)`,
-            [reviewIds, targetLocale],
-        );
-        return new Map(
-            rows.map((row) => [
-                String(row.sourceId).toLowerCase(),
-                {
-                    content: row.content,
-                    sourceLanguage: row.sourceLanguage,
-                    targetLocale: row.targetLocale,
-                },
-            ]),
-        );
-    }
-
     private async hydrateFeedItems(
         reviews: Review[],
         viewerUserId?: string,
-        targetLocale?: SupportedLocale,
     ): Promise<ReviewFeedItemDto[]> {
         if (reviews.length === 0) return [];
         const baseItems = reviews.map((review) => ({
@@ -701,7 +667,6 @@ export class ReviewsService {
         const [
             authorContexts,
             statistics,
-            translations,
             gameRows,
             imageRows,
             genreRows,
@@ -717,9 +682,6 @@ export class ReviewsService {
         ] = await Promise.all([
             this.resolveFeedAuthorContexts(reviews, viewerUserId),
             this.loadFeedStatistics(reviewIds, targetIds, viewerUserId),
-            targetLocale
-                ? this.loadFeedTranslations(reviewIds, targetLocale)
-                : Promise.resolve(new Map<string, ReviewFeedTranslationDto>()),
             manager.query<
                 Array<{
                     id: string | number;
@@ -1112,10 +1074,6 @@ export class ReviewsService {
                 isLiked: state?.isLiked ?? false,
                 isViewed: state?.isViewed ?? false,
             };
-            const translationRow =
-                targetLocale && review.profileUserId !== viewerUserId
-                    ? translations.get(review.id.toLowerCase())
-                    : undefined;
             const score = scoreByGame.get(gameId);
             const focus: ReviewFeedFocusDto = {
                 game: gameMetaById.get(gameId) ?? {
@@ -1153,7 +1111,6 @@ export class ReviewsService {
                         ? Number(review.statisticsTargetId)
                         : null,
                 statistics: statisticsDto,
-                translation: translationRow ?? null,
                 focus,
             };
         });
@@ -1163,45 +1120,16 @@ export class ReviewsService {
         viewerUserId?: string,
     ): Promise<ReviewFeedViewerDto | null> {
         if (!viewerUserId) return null;
-        const manager = this.reviewsRepository.manager;
-        const [platformRows, preferenceRows] = await Promise.all([
-            manager.query<Array<{ platformId: string | number }>>(
-                "SELECT platformId FROM preferred_platform WHERE libraryUserId = ? AND enabled = 1 ORDER BY id ASC",
-                [viewerUserId],
-            ),
-            manager.query<
-                Array<{
-                    autoTranslate: string | number | boolean;
-                    keepOriginal: unknown;
-                }>
-            >(
-                "SELECT autoTranslate, keepOriginal FROM content_translation_preference WHERE userId = ? LIMIT 1",
-                [viewerUserId],
-            ),
-        ]);
-        const preferences = preferenceRows[0];
-        let keepOriginal: string[] = [];
-        const rawKeepOriginal = preferences?.keepOriginal;
-        if (Array.isArray(rawKeepOriginal)) {
-            keepOriginal = rawKeepOriginal.map(String);
-        } else if (typeof rawKeepOriginal === "string") {
-            try {
-                const parsed = JSON.parse(rawKeepOriginal);
-                if (Array.isArray(parsed)) keepOriginal = parsed.map(String);
-            } catch {
-                keepOriginal = [];
-            }
-        }
+        const platformRows = await this.reviewsRepository.manager.query<
+            Array<{ platformId: string | number }>
+        >(
+            "SELECT platformId FROM preferred_platform WHERE libraryUserId = ? AND enabled = 1 ORDER BY id ASC",
+            [viewerUserId],
+        );
         return {
             preferredPlatformIds: platformRows
                 .map((row) => Number(row.platformId))
                 .filter((id) => Number.isFinite(id)),
-            translationPreferences: {
-                autoTranslate: preferences
-                    ? Boolean(preferences.autoTranslate)
-                    : true,
-                keepOriginal,
-            },
         };
     }
 
@@ -1275,7 +1203,7 @@ export class ReviewsService {
         }
 
         const [items, summary, viewer] = await Promise.all([
-            this.hydrateFeedItems(entities, viewerUserId, dto.targetLocale),
+            this.hydrateFeedItems(entities, viewerUserId),
             this.getFeedSummary(),
             this.loadFeedViewer(viewerUserId),
         ]);
@@ -1366,7 +1294,7 @@ export class ReviewsService {
         const pageReviews = hasNextPage ? entities.slice(0, limit) : entities;
         const includeSummary = !startCursor && !(dto.offset && dto.offset > 0);
         const [items, summary, viewer] = await Promise.all([
-            this.hydrateFeedItems(pageReviews, viewerUserId, dto.targetLocale),
+            this.hydrateFeedItems(pageReviews, viewerUserId),
             includeSummary ? this.getFeedSummary() : Promise.resolve(null),
             this.loadFeedViewer(viewerUserId),
         ]);
