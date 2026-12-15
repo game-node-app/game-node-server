@@ -392,6 +392,30 @@ describe("ActivitiesRepositoryService (behavioral integration)", () => {
         });
         expect(findAllByIds.mock.calls[0][0].gameIds).toHaveLength(2);
 
+        // Requesting a type must not widen to every non-excluded type.
+        const [onlyReviews, onlyReviewsTotal] =
+            await service.findLatestExcludingTypes(
+                { userId: authorId, type: ActivityType.REVIEW, limit: 20 },
+                [ActivityType.OBTAINED_GAME_ACHIEVEMENT],
+                viewerId,
+            );
+        expect(onlyReviewsTotal).toBe(1);
+        expect(onlyReviews.map((item) => item.type)).toEqual([
+            ActivityType.REVIEW,
+        ]);
+        const [excludedType, excludedTypeTotal] =
+            await service.findLatestExcludingTypes(
+                {
+                    userId: authorId,
+                    type: ActivityType.OBTAINED_GAME_ACHIEVEMENT,
+                    limit: 20,
+                },
+                [ActivityType.OBTAINED_GAME_ACHIEVEMENT],
+                viewerId,
+            );
+        expect(excludedTypeTotal).toBe(0);
+        expect(excludedType).toEqual([]);
+
         const byType = new Map(items.map((item) => [item.type, item]));
 
         const collectionItem = byType.get(ActivityType.COLLECTION_ENTRY)!;

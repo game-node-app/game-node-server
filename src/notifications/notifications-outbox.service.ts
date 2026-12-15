@@ -104,6 +104,7 @@ export function validateNotificationIntent(
         Number.isSafeInteger(value) && Number(value) >= 0;
     const positiveId = (value: unknown) => count(value) && Number(value) > 0;
     const rootTypes = ["review", "post", "activity"];
+    const commentRootTypes = [...rootTypes, "capture"];
     const payload = intent.payload as unknown as Record<string, any>;
     let allowed: string[];
     let valid: boolean;
@@ -117,22 +118,28 @@ export function validateNotificationIntent(
                 "rootId",
             ];
             valid =
-                positiveId(payload.likeId) &&
-                [...rootTypes, "comment", "game"].includes(
+                (payload.subjectType === "capture"
+                    ? payload.likeId === undefined || positiveId(payload.likeId)
+                    : positiveId(payload.likeId)) &&
+                [...commentRootTypes, "comment", "game"].includes(
                     payload.subjectType,
                 ) &&
                 identity(payload.subjectId) &&
                 ((payload.rootType === undefined &&
                     payload.rootId === undefined) ||
-                    (rootTypes.includes(payload.rootType) &&
+                    (commentRootTypes.includes(payload.rootType) &&
                         identity(payload.rootId)));
             break;
         case "comment.created":
-        case "comment.replied":
+        case "comment.replied": {
             allowed = ["commentId", "rootType", "rootId"];
+            const acceptedRootTypes =
+                intent.eventType === "comment.created"
+                    ? commentRootTypes
+                    : rootTypes;
             valid =
                 identity(payload.commentId) &&
-                rootTypes.includes(payload.rootType) &&
+                acceptedRootTypes.includes(payload.rootType) &&
                 identity(payload.rootId);
             if (intent.eventType === "comment.replied") {
                 allowed.push("parentCommentId");
@@ -142,6 +149,7 @@ export function validateNotificationIntent(
                     payload.parentCommentId !== payload.commentId;
             }
             break;
+        }
         case "profile.followed":
             allowed = ["followId"];
             valid = positiveId(payload.followId);
