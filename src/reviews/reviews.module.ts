@@ -14,9 +14,11 @@ import { NotificationsModule } from "../notifications/notifications.module";
 import { GuildQueueModule } from "../guild/guild-queue/guild-queue.module";
 import { ContentTranslationQueueModule } from "../translation/content-translation-queue.module";
 import { LibrariesModule } from "../libraries/libraries.module";
+import { StatisticsModule } from "../statistics/statistics.module";
 
 @Module({
     imports: [
+        StatisticsModule,
         TypeOrmModule.forFeature([Review, ReviewHistory, CollectionEntry]),
         ProfileModule,
         LibrariesModule,

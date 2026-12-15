@@ -2,6 +2,115 @@ import { ApiProperty } from "@nestjs/swagger";
 import { CollectionEntryStatus } from "../../collections/collections-entries/collections-entries.constants";
 import { Profile } from "../../profile/entities/profile.entity";
 
+export class ReviewFeedStatisticsDto {
+    @ApiProperty()
+    viewsCount: number;
+    @ApiProperty()
+    likesCount: number;
+    @ApiProperty()
+    commentsCount: number;
+    @ApiProperty()
+    isLiked: boolean;
+    @ApiProperty()
+    isViewed: boolean;
+}
+
+export class ReviewFeedTranslationDto {
+    @ApiProperty()
+    content: string;
+    @ApiProperty()
+    sourceLanguage: string;
+    @ApiProperty()
+    targetLocale: string;
+}
+
+export class ReviewFeedFocusGameDto {
+    @ApiProperty()
+    id: number;
+    @ApiProperty({
+        nullable: true,
+        type: String,
+        description: "Full HD backdrop artwork chosen for the focus panel",
+    })
+    artUrl: string | null;
+    @ApiProperty({ nullable: true, type: Number })
+    year: number | null;
+    @ApiProperty({ nullable: true, type: String })
+    developer: string | null;
+    @ApiProperty({ nullable: true, type: String })
+    genre: string | null;
+    @ApiProperty({ type: [Number] })
+    platformIds: number[];
+}
+
+export class ReviewFeedFocusOtherReviewDto {
+    @ApiProperty()
+    id: string;
+    @ApiProperty()
+    rating: number;
+    @ApiProperty()
+    createdAt: Date;
+    @ApiProperty()
+    hasContent: boolean;
+    @ApiProperty({ type: () => ReviewFeedGameDto })
+    game: ReviewFeedGameDto;
+}
+
+export class ReviewFeedViewerEntryDto {
+    @ApiProperty({ enum: CollectionEntryStatus })
+    status: CollectionEntryStatus;
+    @ApiProperty({ type: String })
+    visibility: string;
+    @ApiProperty({ nullable: true, type: Date })
+    plannedAt: Date | null;
+    @ApiProperty({ nullable: true, type: Date })
+    finishedAt: Date | null;
+    @ApiProperty({ type: [String] })
+    collectionIds: string[];
+    @ApiProperty({ type: [Number] })
+    platformIds: number[];
+}
+
+export class ReviewFeedFocusDto {
+    @ApiProperty({ type: () => ReviewFeedFocusGameDto })
+    game: ReviewFeedFocusGameDto;
+    @ApiProperty({ nullable: true, type: Number })
+    scoreMedian: number | null;
+    @ApiProperty()
+    scoreCount: number;
+    @ApiProperty({
+        nullable: true,
+        type: Number,
+        description: "IGDB main time to beat in seconds, if cached",
+    })
+    timeToBeatSeconds: number | null;
+    @ApiProperty({ type: () => [ReviewFeedFocusOtherReviewDto] })
+    otherReviews: ReviewFeedFocusOtherReviewDto[];
+    @ApiProperty({
+        nullable: true,
+        type: () => ReviewFeedViewerEntryDto,
+        description:
+            "Viewer's shelf entry for this game, if signed in and saved",
+    })
+    viewerEntry: ReviewFeedViewerEntryDto | null;
+    @ApiProperty()
+    viewerHasReview: boolean;
+}
+
+export class ReviewFeedTranslationPreferencesDto {
+    @ApiProperty()
+    autoTranslate: boolean;
+    @ApiProperty({ type: [String] })
+    keepOriginal: string[];
+}
+
+export class ReviewFeedViewerDto {
+    @ApiProperty({ type: [Number] })
+    preferredPlatformIds: number[];
+    @ApiProperty({ type: () => ReviewFeedTranslationPreferencesDto })
+    translationPreferences: ReviewFeedTranslationPreferencesDto;
+}
+
 export class ReviewFeedGameCoverDto {
     @ApiProperty()
     id: number;
@@ -76,6 +185,17 @@ export class ReviewFeedItemDto {
     updatedAt: Date;
     @ApiProperty({ nullable: true, type: Number })
     statisticsTargetId: number | null;
+    @ApiProperty({ type: () => ReviewFeedStatisticsDto })
+    statistics: ReviewFeedStatisticsDto;
+    @ApiProperty({
+        nullable: true,
+        type: () => ReviewFeedTranslationDto,
+        description:
+            "Stored translation for the requested `targetLocale`, when available",
+    })
+    translation: ReviewFeedTranslationDto | null;
+    @ApiProperty({ type: () => ReviewFeedFocusDto })
+    focus: ReviewFeedFocusDto;
 }
 
 export class ReviewFeedPaginatedResponseDto {
@@ -92,6 +212,18 @@ export class ReviewFeedPaginatedResponseDto {
         description: "Whether another page exists after this one",
     })
     hasNextPage: boolean;
+    @ApiProperty({
+        nullable: true,
+        type: () => ReviewFeedSummaryDto,
+        description: "Rating ruler summary on the first page",
+    })
+    summary: ReviewFeedSummaryDto | null;
+    @ApiProperty({
+        nullable: true,
+        type: () => ReviewFeedViewerDto,
+        description: "Viewer-specific data shared by the page's focus panels",
+    })
+    viewer: ReviewFeedViewerDto | null;
 }
 
 export class ReviewFeedSummaryCoverDto {

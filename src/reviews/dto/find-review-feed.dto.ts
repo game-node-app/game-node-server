@@ -1,6 +1,7 @@
 import {
     IsBoolean,
     IsEnum,
+    IsIn,
     IsNumber,
     IsOptional,
     IsString,
@@ -14,10 +15,15 @@ import {
     MAX_OFFSET,
     MAX_PAGE_LIMIT,
 } from "../../utils/request-bounds";
+import {
+    SUPPORTED_LOCALES,
+    type SupportedLocale,
+} from "../../translation/translation.registry";
 
 export enum ReviewFeedCriteria {
     ALL = "all",
     FOLLOWING = "following",
+    TRENDING = "trending",
 }
 
 const blankToUndefined = (value: unknown) =>
@@ -52,6 +58,10 @@ export class FindReviewFeedDto {
     })
     @IsBoolean()
     withContent?: boolean;
+
+    @IsOptional()
+    @IsIn(SUPPORTED_LOCALES)
+    targetLocale?: SupportedLocale;
 
     @IsOptional()
     @Transform(({ value }) => blankToUndefined(value))
