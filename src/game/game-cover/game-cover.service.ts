@@ -7,6 +7,8 @@ import { InjectRepository } from "@nestjs/typeorm";
 import { In, Repository } from "typeorm";
 import { minutes } from "@nestjs/throttler";
 import { Cacheable } from "../../utils/cacheable";
+import { LibraryAccessService } from "../../libraries/library-access.service";
+import type { LibraryAccess } from "../../libraries/library-visibility.constants";
 import { Profile } from "../../profile/entities/profile.entity";
 import { Game } from "../game-repository/entities/game.entity";
 import { GameCover } from "../game-repository/entities/game-cover.entity";
@@ -28,6 +30,7 @@ export class GameCoverService {
         private readonly choiceRepository: Repository<UserGameCover>,
         @InjectRepository(Profile)
         private readonly profileRepository: Repository<Profile>,
+        private readonly libraryAccessService: LibraryAccessService,
     ) {}
 
     @Cacheable(GameCoverService.name, minutes(5))
@@ -95,9 +98,24 @@ export class GameCoverService {
             : CustomCoverMode.Any;
         if (mode === CustomCoverMode.None) return games;
 
-        const userIds = [...new Set([viewerUserId, ownerUserId])].filter(
-            (userId): userId is string => !!userId,
-        );
+        let ownerAccess: LibraryAccess | undefined;
+        let canReadOwnerChoices = !!ownerUserId;
+        if (ownerUserId && ownerUserId !== viewerUserId) {
+            ownerAccess = await this.libraryAccessService.resolve(
+                viewerUserId,
+                ownerUserId,
+            );
+            canReadOwnerChoices = ownerAccess.canViewLibrary;
+        }
+
+        const userIds = [
+            ...new Set([
+                mode === CustomCoverMode.PreferYours || !ownerUserId
+                    ? viewerUserId
+                    : undefined,
+                canReadOwnerChoices ? ownerUserId : undefined,
+            ]),
+        ].filter((userId): userId is string => !!userId);
         if (userIds.length === 0) return games;
 
         const choices = await this.choiceRepository.find({
@@ -107,8 +125,32 @@ export class GameCoverService {
             },
             relations: { coverOption: true },
         });
+        const ownerChoiceGameIds =
+            ownerAccess && canReadOwnerChoices && ownerUserId
+                ? choices
+                      .filter((choice) => choice.userId === ownerUserId)
+                      .map((choice) => choice.gameId)
+                : [];
+        const hiddenOwnerGameIds =
+            ownerAccess && ownerUserId && ownerChoiceGameIds.length > 0
+                ? new Set(
+                      await this.libraryAccessService.hiddenGameIds(
+                          ownerUserId,
+                          ownerAccess.visibleEntryLevels,
+                          ownerChoiceGameIds,
+                      ),
+                  )
+                : undefined;
+
         const byUser = new Map<string, Map<number, GameCoverOption>>();
         for (const choice of choices) {
+            if (
+                ownerUserId &&
+                choice.userId === ownerUserId &&
+                (!canReadOwnerChoices || hiddenOwnerGameIds?.has(choice.gameId))
+            ) {
+                continue;
+            }
             const chosen = byUser.get(choice.userId) ?? new Map();
             chosen.set(choice.gameId, choice.coverOption);
             byUser.set(choice.userId, chosen);
