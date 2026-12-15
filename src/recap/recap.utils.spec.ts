@@ -137,6 +137,25 @@ describe("deriveTopGames", () => {
         });
         expect(topGames[1]).toMatchObject({ gameId: 2, share: 0.5 });
     });
+
+    it("excludes games with zero playtime from the ranking", () => {
+        const topGames = deriveTopGames([
+            playedGame({ gameId: 1, totalPlaytimeSeconds: 600 }),
+            playedGame({ gameId: 2, totalPlaytimeSeconds: 0 }),
+        ]);
+
+        expect(topGames).toHaveLength(1);
+        expect(topGames[0]).toMatchObject({ gameId: 1, share: 1 });
+    });
+
+    it("returns an empty ranking when no game has playtime", () => {
+        expect(
+            deriveTopGames([
+                playedGame({ gameId: 1, totalPlaytimeSeconds: 0 }),
+                playedGame({ gameId: 2, totalPlaytimeSeconds: 0 }),
+            ]),
+        ).toEqual([]);
+    });
 });
 
 describe("derivePlaytimeByPlatform", () => {
@@ -150,6 +169,17 @@ describe("derivePlaytimeByPlatform", () => {
         expect(byPlatform).toEqual([
             { platform: 1, totalPlaytimeSeconds: 1600, share: 0.8 },
             { platform: 2, totalPlaytimeSeconds: 400, share: 0.2 },
+        ]);
+    });
+
+    it("excludes platforms without playtime", () => {
+        const byPlatform = derivePlaytimeByPlatform([
+            playedGame({ platformId: 1, totalPlaytimeSeconds: 600 }),
+            playedGame({ platformId: 2, totalPlaytimeSeconds: 0 }),
+        ]);
+
+        expect(byPlatform).toEqual([
+            { platform: 1, totalPlaytimeSeconds: 600, share: 1 },
         ]);
     });
 });
