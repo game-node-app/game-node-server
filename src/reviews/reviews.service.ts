@@ -11,6 +11,7 @@ import { ActivityType } from "../activities/activities-queue/activities-queue.co
 import { FindReviewDto } from "./dto/find-review.dto";
 import { buildBaseFindOptions } from "../utils/buildBaseFindOptions";
 import { CollectionsEntriesService } from "../collections/collections-entries/collections-entries.service";
+import { CollectionEntryStatus } from "../collections/collections-entries/collections-entries.constants";
 import { AchievementsQueueService } from "../achievements/achievements-queue/achievements-queue.service";
 import { StatisticsSourceType } from "../statistics/statistics.constants";
 import {
@@ -27,6 +28,47 @@ import { NotificationsLifecycleService } from "../notifications/notifications-li
 import { GuildQueueService } from "../guild/guild-queue/guild-queue.service";
 import { ContentTranslationQueueService } from "../translation/content-translation-queue.service";
 import { ContentTranslationSourceType } from "../translation/translation.registry";
+import { CollectionEntry } from "../collections/collections-entries/entities/collection-entry.entity";
+import { Game } from "../game/game-repository/entities/game.entity";
+import { GameCover } from "../game/game-repository/entities/game-cover.entity";
+import { UserPlaytime } from "../playtime/entity/user-playtime.entity";
+import { LibraryAccessService } from "../libraries/library-access.service";
+import { isEntryVisible } from "../libraries/library-visibility.constants";
+import { Profile } from "../profile/entities/profile.entity";
+import {
+    FindReviewFeedDto,
+    ReviewFeedCriteria,
+} from "./dto/find-review-feed.dto";
+import {
+    ReviewFeedAuthorContextDto,
+    ReviewFeedFocusDto,
+    ReviewFeedFocusOtherReviewDto,
+    ReviewFeedGameCoverDto,
+    ReviewFeedGameDto,
+    ReviewFeedItemDto,
+    ReviewFeedPaginatedResponseDto,
+    ReviewFeedStatisticsDto,
+    ReviewFeedSummaryBucketDto,
+    ReviewFeedSummaryCoverDto,
+    ReviewFeedSummaryDto,
+    ReviewFeedTranslationDto,
+    ReviewFeedViewerDto,
+    ReviewFeedViewerEntryDto,
+} from "./dto/review-feed-response.dto";
+import {
+    decodeReviewFeedCursor,
+    encodeReviewFeedCursor,
+} from "./review-feed-cursor";
+import {
+    getReviewFeedFocusArtUrl,
+    hasReviewHtmlContent,
+} from "./review-feed-hydration";
+import { StatisticsRankingService } from "../statistics/statistics-ranking.service";
+import {
+    StatisticsRankingMode,
+    StatisticsRankingsRequestDto,
+} from "../statistics/dto/statistics-api.dto";
+import type { SupportedLocale } from "../translation/translation.registry";
 import type { FindOptionsRelations } from "typeorm";
 
 export class ReviewsService {
@@ -48,7 +90,24 @@ export class ReviewsService {
         private readonly notificationsLifecycleService?: NotificationsLifecycleService,
         @Optional()
         private readonly guildQueueService?: GuildQueueService,
+        @Optional()
+        private readonly libraryAccessService?: LibraryAccessService,
+        @Optional()
+        private readonly statisticsRankingService?: StatisticsRankingService,
     ) {}
+
+    /** Buckets shown by the rating ruler, in display order. Rating 0 is excluded. */
+    private static readonly REVIEW_FEED_RATING_BUCKETS = [
+        0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5,
+    ] as const;
+
+    /** Mirrors the client's `hasReviewContent` check. */
+    private static readonly REVIEW_FEED_WITH_CONTENT_SQL = `(
+        review.content IS NOT NULL AND (
+            review.content REGEXP '<(img|iframe|video)([[:space:]]|>|/)'
+            OR TRIM(REGEXP_REPLACE(REGEXP_REPLACE(REGEXP_REPLACE(review.content, '<[^>]*>', ''), '&nbsp;|&#160;', ' '), '[[:space:]]+', ' ')) <> ''
+        )
+    )`;
 
     async findOneById(id: string) {
         return await this.reviewsRepository.findOne({
@@ -283,6 +342,1185 @@ export class ReviewsService {
             userId,
             metric: "reviews_written",
         });
+    }
+
+    private mapFeedGame(
+        game: Pick<Game, "id" | "name" | "slug"> | null | undefined,
+        cover?: GameCover | null,
+    ): ReviewFeedGameDto | null {
+        if (!game) return null;
+        const coverDto: ReviewFeedGameCoverDto | null = cover
+            ? {
+                  id: Number(cover.id),
+                  imageId: cover.imageId ?? null,
+                  url: cover.url ?? null,
+                  width: cover.width ?? null,
+                  height: cover.height ?? null,
+                  alphaChannel: cover.alphaChannel ?? null,
+                  animated: cover.animated ?? null,
+              }
+            : null;
+        return {
+            id: Number(game.id),
+            name: game.name,
+            slug: game.slug,
+            cover: coverDto,
+        };
+    }
+
+    private async resolveFeedAuthorContexts(
+        reviews: Review[],
+        viewerUserId?: string,
+    ): Promise<
+        Map<
+            string,
+            {
+                entry: CollectionEntry;
+                playtimeSeconds: number | null;
+                platform: string | null;
+            }
+        >
+    > {
+        const visibleEntries = new Map<
+            string,
+            {
+                entry: CollectionEntry;
+                playtimeSeconds: number | null;
+                platform: string | null;
+            }
+        >();
+
+        if (!this.libraryAccessService || reviews.length === 0) {
+            return visibleEntries;
+        }
+
+        const profiles = new Map<
+            string,
+            Pick<Profile, "userId" | "libraryVisibility">
+        >();
+        for (const review of reviews) {
+            if (review.profile) {
+                profiles.set(review.profile.userId, review.profile);
+            }
+        }
+        const ownerIds = [...profiles.keys()];
+        const gameIds = [
+            ...new Set(reviews.map((review) => Number(review.gameId))),
+        ];
+        const libraryAccessService = this.libraryAccessService;
+        const [accessByOwner, entries] = await Promise.all([
+            // Entry-level visibility on public libraries needs the real follower
+            // audience, which only `resolve` checks.
+            Promise.all(
+                ownerIds.map(
+                    async (ownerId) =>
+                        [
+                            ownerId,
+                            await libraryAccessService.resolve(
+                                viewerUserId,
+                                ownerId,
+                            ),
+                        ] as const,
+                ),
+            ).then((pairs) => new Map(pairs)),
+            ownerIds.length > 0 && gameIds.length > 0
+                ? this.reviewsRepository.manager
+                      .getRepository(CollectionEntry)
+                      .find({
+                          where: {
+                              libraryUserId: In(ownerIds),
+                              gameId: In(gameIds),
+                          },
+                          relations: { ownedPlatforms: true },
+                      })
+                : Promise.resolve([]),
+        ]);
+        const entriesByKey = new Map(
+            entries.map((entry) => [
+                `${entry.libraryUserId}:${Number(entry.gameId)}`,
+                entry,
+            ]),
+        );
+        const visibleReviews: Array<{
+            review: Review;
+            entry: CollectionEntry;
+        }> = [];
+        for (const review of reviews) {
+            const access = accessByOwner.get(review.profileUserId);
+            const entry = entriesByKey.get(
+                `${review.profileUserId}:${Number(review.gameId)}`,
+            );
+            if (
+                access &&
+                entry &&
+                isEntryVisible(
+                    access.audience,
+                    access.libraryVisibility,
+                    entry.visibility,
+                )
+            ) {
+                visibleReviews.push({ review, entry });
+            }
+        }
+
+        if (visibleReviews.length > 0) {
+            const visibleOwnerIds = [
+                ...new Set(
+                    visibleReviews.map((item) => item.review.profileUserId),
+                ),
+            ];
+            const visibleGameIds = [
+                ...new Set(
+                    visibleReviews.map((item) => Number(item.review.gameId)),
+                ),
+            ];
+            const playtimeRows = await this.reviewsRepository.manager
+                .getRepository(UserPlaytime)
+                .createQueryBuilder("pt")
+                .innerJoin("pt.platform", "platform")
+                .select("pt.profileUserId", "profileUserId")
+                .addSelect("pt.gameId", "gameId")
+                .addSelect("SUM(pt.totalPlaytimeSeconds)", "playtimeSeconds")
+                .addSelect("platform.abbreviation", "platformAbbreviation")
+                .addSelect("platform.name", "platformName")
+                .where("pt.profileUserId IN (:...ownerIds)", {
+                    ownerIds: visibleOwnerIds,
+                })
+                .andWhere("pt.gameId IN (:...gameIds)", {
+                    gameIds: visibleGameIds,
+                })
+                .groupBy("pt.profileUserId")
+                .addGroupBy("pt.gameId")
+                .addGroupBy("pt.platformId")
+                .addGroupBy("platform.abbreviation")
+                .addGroupBy("platform.name")
+                .getRawMany<{
+                    profileUserId: string;
+                    gameId: string | number;
+                    playtimeSeconds: string | number;
+                    platformAbbreviation: string | null;
+                    platformName: string | null;
+                }>();
+
+            const playtimeByKey = new Map<
+                string,
+                {
+                    playtimeSeconds: number;
+                    platform: string | null;
+                    platformSeconds: number;
+                }
+            >();
+            for (const row of playtimeRows) {
+                const seconds = Number(row.playtimeSeconds);
+                if (!Number.isFinite(seconds) || seconds <= 0) continue;
+                const key = `${row.profileUserId}:${Number(row.gameId)}`;
+                const current = playtimeByKey.get(key);
+                const platform =
+                    row.platformAbbreviation || row.platformName || null;
+                if (!current) {
+                    playtimeByKey.set(key, {
+                        playtimeSeconds: seconds,
+                        platform,
+                        platformSeconds: seconds,
+                    });
+                } else {
+                    current.playtimeSeconds += seconds;
+                    if (seconds > current.platformSeconds) {
+                        current.platformSeconds = seconds;
+                        current.platform = platform;
+                    }
+                }
+            }
+
+            for (const { review, entry } of visibleReviews) {
+                const key = `${review.profileUserId}:${Number(review.gameId)}`;
+                const playtime = playtimeByKey.get(key);
+                const ownedPlatform = entry.ownedPlatforms?.[0];
+                const platform =
+                    playtime?.platform ??
+                    ownedPlatform?.abbreviation ??
+                    ownedPlatform?.name ??
+                    null;
+                visibleEntries.set(key, {
+                    entry,
+                    playtimeSeconds: playtime?.playtimeSeconds ?? null,
+                    platform,
+                });
+            }
+        }
+
+        return visibleEntries;
+    }
+
+    private async loadFeedStatistics(
+        reviewIds: string[],
+        targetIds: number[],
+        viewerUserId?: string,
+    ): Promise<{
+        commentsByReviewId: Map<string, number>;
+        totalsByTargetId: Map<
+            number,
+            { viewsCount: number; likesCount: number }
+        >;
+        statesByTargetId: Map<number, { isLiked: boolean; isViewed: boolean }>;
+    }> {
+        const manager = this.reviewsRepository.manager;
+        const [commentRows, totalRows, stateRows] = await Promise.all([
+            manager.query<
+                Array<{ reviewId: string; commentsCount: string | number }>
+            >(
+                "SELECT reviewId, COUNT(*) AS commentsCount FROM review_comment WHERE reviewId IN (?) GROUP BY reviewId",
+                [reviewIds],
+            ),
+            targetIds.length
+                ? manager.query<
+                      Array<{
+                          targetId: string | number;
+                          viewsCount: string | number | null;
+                          likesCount: string | number | null;
+                      }>
+                  >(
+                      `SELECT targetId,
+                        MAX(CASE WHEN metricCode = 'views' THEN metricValue ELSE 0 END) AS viewsCount,
+                        MAX(CASE WHEN metricCode = 'likes_current' THEN metricValue ELSE 0 END) AS likesCount
+                      FROM metric_total WHERE targetId IN (?) GROUP BY targetId`,
+                      [targetIds],
+                  )
+                : Promise.resolve([]),
+            viewerUserId && targetIds.length
+                ? manager.query<
+                      Array<{
+                          targetId: string | number;
+                          likedAt: Date | string | null;
+                          lastViewedAt: Date | string | null;
+                      }>
+                  >(
+                      `SELECT targetId, likedAt, lastViewedAt
+                      FROM engagement_state
+                      WHERE profileUserId = ? AND targetId IN (?)`,
+                      [viewerUserId, targetIds],
+                  )
+                : Promise.resolve([]),
+        ]);
+
+        const commentsByReviewId = new Map<string, number>();
+        for (const row of commentRows) {
+            commentsByReviewId.set(
+                String(row.reviewId).toLowerCase(),
+                Number(row.commentsCount) || 0,
+            );
+        }
+        const totalsByTargetId = new Map<
+            number,
+            { viewsCount: number; likesCount: number }
+        >();
+        for (const row of totalRows) {
+            totalsByTargetId.set(Number(row.targetId), {
+                viewsCount: Number(row.viewsCount) || 0,
+                likesCount: Number(row.likesCount) || 0,
+            });
+        }
+        const statesByTargetId = new Map<
+            number,
+            { isLiked: boolean; isViewed: boolean }
+        >();
+        for (const row of stateRows) {
+            statesByTargetId.set(Number(row.targetId), {
+                isLiked: Boolean(row.likedAt),
+                isViewed: Boolean(row.lastViewedAt),
+            });
+        }
+        return { commentsByReviewId, totalsByTargetId, statesByTargetId };
+    }
+
+    private async loadFeedTranslations(
+        reviewIds: string[],
+        targetLocale: SupportedLocale,
+    ): Promise<Map<string, ReviewFeedTranslationDto>> {
+        const rows = await this.reviewsRepository.manager.query<
+            Array<{
+                sourceId: string;
+                content: string;
+                sourceLanguage: string;
+                targetLocale: string;
+            }>
+        >(
+            `SELECT t.reviewId AS sourceId, t.content, t.sourceLanguage, t.targetLocale
+             FROM content_translation t
+             INNER JOIN review r ON r.id = t.reviewId
+             WHERE t.reviewId IN (?) AND t.targetLocale = ?
+               AND t.sourceChecksum = SHA2(r.content, 256)`,
+            [reviewIds, targetLocale],
+        );
+        return new Map(
+            rows.map((row) => [
+                String(row.sourceId).toLowerCase(),
+                {
+                    content: row.content,
+                    sourceLanguage: row.sourceLanguage,
+                    targetLocale: row.targetLocale,
+                },
+            ]),
+        );
+    }
+
+    private async hydrateFeedItems(
+        reviews: Review[],
+        viewerUserId?: string,
+        targetLocale?: SupportedLocale,
+    ): Promise<ReviewFeedItemDto[]> {
+        if (reviews.length === 0) return [];
+        const baseItems = reviews.map((review) => ({
+            review,
+            game: this.mapFeedGame(
+                review.game,
+                review.game?.cover ?? null,
+            ) as ReviewFeedGameDto,
+        }));
+        const manager = this.reviewsRepository.manager;
+        const gameIds = [
+            ...new Set(reviews.map((review) => Number(review.gameId))),
+        ];
+        const reviewIds = reviews.map((review) => review.id);
+        const authorIds = [
+            ...new Set(reviews.map((review) => review.profileUserId)),
+        ];
+        const targetIds = [
+            ...new Set(
+                reviews
+                    .map((review) =>
+                        review.statisticsTargetId != null
+                            ? Number(review.statisticsTargetId)
+                            : null,
+                    )
+                    .filter((id): id is number => id != null),
+            ),
+        ];
+        const hasViewer = Boolean(viewerUserId);
+
+        const [
+            authorContexts,
+            statistics,
+            translations,
+            gameRows,
+            imageRows,
+            genreRows,
+            developerRows,
+            gamePlatformRows,
+            ratingRows,
+            ttbRows,
+            otherReviewRows,
+            viewerEntryRows,
+            viewerEntryPlatformRows,
+            viewerEntryCollectionRows,
+            ownReviewRows,
+        ] = await Promise.all([
+            this.resolveFeedAuthorContexts(reviews, viewerUserId),
+            this.loadFeedStatistics(reviewIds, targetIds, viewerUserId),
+            targetLocale
+                ? this.loadFeedTranslations(reviewIds, targetLocale)
+                : Promise.resolve(new Map<string, ReviewFeedTranslationDto>()),
+            manager.query<
+                Array<{
+                    id: string | number;
+                    firstReleaseDate: Date | string | null;
+                }>
+            >("SELECT id, firstReleaseDate FROM game WHERE id IN (?)", [
+                gameIds,
+            ]),
+            manager.query<
+                Array<{
+                    kind: string;
+                    gameId: string | number;
+                    url: string | null;
+                    width: number | null;
+                    height: number | null;
+                }>
+            >(
+                `SELECT 'artwork' AS kind, gameId, url, width, height FROM game_artwork WHERE gameId IN (?)
+                 UNION ALL
+                 SELECT 'screenshot' AS kind, gameId, url, width, height FROM game_screenshot WHERE gameId IN (?)`,
+                [gameIds, gameIds],
+            ),
+            manager.query<
+                Array<{ gameId: string | number; name: string | null }>
+            >(
+                `SELECT gg.gameId AS gameId, g.name AS name
+                 FROM game_genres_game_genre gg
+                 INNER JOIN game_genre g ON g.id = gg.gameGenreId
+                 WHERE gg.gameId IN (?)
+                 ORDER BY gg.gameId ASC, g.id ASC`,
+                [gameIds],
+            ),
+            manager.query<
+                Array<{ gameId: string | number; name: string | null }>
+            >(
+                `SELECT gic.gameId AS gameId, c.name AS name
+                 FROM game_involved_companies_game_involved_company gic
+                 INNER JOIN game_involved_company ic ON ic.id = gic.gameInvolvedCompanyId
+                 INNER JOIN game_company c ON c.id = ic.companyId
+                 WHERE gic.gameId IN (?) AND ic.developer = 1
+                 ORDER BY gic.gameId ASC, ic.id ASC`,
+                [gameIds],
+            ),
+            manager.query<
+                Array<{
+                    gameId: string | number;
+                    gamePlatformId: string | number;
+                }>
+            >(
+                `SELECT gameId, gamePlatformId
+                 FROM game_platform_games_game
+                 WHERE gameId IN (?)
+                 ORDER BY gameId ASC, gamePlatformId ASC`,
+                [gameIds],
+            ),
+            manager.query<
+                Array<{ gameId: string | number; rating: string | number }>
+            >("SELECT gameId, rating FROM review WHERE gameId IN (?)", [
+                gameIds,
+            ]),
+            manager.query<
+                Array<{
+                    gameId: string | number;
+                    hastilySeconds: string | number | null;
+                }>
+            >(
+                `SELECT gameId, hastilySeconds
+                 FROM game_time_to_beat
+                 WHERE gameId IN (?) AND hastilySeconds IS NOT NULL AND hastilySeconds > 0`,
+                [gameIds],
+            ),
+            manager.query<
+                Array<{
+                    id: string;
+                    profileUserId: string;
+                    gameId: string | number;
+                    rating: string | number;
+                    createdAt: Date | string;
+                    hasContent: string | number;
+                    gameName: string;
+                    gameSlug: string;
+                    coverId: string | number | null;
+                    coverImageId: string | null;
+                    coverUrl: string | null;
+                    coverWidth: string | number | null;
+                    coverHeight: string | number | null;
+                    coverAlphaChannel: string | number | null;
+                    coverAnimated: string | number | null;
+                }>
+            >(
+                `SELECT id, profileUserId, gameId, rating, createdAt, hasContent,
+                        gameName, gameSlug, coverId, coverImageId, coverUrl,
+                        coverWidth, coverHeight, coverAlphaChannel, coverAnimated
+                 FROM (
+                     SELECT r.id, r.profileUserId, r.gameId, r.rating, r.createdAt,
+                            CASE WHEN ${ReviewsService.REVIEW_FEED_WITH_CONTENT_SQL.replaceAll(
+                                "review.",
+                                "r.",
+                            )} THEN 1 ELSE 0 END AS hasContent,
+                            g.name AS gameName, g.slug AS gameSlug,
+                            cover.id AS coverId, cover.imageId AS coverImageId,
+                            cover.url AS coverUrl, cover.width AS coverWidth,
+                            cover.height AS coverHeight,
+                            cover.alphaChannel AS coverAlphaChannel,
+                            cover.animated AS coverAnimated,
+                            ROW_NUMBER() OVER (
+                                PARTITION BY r.profileUserId
+                                ORDER BY r.createdAt DESC, r.id DESC
+                            ) AS rn
+                     FROM review r
+                     INNER JOIN game g ON g.id = r.gameId
+                     LEFT JOIN game_cover cover ON cover.gameId = g.id
+                     WHERE r.profileUserId IN (?)
+                 ) ranked
+                 WHERE rn <= 4
+                 ORDER BY profileUserId ASC, rn ASC`,
+                [authorIds],
+            ),
+            hasViewer
+                ? manager.query<
+                      Array<{
+                          id: string;
+                          gameId: string | number;
+                          status: string;
+                          visibility: string | null;
+                          plannedAt: Date | string | null;
+                          finishedAt: Date | string | null;
+                      }>
+                  >(
+                      `SELECT id, gameId, status, visibility, plannedAt, finishedAt
+                       FROM collection_entry
+                       WHERE libraryUserId = ? AND gameId IN (?)`,
+                      [viewerUserId, gameIds],
+                  )
+                : Promise.resolve([]),
+            hasViewer
+                ? manager.query<
+                      Array<{
+                          gameId: string | number;
+                          platformId: string | number;
+                      }>
+                  >(
+                      `SELECT e.gameId AS gameId, gp.gamePlatformId AS platformId
+                       FROM collection_entry e
+                       INNER JOIN collection_entry_owned_platforms_game_platform gp
+                           ON gp.collectionEntryId = e.id
+                       WHERE e.libraryUserId = ? AND e.gameId IN (?)`,
+                      [viewerUserId, gameIds],
+                  )
+                : Promise.resolve([]),
+            hasViewer
+                ? manager.query<
+                      Array<{
+                          gameId: string | number;
+                          collectionId: string;
+                      }>
+                  >(
+                      `SELECT e.gameId AS gameId, m.collectionId AS collectionId
+                       FROM collection_entry e
+                       INNER JOIN collection_entry_collections_collection m
+                           ON m.collectionEntryId = e.id
+                       WHERE e.libraryUserId = ? AND e.gameId IN (?)`,
+                      [viewerUserId, gameIds],
+                  )
+                : Promise.resolve([]),
+            hasViewer
+                ? manager.query<Array<{ gameId: string | number }>>(
+                      "SELECT gameId FROM review WHERE profileUserId = ? AND gameId IN (?)",
+                      [viewerUserId, gameIds],
+                  )
+                : Promise.resolve([]),
+        ]);
+
+        const gameMetaById = new Map<number, ReviewFeedFocusDto["game"]>();
+        for (const gameId of gameIds) {
+            gameMetaById.set(gameId, {
+                id: gameId,
+                artUrl: null,
+                year: null,
+                developer: null,
+                genre: null,
+                platformIds: [],
+            });
+        }
+        for (const row of gameRows) {
+            const meta = gameMetaById.get(Number(row.id));
+            if (!meta || !row.firstReleaseDate) continue;
+            const date = new Date(row.firstReleaseDate);
+            if (!Number.isNaN(date.getTime())) {
+                meta.year = date.getUTCFullYear();
+            }
+        }
+        const imagesByGame = new Map<
+            number,
+            {
+                artworks: Array<{
+                    url?: string | null;
+                    width?: number | null;
+                    height?: number | null;
+                }>;
+                screenshots: Array<{
+                    url?: string | null;
+                    width?: number | null;
+                    height?: number | null;
+                }>;
+            }
+        >();
+        for (const row of imageRows) {
+            const gameId = Number(row.gameId);
+            const images = imagesByGame.get(gameId) ?? {
+                artworks: [],
+                screenshots: [],
+            };
+            const image = {
+                url: row.url,
+                width: row.width == null ? null : Number(row.width),
+                height: row.height == null ? null : Number(row.height),
+            };
+            if (row.kind === "artwork") images.artworks.push(image);
+            else images.screenshots.push(image);
+            imagesByGame.set(gameId, images);
+        }
+        for (const [gameId, images] of imagesByGame) {
+            const meta = gameMetaById.get(gameId);
+            if (meta) {
+                meta.artUrl = getReviewFeedFocusArtUrl(
+                    images.artworks,
+                    images.screenshots,
+                );
+            }
+        }
+        for (const row of genreRows) {
+            const meta = gameMetaById.get(Number(row.gameId));
+            if (meta && meta.genre == null && row.name) meta.genre = row.name;
+        }
+        for (const row of developerRows) {
+            const meta = gameMetaById.get(Number(row.gameId));
+            if (meta && meta.developer == null && row.name) {
+                meta.developer = row.name;
+            }
+        }
+        for (const row of gamePlatformRows) {
+            const meta = gameMetaById.get(Number(row.gameId));
+            const platformId = Number(row.gamePlatformId);
+            if (meta && Number.isFinite(platformId)) {
+                meta.platformIds.push(platformId);
+            }
+        }
+
+        const ratingsByGame = new Map<number, number[]>();
+        for (const row of ratingRows) {
+            const gameId = Number(row.gameId);
+            const rating = Number(row.rating);
+            if (!Number.isFinite(rating)) continue;
+            const ratings = ratingsByGame.get(gameId) ?? [];
+            ratings.push(rating);
+            ratingsByGame.set(gameId, ratings);
+        }
+        const scoreByGame = new Map<
+            number,
+            { median: number; count: number }
+        >();
+        for (const [gameId, ratings] of ratingsByGame) {
+            scoreByGame.set(gameId, {
+                median: this.getScoresMedian(ratings),
+                count: ratings.length,
+            });
+        }
+        const ttbByGame = new Map<number, number>();
+        for (const row of ttbRows) {
+            const main = Number(row.hastilySeconds);
+            if (Number.isFinite(main) && main > 0) {
+                ttbByGame.set(Number(row.gameId), main);
+            }
+        }
+
+        const otherReviewsByAuthor = new Map<
+            string,
+            ReviewFeedFocusOtherReviewDto[]
+        >();
+        for (const row of otherReviewRows) {
+            const authorId = String(row.profileUserId);
+            const game = this.mapFeedGame(
+                {
+                    id: Number(row.gameId),
+                    name: row.gameName,
+                    slug: row.gameSlug,
+                },
+                row.coverId != null
+                    ? ({
+                          id: Number(row.coverId),
+                          imageId: row.coverImageId ?? null,
+                          url: row.coverUrl ?? null,
+                          width:
+                              row.coverWidth != null
+                                  ? Number(row.coverWidth)
+                                  : null,
+                          height:
+                              row.coverHeight != null
+                                  ? Number(row.coverHeight)
+                                  : null,
+                          alphaChannel:
+                              row.coverAlphaChannel != null
+                                  ? Boolean(row.coverAlphaChannel)
+                                  : null,
+                          animated:
+                              row.coverAnimated != null
+                                  ? Boolean(row.coverAnimated)
+                                  : null,
+                      } as GameCover)
+                    : null,
+            ) as ReviewFeedGameDto;
+            if (!game) continue;
+            const list = otherReviewsByAuthor.get(authorId) ?? [];
+            list.push({
+                id: String(row.id),
+                rating: Number(row.rating),
+                createdAt:
+                    row.createdAt instanceof Date
+                        ? row.createdAt
+                        : new Date(String(row.createdAt)),
+                hasContent: Boolean(Number(row.hasContent)),
+                game,
+            });
+            otherReviewsByAuthor.set(authorId, list);
+        }
+
+        const viewerEntryByGame = new Map<number, ReviewFeedViewerEntryDto>();
+        for (const row of viewerEntryRows) {
+            viewerEntryByGame.set(Number(row.gameId), {
+                status: row.status as CollectionEntryStatus,
+                visibility: String(row.visibility ?? "public"),
+                plannedAt:
+                    row.plannedAt != null ? new Date(row.plannedAt) : null,
+                finishedAt:
+                    row.finishedAt != null ? new Date(row.finishedAt) : null,
+                collectionIds: [],
+                platformIds: [],
+            });
+        }
+        for (const row of viewerEntryPlatformRows) {
+            const entry = viewerEntryByGame.get(Number(row.gameId));
+            const platformId = Number(row.platformId);
+            if (entry && Number.isFinite(platformId)) {
+                entry.platformIds.push(platformId);
+            }
+        }
+        for (const row of viewerEntryCollectionRows) {
+            const entry = viewerEntryByGame.get(Number(row.gameId));
+            if (entry && row.collectionId) {
+                entry.collectionIds.push(String(row.collectionId));
+            }
+        }
+        const ownReviewGameIds = new Set<number>();
+        for (const row of ownReviewRows) {
+            ownReviewGameIds.add(Number(row.gameId));
+        }
+
+        return baseItems.map(({ review, game }) => {
+            const gameId = Number(review.gameId);
+            const context = authorContexts.get(
+                `${review.profileUserId}:${gameId}`,
+            );
+            const authorContext: ReviewFeedAuthorContextDto | null = context
+                ? {
+                      status: context.entry.status,
+                      platform: context.platform,
+                      playtimeSeconds: context.playtimeSeconds,
+                  }
+                : null;
+            const targetId =
+                review.statisticsTargetId != null
+                    ? Number(review.statisticsTargetId)
+                    : null;
+            const total =
+                targetId != null
+                    ? statistics.totalsByTargetId.get(targetId)
+                    : undefined;
+            const state =
+                targetId != null
+                    ? statistics.statesByTargetId.get(targetId)
+                    : undefined;
+            const statisticsDto: ReviewFeedStatisticsDto = {
+                viewsCount: total?.viewsCount ?? 0,
+                likesCount: total?.likesCount ?? 0,
+                commentsCount:
+                    statistics.commentsByReviewId.get(
+                        review.id.toLowerCase(),
+                    ) ?? 0,
+                isLiked: state?.isLiked ?? false,
+                isViewed: state?.isViewed ?? false,
+            };
+            const translationRow =
+                targetLocale && review.profileUserId !== viewerUserId
+                    ? translations.get(review.id.toLowerCase())
+                    : undefined;
+            const score = scoreByGame.get(gameId);
+            const focus: ReviewFeedFocusDto = {
+                game: gameMetaById.get(gameId) ?? {
+                    id: gameId,
+                    artUrl: null,
+                    year: null,
+                    developer: null,
+                    genre: null,
+                    platformIds: [],
+                },
+                scoreMedian: score?.median ?? null,
+                scoreCount: score?.count ?? 0,
+                timeToBeatSeconds: ttbByGame.get(gameId) ?? null,
+                otherReviews: (
+                    otherReviewsByAuthor.get(review.profileUserId) ?? []
+                )
+                    .filter((other) => other.id !== review.id)
+                    .slice(0, 3),
+                viewerEntry: viewerEntryByGame.get(gameId) ?? null,
+                viewerHasReview: ownReviewGameIds.has(gameId),
+            };
+            return {
+                id: review.id,
+                content: review.content,
+                rating: review.rating,
+                gameId,
+                profileUserId: review.profileUserId,
+                profile: review.profile,
+                game,
+                authorContext,
+                createdAt: review.createdAt,
+                updatedAt: review.updatedAt,
+                statisticsTargetId:
+                    review.statisticsTargetId != null
+                        ? Number(review.statisticsTargetId)
+                        : null,
+                statistics: statisticsDto,
+                translation: translationRow ?? null,
+                focus,
+            };
+        });
+    }
+
+    private async loadFeedViewer(
+        viewerUserId?: string,
+    ): Promise<ReviewFeedViewerDto | null> {
+        if (!viewerUserId) return null;
+        const manager = this.reviewsRepository.manager;
+        const [platformRows, preferenceRows] = await Promise.all([
+            manager.query<Array<{ platformId: string | number }>>(
+                "SELECT platformId FROM preferred_platform WHERE libraryUserId = ? AND enabled = 1 ORDER BY id ASC",
+                [viewerUserId],
+            ),
+            manager.query<
+                Array<{
+                    autoTranslate: string | number | boolean;
+                    keepOriginal: unknown;
+                }>
+            >(
+                "SELECT autoTranslate, keepOriginal FROM content_translation_preference WHERE userId = ? LIMIT 1",
+                [viewerUserId],
+            ),
+        ]);
+        const preferences = preferenceRows[0];
+        let keepOriginal: string[] = [];
+        const rawKeepOriginal = preferences?.keepOriginal;
+        if (Array.isArray(rawKeepOriginal)) {
+            keepOriginal = rawKeepOriginal.map(String);
+        } else if (typeof rawKeepOriginal === "string") {
+            try {
+                const parsed = JSON.parse(rawKeepOriginal);
+                if (Array.isArray(parsed)) keepOriginal = parsed.map(String);
+            } catch {
+                keepOriginal = [];
+            }
+        }
+        return {
+            preferredPlatformIds: platformRows
+                .map((row) => Number(row.platformId))
+                .filter((id) => Number.isFinite(id)),
+            translationPreferences: {
+                autoTranslate: preferences
+                    ? Boolean(preferences.autoTranslate)
+                    : true,
+                keepOriginal,
+            },
+        };
+    }
+
+    private static formatFeedCursorDate(date: Date | string): string {
+        if (typeof date === "string") {
+            if (date.includes("T") || date.endsWith("Z")) {
+                return ReviewsService.formatFeedCursorDate(new Date(date));
+            }
+            return date;
+        }
+        return `${date.toISOString().replace("T", " ").replace("Z", "")}000`;
+    }
+
+    private async findTrendingReviews(
+        dto: FindReviewFeedDto,
+        limit: number,
+        viewerUserId?: string,
+    ): Promise<ReviewFeedPaginatedResponseDto> {
+        const rankingLimit = Math.min(100, Math.max(limit, 50));
+        let rankedIds: string[] = [];
+        if (this.statisticsRankingService) {
+            const request: StatisticsRankingsRequestDto = {
+                sourceType: StatisticsSourceType.REVIEW,
+                mode: StatisticsRankingMode.POPULAR,
+                period: "week",
+                offset: 0,
+                limit: rankingLimit,
+            };
+            const ranking = await this.statisticsRankingService.findRankings(
+                undefined,
+                request,
+            );
+            rankedIds = ranking.items
+                .map((item: { sourceId: string | number }) =>
+                    String(item.sourceId),
+                )
+                .filter((id: string) => id.length > 0);
+        }
+
+        let entities: Review[] = [];
+        if (rankedIds.length > 0) {
+            const query = this.reviewsRepository
+                .createQueryBuilder("review")
+                .leftJoinAndSelect("review.profile", "profile")
+                .leftJoinAndSelect("profile.avatar", "avatar")
+                .leftJoinAndSelect("review.game", "game")
+                .leftJoinAndSelect("game.cover", "cover")
+                .where("review.id IN (:...rankedIds)", { rankedIds });
+            if (dto.rating != null) {
+                query.andWhere(
+                    "review.rating >= :feedRatingLow AND review.rating < :feedRatingHigh",
+                    {
+                        feedRatingLow: dto.rating - 0.25,
+                        feedRatingHigh: dto.rating + 0.25,
+                    },
+                );
+            }
+            if (dto.withContent === true) {
+                query.andWhere(ReviewsService.REVIEW_FEED_WITH_CONTENT_SQL);
+            }
+            entities = await query.getMany();
+            const order = new Map(
+                rankedIds.map((id, index) => [id, index] as const),
+            );
+            entities.sort(
+                (a, b) =>
+                    (order.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
+                    (order.get(b.id) ?? Number.MAX_SAFE_INTEGER),
+            );
+            entities = entities.slice(0, limit);
+        }
+
+        const [items, summary, viewer] = await Promise.all([
+            this.hydrateFeedItems(entities, viewerUserId, dto.targetLocale),
+            this.getFeedSummary(),
+            this.loadFeedViewer(viewerUserId),
+        ]);
+        return {
+            data: items,
+            nextCursor: null,
+            hasNextPage: false,
+            summary,
+            viewer,
+        };
+    }
+
+    async findFeed(
+        dto: FindReviewFeedDto,
+        viewerUserId?: string,
+    ): Promise<ReviewFeedPaginatedResponseDto> {
+        const criteria = dto.criteria ?? ReviewFeedCriteria.ALL;
+        if (criteria === ReviewFeedCriteria.FOLLOWING && !viewerUserId) {
+            throw new HttpException(
+                "User must be logged-in to see following reviews.",
+                HttpStatus.BAD_REQUEST,
+            );
+        }
+
+        const limit = dto.limit ?? 30;
+        if (criteria === ReviewFeedCriteria.TRENDING) {
+            return this.findTrendingReviews(dto, limit, viewerUserId);
+        }
+
+        const startCursor = dto.cursor?.trim()
+            ? decodeReviewFeedCursor(dto.cursor)
+            : null;
+        const query = this.reviewsRepository
+            .createQueryBuilder("review")
+            .leftJoinAndSelect("review.profile", "profile")
+            .leftJoinAndSelect("profile.avatar", "avatar")
+            .leftJoinAndSelect("review.game", "game")
+            .leftJoinAndSelect("game.cover", "cover")
+            .addSelect(
+                "DATE_FORMAT(review.createdAt, '%Y-%m-%d %H:%i:%s.%f')",
+                "review_feed_created_at",
+            );
+
+        if (criteria === ReviewFeedCriteria.FOLLOWING) {
+            query.andWhere(
+                `EXISTS (
+                    SELECT 1 FROM user_follow review_feed_follow
+                    WHERE review_feed_follow.followerUserId = :feedViewerId
+                    AND review_feed_follow.followedUserId = review.profileUserId
+                )`,
+                { feedViewerId: viewerUserId },
+            );
+        }
+        if (dto.rating != null) {
+            // `ROUND(rating * 2) / 2 = rating` is the same as [rating-0.25, rating+0.25);
+            // the range lets MySQL use the rating/createdAt index.
+            query.andWhere(
+                "review.rating >= :feedRatingLow AND review.rating < :feedRatingHigh",
+                {
+                    feedRatingLow: dto.rating - 0.25,
+                    feedRatingHigh: dto.rating + 0.25,
+                },
+            );
+        }
+        if (dto.withContent === true) {
+            query.andWhere(ReviewsService.REVIEW_FEED_WITH_CONTENT_SQL);
+        }
+
+        if (startCursor) {
+            query.andWhere(
+                "review.createdAt <= :cursorCreatedAt AND (review.createdAt < :cursorCreatedAt OR review.id < :cursorId)",
+                {
+                    cursorCreatedAt: startCursor.createdAt,
+                    cursorId: startCursor.id,
+                },
+            );
+        } else if (dto.offset && dto.offset > 0) {
+            query.offset(dto.offset);
+        }
+
+        query
+            .orderBy("review.createdAt", "DESC")
+            .addOrderBy("review.id", "DESC")
+            .limit(limit + 1);
+
+        const { entities, raw } = await query.getRawAndEntities();
+        const hasNextPage = entities.length > limit;
+        const pageReviews = hasNextPage ? entities.slice(0, limit) : entities;
+        const includeSummary = !startCursor && !(dto.offset && dto.offset > 0);
+        const [items, summary, viewer] = await Promise.all([
+            this.hydrateFeedItems(pageReviews, viewerUserId, dto.targetLocale),
+            includeSummary ? this.getFeedSummary() : Promise.resolve(null),
+            this.loadFeedViewer(viewerUserId),
+        ]);
+
+        let nextCursor: string | null = null;
+        if (hasNextPage && pageReviews.length > 0) {
+            const lastReview = pageReviews[pageReviews.length - 1];
+            const lastRaw = raw.find((row) => row.review_id === lastReview.id);
+            const createdAt =
+                lastRaw?.review_feed_created_at ?? lastReview.createdAt;
+            nextCursor = encodeReviewFeedCursor({
+                createdAt: ReviewsService.formatFeedCursorDate(createdAt),
+                id: lastReview.id,
+            });
+        }
+
+        return {
+            data: items,
+            nextCursor,
+            hasNextPage,
+            summary,
+            viewer,
+        };
+    }
+
+    private async readFeedSummaryWindow(days: 7 | 30): Promise<{
+        total: number;
+        buckets: ReviewFeedSummaryBucketDto[];
+    }> {
+        const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+        const bucketSql = "ROUND(review.rating * 2) / 2";
+        const manager = this.reviewsRepository.manager;
+
+        const countRows = await manager
+            .createQueryBuilder(Review, "review")
+            .select(bucketSql, "bucket")
+            .addSelect("COUNT(*)", "count")
+            .where("review.createdAt >= :since", { since })
+            .andWhere("review.rating > 0")
+            .groupBy(bucketSql)
+            .getRawMany<{ bucket: string | number; count: string | number }>();
+
+        const countByBucket = new Map<number, number>();
+        for (const row of countRows) {
+            const bucket = Math.round(Number(row.bucket) * 2) / 2;
+            const count = Number(row.count);
+            if (
+                Number.isFinite(bucket) &&
+                Number.isFinite(count) &&
+                count > 0
+            ) {
+                countByBucket.set(bucket, count);
+            }
+        }
+
+        const bucketExpression = "ROUND(r.rating * 2) / 2";
+        const coverRows = await manager.query(
+            `SELECT ranked.bucket AS bucket, ranked.reviewId AS reviewId,
+                    ranked.profileUserId AS profileUserId,
+                    author.username AS authorUsername,
+                    ranked.gameId AS gameId,
+                    game.name AS gameName, game.slug AS gameSlug,
+                    cover.id AS coverId, cover.imageId AS coverImageId,
+                    cover.url AS coverUrl, cover.width AS coverWidth,
+                    cover.height AS coverHeight,
+                    cover.alphaChannel AS coverAlphaChannel,
+                    cover.animated AS coverAnimated
+             FROM (
+                 SELECT r.id AS reviewId, r.gameId, r.profileUserId,
+                        ${bucketExpression} AS bucket,
+                        ROW_NUMBER() OVER (
+                            PARTITION BY ${bucketExpression}
+                            ORDER BY r.createdAt DESC, r.id DESC
+                        ) AS bucketRank
+                 FROM review r
+                 WHERE r.createdAt >= ? AND r.rating > 0
+                   AND ${bucketExpression} BETWEEN 0.5 AND 5
+             ) ranked
+             INNER JOIN game ON game.id = ranked.gameId
+             INNER JOIN profile author ON author.userId = ranked.profileUserId
+             LEFT JOIN game_cover cover ON cover.gameId = game.id
+             WHERE ranked.bucketRank <= 9
+             ORDER BY ranked.bucket ASC, ranked.bucketRank ASC`,
+            [since],
+        );
+
+        const coversByBucket = new Map<number, ReviewFeedSummaryCoverDto[]>();
+        for (const row of coverRows) {
+            const bucket = Math.round(Number(row.bucket) * 2) / 2;
+            const list = coversByBucket.get(bucket) ?? [];
+            const game = this.mapFeedGame(
+                {
+                    id: Number(row.gameId),
+                    name: row.gameName,
+                    slug: row.gameSlug,
+                },
+                row.coverId != null
+                    ? ({
+                          id: Number(row.coverId),
+                          imageId: row.coverImageId ?? null,
+                          url: row.coverUrl ?? null,
+                          width:
+                              row.coverWidth != null
+                                  ? Number(row.coverWidth)
+                                  : null,
+                          height:
+                              row.coverHeight != null
+                                  ? Number(row.coverHeight)
+                                  : null,
+                          alphaChannel:
+                              row.coverAlphaChannel != null
+                                  ? Boolean(row.coverAlphaChannel)
+                                  : null,
+                          animated:
+                              row.coverAnimated != null
+                                  ? Boolean(row.coverAnimated)
+                                  : null,
+                      } as GameCover)
+                    : null,
+            );
+            if (game) {
+                list.push({
+                    reviewId: String(row.reviewId),
+                    profileUserId: String(row.profileUserId),
+                    username: String(row.authorUsername ?? ""),
+                    game,
+                });
+            }
+            coversByBucket.set(bucket, list);
+        }
+
+        // Ratings that round down to bucket 0 still count toward the total.
+        let total = 0;
+        for (const count of countByBucket.values()) {
+            total += count;
+        }
+        const buckets = ReviewsService.REVIEW_FEED_RATING_BUCKETS.map(
+            (rating): ReviewFeedSummaryBucketDto => ({
+                rating,
+                count: countByBucket.get(rating) ?? 0,
+                covers: coversByBucket.get(rating) ?? [],
+            }),
+        );
+        return { total, buckets };
+    }
+
+    @Cacheable(ReviewsService.name, minutes(1))
+    async getFeedSummary(): Promise<ReviewFeedSummaryDto> {
+        const week = await this.readFeedSummaryWindow(7);
+        if (week.total >= 5) {
+            return { rangeDays: 7, ...week };
+        }
+        const month = await this.readFeedSummaryWindow(30);
+        return { rangeDays: 30, ...month };
     }
 
     async delete(userId: string, reviewId: string, manager?: EntityManager) {
