@@ -383,6 +383,15 @@ describe("ActivitiesRepositoryService (behavioral integration)", () => {
             viewerId,
         );
 
+        expect(total).toBe(6);
+        expect(items).toHaveLength(6);
+        expect(findAllByIds).toHaveBeenCalledTimes(1);
+        expect(findAllByIds).toHaveBeenCalledWith({
+            gameIds: expect.arrayContaining([gameA, gameB]),
+            relations: { cover: true },
+        });
+        expect(findAllByIds.mock.calls[0][0].gameIds).toHaveLength(2);
+
         // Requesting a type must not widen to every non-excluded type.
         const [onlyReviews, onlyReviewsTotal] =
             await service.findLatestExcludingTypes(
@@ -406,15 +415,6 @@ describe("ActivitiesRepositoryService (behavioral integration)", () => {
             );
         expect(excludedTypeTotal).toBe(0);
         expect(excludedType).toEqual([]);
-
-        expect(total).toBe(6);
-        expect(items).toHaveLength(6);
-        expect(findAllByIds).toHaveBeenCalledTimes(1);
-        expect(findAllByIds).toHaveBeenCalledWith({
-            gameIds: expect.arrayContaining([gameA, gameB]),
-            relations: { cover: true },
-        });
-        expect(findAllByIds.mock.calls[0][0].gameIds).toHaveLength(2);
 
         const byType = new Map(items.map((item) => [item.type, item]));
 

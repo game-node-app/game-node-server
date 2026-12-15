@@ -2,6 +2,7 @@ import {
     IsBoolean,
     IsEnum,
     IsIn,
+    IsInt,
     IsNumber,
     IsOptional,
     IsString,
@@ -72,12 +73,14 @@ export class FindReviewFeedDto {
     /** Legacy offset fallback for clients that do not send a cursor yet. */
     @IsOptional()
     @IsNumber()
+    @IsInt()
     @Min(0)
     @Max(MAX_OFFSET)
     offset?: number = 0;
 
     @IsOptional()
     @IsNumber()
+    @IsInt()
     @Min(1)
     @Max(MAX_PAGE_LIMIT)
     @ClampLimit(MAX_PAGE_LIMIT)

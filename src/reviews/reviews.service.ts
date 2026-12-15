@@ -407,10 +407,22 @@ export class ReviewsService {
         const gameIds = [
             ...new Set(reviews.map((review) => Number(review.gameId))),
         ];
+        const libraryAccessService = this.libraryAccessService;
         const [accessByOwner, entries] = await Promise.all([
-            this.libraryAccessService.resolveMany(viewerUserId, [
-                ...profiles.values(),
-            ]),
+            // Entry-level visibility on public libraries needs the real follower
+            // audience, which only `resolve` checks.
+            Promise.all(
+                ownerIds.map(
+                    async (ownerId) =>
+                        [
+                            ownerId,
+                            await libraryAccessService.resolve(
+                                viewerUserId,
+                                ownerId,
+                            ),
+                        ] as const,
+                ),
+            ).then((pairs) => new Map(pairs)),
             ownerIds.length > 0 && gameIds.length > 0
                 ? this.reviewsRepository.manager
                       .getRepository(CollectionEntry)
@@ -1394,7 +1406,6 @@ export class ReviewsService {
             .addSelect("COUNT(*)", "count")
             .where("review.createdAt >= :since", { since })
             .andWhere("review.rating > 0")
-            .andWhere(`${bucketSql} BETWEEN 0.5 AND 5`)
             .groupBy(bucketSql)
             .getRawMany<{ bucket: string | number; count: string | number }>();
 
@@ -1487,17 +1498,17 @@ export class ReviewsService {
             coversByBucket.set(bucket, list);
         }
 
+        // Ratings that round down to bucket 0 still count toward the total.
         let total = 0;
+        for (const count of countByBucket.values()) {
+            total += count;
+        }
         const buckets = ReviewsService.REVIEW_FEED_RATING_BUCKETS.map(
-            (rating): ReviewFeedSummaryBucketDto => {
-                const count = countByBucket.get(rating) ?? 0;
-                total += count;
-                return {
-                    rating,
-                    count,
-                    covers: coversByBucket.get(rating) ?? [],
-                };
-            },
+            (rating): ReviewFeedSummaryBucketDto => ({
+                rating,
+                count: countByBucket.get(rating) ?? 0,
+                covers: coversByBucket.get(rating) ?? [],
+            }),
         );
         return { total, buckets };
     }

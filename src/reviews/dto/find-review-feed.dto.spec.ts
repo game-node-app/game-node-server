@@ -67,4 +67,9 @@ describe("FindReviewFeedDto", () => {
         await expect(transform({ cursor: "x".repeat(257) })).rejects.toThrow();
         await expect(transform({ limit: "0" })).rejects.toThrow();
     });
+
+    test("rejects fractional pagination values", async () => {
+        await expect(transform({ limit: "2.5" })).rejects.toThrow();
+        await expect(transform({ offset: "0.5" })).rejects.toThrow();
+    });
 });
