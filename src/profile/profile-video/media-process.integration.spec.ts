@@ -100,7 +100,7 @@ describe("runMediaProcess", () => {
                 "-protocol_whitelist",
                 "file",
                 "-format_whitelist",
-                "mov,matroska",
+                "mov,matroska,gif",
                 "-i",
                 "/generated/source.mp4",
             ]),
@@ -265,6 +265,10 @@ describeWithFfmpeg("profile video source validation", () => {
                 "",
             ].join("\n"),
         );
+        writeFileSync(
+            sample("garbage.gif"),
+            Buffer.concat([Buffer.from("GIF89a"), Buffer.alloc(512, 0xff)]),
+        );
     });
 
     afterAll(() => {
@@ -278,11 +282,20 @@ describeWithFfmpeg("profile video source validation", () => {
         expect(result.height).toBe(180);
         expect(result.fps).toBe(30);
         expect(result.hdr).toBe(false);
+        expect(result.gif).toBe(false);
         expect(result.videoStreamOrdinal).toBe(0);
     });
 
-    it("rejects GIF content", async () => {
-        await expect(probe(sample("image.gif"))).rejects.toMatchObject({
+    it("accepts a GIF", async () => {
+        const result = await probe(sample("image.gif"));
+
+        expect(result.gif).toBe(true);
+        expect(result.width).toBe(64);
+        expect(result.height).toBe(64);
+    });
+
+    it("rejects GIF magic bytes followed by garbage", async () => {
+        await expect(probe(sample("garbage.gif"))).rejects.toMatchObject({
             code: "rejected_source",
         });
     });
