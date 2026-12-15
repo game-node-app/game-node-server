@@ -32,6 +32,6 @@ import { LibrariesModule } from "../libraries/libraries.module";
         StatisticsRankingScheduler,
     ],
     controllers: [StatisticsController],
-    exports: [StatisticsService],
+    exports: [StatisticsService, StatisticsRankingService],
 })
 export class StatisticsModule {}

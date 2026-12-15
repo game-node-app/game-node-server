@@ -22,6 +22,11 @@ import { FindReviewDto } from "./dto/find-review.dto";
 import { Public } from "../auth/public.decorator";
 import { ReviewScoreRequestDto } from "./dto/review-score-request.dto";
 import { FindAllReviewsByIdDto } from "./dto/find-all-reviews-by-id.dto";
+import { FindReviewFeedDto } from "./dto/find-review-feed.dto";
+import {
+    ReviewFeedPaginatedResponseDto,
+    ReviewFeedSummaryDto,
+} from "./dto/review-feed-response.dto";
 import type { SessionContainer } from "../auth/session.decorator";
 
 @Controller("reviews")
@@ -52,6 +57,27 @@ export class ReviewsController {
     @Header("Cache-Control", "public, max-age=60, stale-while-revalidate=300")
     async getScoreForGameId(@Query() dto: ReviewScoreRequestDto) {
         return this.reviewsService.getScore(dto.gameId);
+    }
+
+    @Get("feed")
+    @Public()
+    @ApiOkResponse({
+        type: ReviewFeedPaginatedResponseDto,
+    })
+    async findFeed(
+        @Query() dto: FindReviewFeedDto,
+        @Session() session: SessionContainer | undefined,
+    ) {
+        return this.reviewsService.findFeed(dto, session?.getUserId());
+    }
+
+    @Get("feed/summary")
+    @Public()
+    @ApiOkResponse({
+        type: ReviewFeedSummaryDto,
+    })
+    async getFeedSummary() {
+        return this.reviewsService.getFeedSummary();
     }
 
     @Get("profile/:userId")
