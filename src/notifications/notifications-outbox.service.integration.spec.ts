@@ -147,6 +147,66 @@ describe("NotificationsOutboxService appendNotificationIntent", () => {
         ).not.toThrow();
     });
 
+    it("accepts capture like and comment intents", () => {
+        expect(() =>
+            validateNotificationIntent({
+                eventType: "content.liked",
+                eventVersion: 1,
+                recipientUserId: "owner",
+                actorUserId: "actor",
+                payload: {
+                    subjectType: "capture",
+                    subjectId: "capture-1",
+                    rootType: "capture",
+                    rootId: "capture-1",
+                },
+            }),
+        ).not.toThrow();
+        expect(() =>
+            validateNotificationIntent({
+                eventType: "comment.created",
+                eventVersion: 1,
+                recipientUserId: "owner",
+                actorUserId: "actor",
+                payload: {
+                    commentId: "comment-1",
+                    rootType: "capture",
+                    rootId: "capture-1",
+                },
+            }),
+        ).not.toThrow();
+    });
+
+    it("rejects a capture reply and a non-positive capture likeId", () => {
+        expect(() =>
+            validateNotificationIntent({
+                eventType: "comment.replied",
+                eventVersion: 1,
+                recipientUserId: "owner",
+                actorUserId: "actor",
+                payload: {
+                    commentId: "comment-1",
+                    parentCommentId: "parent-1",
+                    rootType: "capture",
+                    rootId: "capture-1",
+                },
+            } as any),
+        ).toThrow(NotificationIntentValidationError);
+        expect(() =>
+            validateNotificationIntent({
+                eventType: "content.liked",
+                eventVersion: 1,
+                recipientUserId: "owner",
+                actorUserId: "actor",
+                payload: {
+                    likeId: 0,
+                    subjectType: "capture",
+                    subjectId: "capture-1",
+                },
+            }),
+        ).toThrow(NotificationIntentValidationError);
+    });
+
     it("rejects invalid occurrence dates", () => {
         expect(() =>
             validateNotificationIntent({

@@ -38,6 +38,8 @@ import {
     normalizeGameSearchQuery,
     SearchService,
 } from "../search/search.service";
+import { NotificationsLifecycleService } from "../notifications/notifications-lifecycle.service";
+import { appendNotificationIntent } from "../notifications/notifications-outbox.service";
 import { UploadService } from "../upload/upload.service";
 import { SteamSyncService } from "../sync/steam/steam-sync.service";
 import type { SteamPublishedFilesResponse } from "../sync/steam/steam-sync.types";
@@ -421,6 +423,8 @@ export class CapturesService {
         private readonly captureProcessingQueue: CaptureProcessingQueueService,
         @Optional()
         private readonly searchService?: SearchService,
+        @Optional()
+        private readonly notificationsLifecycleService?: NotificationsLifecycleService,
     ) {}
 
     /**
@@ -2187,6 +2191,11 @@ export class CapturesService {
         if (capture.profileUserId !== userId) {
             throw new ForbiddenException("You do not own this capture.");
         }
+        await this.notificationsLifecycleService?.invalidateContent(
+            "capture",
+            capture.id,
+            manager,
+        );
         await repository.delete({ id: capture.id });
         return () => this.cleanupRemovedCapture(userId, capture);
     }
@@ -2317,6 +2326,14 @@ export class CapturesService {
                     id: In(captureIds),
                     profileUserId: userId,
                 });
+                await Promise.all(
+                    captures.map((capture) =>
+                        this.notificationsLifecycleService?.invalidateContent(
+                            "capture",
+                            capture.id,
+                        ),
+                    ),
+                );
                 return { affectedCount: captures.length };
             }
             default:
@@ -2331,16 +2348,45 @@ export class CapturesService {
         userId: string,
         captureId: string,
     ): Promise<CaptureLikeResponseDto> {
-        await this.findVisibleCaptureOrFail(captureId, userId);
-        await this.likeRepository.upsert({ captureId, profileUserId: userId }, [
-            "captureId",
-            "profileUserId",
-        ]);
-        const likesCount = await this.likeRepository.count({
-            where: { captureId },
+        return this.dataSource.transaction(async (manager) => {
+            const capture = await this.findVisibleCaptureOrFail(
+                captureId,
+                userId,
+                { manager, lock: true },
+            );
+            const likeRepository = manager.getRepository(CaptureLike);
+            const existing = await likeRepository.findOne({
+                where: { captureId, profileUserId: userId },
+            });
+            if (!existing) {
+                await likeRepository.insert({
+                    captureId,
+                    profileUserId: userId,
+                });
+                if (capture.profileUserId !== userId) {
+                    await appendNotificationIntent(manager, {
+                        eventType: "content.liked",
+                        eventVersion: 1,
+                        occurredAt: new Date(),
+                        recipientUserId: capture.profileUserId,
+                        actorUserId: userId,
+                        payload: {
+                            subjectType: "capture",
+                            subjectId: captureId,
+                            rootType: "capture",
+                            rootId: captureId,
+                        },
+                    });
+                }
+            }
+            const likesCount = await likeRepository.count({
+                where: { captureId },
+            });
+            await manager
+                .getRepository(Capture)
+                .update({ id: captureId }, { likesCount });
+            return { likesCount, isLikedByViewer: true };
         });
-        await this.captureRepository.update({ id: captureId }, { likesCount });
-        return { likesCount, isLikedByViewer: true };
     }
 
     async unlike(
@@ -2442,23 +2488,47 @@ export class CapturesService {
         captureId: string,
         dto: CreateCaptureCommentDto,
     ): Promise<CaptureCommentResponseDto> {
-        await this.findVisibleCaptureOrFail(captureId, userId);
-
-        const saved = await this.commentRepository.save(
-            this.commentRepository.create({
+        const saved = await this.dataSource.transaction(async (manager) => {
+            const capture = await this.findVisibleCaptureOrFail(
                 captureId,
-                profileUserId: userId,
-                content: dto.content,
-            }),
-        );
+                userId,
+                { manager, lock: true },
+            );
+            const commentRepository = manager.getRepository(CaptureComment);
+            const inserted = await commentRepository.save(
+                commentRepository.create({
+                    captureId,
+                    profileUserId: userId,
+                    content: dto.content,
+                }),
+            );
+            if (capture.profileUserId !== userId) {
+                await appendNotificationIntent(manager, {
+                    eventType: "comment.created",
+                    eventVersion: 1,
+                    occurredAt: inserted.createdAt ?? new Date(),
+                    recipientUserId: capture.profileUserId,
+                    actorUserId: userId,
+                    payload: {
+                        commentId: inserted.id,
+                        rootType: "capture",
+                        rootId: captureId,
+                    },
+                });
+            }
+            const commentsCount = await commentRepository.count({
+                where: { captureId },
+            });
+            await manager
+                .getRepository(Capture)
+                .update({ id: captureId }, { commentsCount });
+            return inserted;
+        });
         void this.contentTranslationQueue.enqueue(
             ContentTranslationSourceType.CAPTURE_COMMENT,
             saved.id,
         );
-        const [, authors] = await Promise.all([
-            this.syncCommentsCount(captureId),
-            this.buildAuthorSummaries([userId]),
-        ]);
+        const authors = await this.buildAuthorSummaries([userId]);
 
         return {
             id: saved.id,
@@ -2480,28 +2550,36 @@ export class CapturesService {
         commentId: string,
         manager?: EntityManager,
     ): Promise<CaptureCommentRemovedResponseDto> {
-        const capture = await this.findVisibleCaptureOrFail(captureId, userId);
-        const commentManager = manager ?? this.dataSource.manager;
-        const comment = await commentManager
-            .getRepository(CaptureComment)
-            .findOne({
-                where: { id: commentId, captureId },
-            });
-        if (!comment) {
-            throw new NotFoundException("Comment not found.");
-        }
-        if (
-            comment.profileUserId !== userId &&
-            capture.profileUserId !== userId
-        ) {
-            throw new ForbiddenException("You cannot delete this comment.");
-        }
+        const exec = async (
+            commentManager: EntityManager,
+        ): Promise<CaptureCommentRemovedResponseDto> => {
+            const capture = await this.findVisibleCaptureOrFail(
+                captureId,
+                userId,
+            );
+            const comment = await commentManager
+                .getRepository(CaptureComment)
+                .findOne({
+                    where: { id: commentId, captureId },
+                });
+            if (!comment) {
+                throw new NotFoundException("Comment not found.");
+            }
+            if (
+                comment.profileUserId !== userId &&
+                capture.profileUserId !== userId
+            ) {
+                throw new ForbiddenException("You cannot delete this comment.");
+            }
 
-        const commentsCount = await this.deleteCommentAndSyncCount(
-            commentManager,
-            comment,
-        );
-        return { commentsCount };
+            const commentsCount = await this.deleteCommentAndSyncCount(
+                commentManager,
+                comment,
+            );
+            return { commentsCount };
+        };
+        if (manager) return exec(manager);
+        return this.dataSource.transaction(exec);
     }
 
     /**
@@ -2529,6 +2607,10 @@ export class CapturesService {
     ): Promise<number> {
         const commentRepository = manager.getRepository(CaptureComment);
         await commentRepository.delete({ id: comment.id });
+        await this.notificationsLifecycleService?.invalidateComment(
+            comment.id,
+            manager,
+        );
         const commentsCount = await commentRepository.count({
             where: { captureId: comment.captureId },
         });
@@ -3095,9 +3177,15 @@ export class CapturesService {
     private async findVisibleCapture(
         id: string,
         viewerUserId?: string,
+        options: { manager?: EntityManager; lock?: boolean } = {},
     ): Promise<Capture | null> {
-        const capture = await this.captureRepository.findOne({
+        const repository =
+            options.manager?.getRepository(Capture) ?? this.captureRepository;
+        const capture = await repository.findOne({
             where: { id },
+            lock: options.lock
+                ? { mode: "pessimistic_write" as const }
+                : undefined,
         });
         if (
             !capture ||
@@ -3113,8 +3201,13 @@ export class CapturesService {
     private async findVisibleCaptureOrFail(
         id: string,
         viewerUserId?: string,
+        options: { manager?: EntityManager; lock?: boolean } = {},
     ): Promise<Capture> {
-        const capture = await this.findVisibleCapture(id, viewerUserId);
+        const capture = await this.findVisibleCapture(
+            id,
+            viewerUserId,
+            options,
+        );
         // Hides the existence of private/followers-only captures.
         if (!capture) {
             throw new NotFoundException("Capture not found.");
@@ -3799,18 +3892,6 @@ export class CapturesService {
             showcase.coverCaptureId = null;
         }
         await this.showcaseRepository.save(showcase);
-    }
-
-    /** Recomputes and persists the capture's comment counter. */
-    private async syncCommentsCount(captureId: string): Promise<number> {
-        const commentsCount = await this.commentRepository.count({
-            where: { captureId },
-        });
-        await this.captureRepository.update(
-            { id: captureId },
-            { commentsCount },
-        );
-        return commentsCount;
     }
 
     /** Missing S3 objects must never block the database delete. */
