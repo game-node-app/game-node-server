@@ -15,15 +15,6 @@ export class ReviewFeedStatisticsDto {
     isViewed: boolean;
 }
 
-export class ReviewFeedTranslationDto {
-    @ApiProperty()
-    content: string;
-    @ApiProperty()
-    sourceLanguage: string;
-    @ApiProperty()
-    targetLocale: string;
-}
-
 export class ReviewFeedFocusGameDto {
     @ApiProperty()
     id: number;
@@ -125,18 +116,9 @@ export class ReviewFeedFocusDto {
     viewerHasReview: boolean;
 }
 
-export class ReviewFeedTranslationPreferencesDto {
-    @ApiProperty()
-    autoTranslate: boolean;
-    @ApiProperty({ type: [String] })
-    keepOriginal: string[];
-}
-
 export class ReviewFeedViewerDto {
     @ApiProperty({ type: [Number] })
     preferredPlatformIds: number[];
-    @ApiProperty({ type: () => ReviewFeedTranslationPreferencesDto })
-    translationPreferences: ReviewFeedTranslationPreferencesDto;
 }
 
 export class ReviewFeedAuthorContextDto {
@@ -187,13 +169,6 @@ export class ReviewFeedItemDto {
     statisticsTargetId: number | null;
     @ApiProperty({ type: () => ReviewFeedStatisticsDto })
     statistics: ReviewFeedStatisticsDto;
-    @ApiProperty({
-        nullable: true,
-        type: () => ReviewFeedTranslationDto,
-        description:
-            "Stored translation for the requested `targetLocale`, when available",
-    })
-    translation: ReviewFeedTranslationDto | null;
     @ApiProperty({ type: () => ReviewFeedFocusDto })
     focus: ReviewFeedFocusDto;
 }
