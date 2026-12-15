@@ -118,15 +118,22 @@ export class LibraryAccessService {
 
     /**
      * Game ids of the owner's entries whose level is not in `visibleEntryLevels`, sorted
-     * ascending. With an empty list every game in the library is hidden.
+     * ascending. With an empty list every game in the library is hidden. Pass `gameIds` to limit
+     * the lookup to a specific batch instead of scanning the whole library.
      */
     async hiddenGameIds(
         ownerId: string,
         visibleEntryLevels: LibraryVisibility[],
+        gameIds?: number[],
     ): Promise<number[]> {
+        if (gameIds && gameIds.length === 0) return [];
+
         const where: FindOptionsWhere<CollectionEntry> = {
             libraryUserId: ownerId,
         };
+        if (gameIds) {
+            where.gameId = In(gameIds);
+        }
         if (visibleEntryLevels.length > 0) {
             where.visibility = Not(In(visibleEntryLevels));
         }

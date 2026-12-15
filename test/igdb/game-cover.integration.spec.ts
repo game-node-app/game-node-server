@@ -4,7 +4,11 @@ import { getRepositoryToken } from "@nestjs/typeorm";
 import request from "supertest";
 import { DataSource, In } from "typeorm";
 import { randomUUID } from "node:crypto";
-import { createNotificationTestDataSource } from "../notifications/notification-test-harness";
+import {
+    createLibraryAccessService,
+    createNotificationTestDataSource,
+} from "../notifications/notification-test-harness";
+import { LibraryAccessService } from "../../src/libraries/library-access.service";
 import { AuthService } from "../../src/auth/auth.service";
 import { GameCoverController } from "../../src/game/game-cover/game-cover.controller";
 import { GameCoverService } from "../../src/game/game-cover/game-cover.service";
@@ -136,6 +140,10 @@ describe("game cover options and choices on MySQL", () => {
                 {
                     provide: getRepositoryToken(Profile),
                     useValue: source.getRepository(Profile),
+                },
+                {
+                    provide: LibraryAccessService,
+                    useValue: createLibraryAccessService(source),
                 },
             ],
         }).compile();
