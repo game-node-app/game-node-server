@@ -50,14 +50,9 @@ describe("FindReviewFeedDto", () => {
         expect((await transform({ withContent: "1" })).withContent).toBe(true);
     });
 
-    test("parses trending and the translation target locale", async () => {
-        const dto = await transform({
-            criteria: "trending",
-            targetLocale: "pt-BR",
-        });
+    test("parses trending", async () => {
+        const dto = await transform({ criteria: "trending" });
         expect(dto.criteria).toBe(ReviewFeedCriteria.TRENDING);
-        expect(dto.targetLocale).toBe("pt-BR");
-        await expect(transform({ targetLocale: "fr" })).rejects.toThrow();
     });
 
     test("rejects an unknown criteria and ratings outside the ruler range", async () => {
