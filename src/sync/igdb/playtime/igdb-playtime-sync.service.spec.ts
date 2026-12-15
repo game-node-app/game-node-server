@@ -1,7 +1,5 @@
-import { Cache } from "@nestjs/cache-manager";
 import { HttpService } from "@nestjs/axios";
 import { of } from "rxjs";
-import { setCacheManager } from "../../../utils/cacheable";
 import { IgdbAuthService } from "../auth/igdb-auth.service";
 import { IgdbOutboundBudgetService } from "../catalog/igdb-outbound-budget.service";
 import type { IGDBTimeToBeatPlaytime } from "../igdb.types";
@@ -27,22 +25,18 @@ const idsFromQuery = (query: string) =>
 
 describe("IgdbPlaytimeSyncService", () => {
     const post = jest.fn();
-    const run = jest.fn((work: () => Promise<unknown>) => work());
+    const run = jest.fn((work: () => Promise<unknown>, _signal?: AbortSignal) =>
+        work(),
+    );
     const getAuthHeaders = jest
         .fn()
         .mockResolvedValue({ Authorization: "Bearer token" });
     let service: IgdbPlaytimeSyncService;
 
     beforeAll(() => {
-        // The decorator caches by args; never serve a previous result here.
-        setCacheManager({
-            get: async () => undefined,
-            set: async () => undefined,
-        } as unknown as Cache);
         service = new IgdbPlaytimeSyncService(
             { post } as unknown as HttpService,
             { getAuthHeaders } as unknown as IgdbAuthService,
-            {} as unknown as Cache,
             { run } as unknown as IgdbOutboundBudgetService,
         );
     });
@@ -69,6 +63,10 @@ describe("IgdbPlaytimeSyncService", () => {
         const rows = await service.getTimesToBeat([...ids, ids[0]]);
 
         expect(post).toHaveBeenCalledTimes(1);
+        expect(run).toHaveBeenCalledWith(
+            expect.any(Function),
+            expect.any(AbortSignal),
+        );
         const query = post.mock.calls[0][1] as string;
         expect(query).toContain("fields *;");
         expect(query).toContain("limit 40;");

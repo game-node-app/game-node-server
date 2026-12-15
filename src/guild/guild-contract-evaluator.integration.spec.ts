@@ -7,7 +7,8 @@ import type { CollectionEntryStatusHistorySource } from "../collections/collecti
 import { DailyMode, DailyStatus } from "../daily/daily.constants";
 import { UserPlaytimeHistory } from "../playtime/entity/user-playtime-history.entity";
 import { PlaytimeHistoryService } from "../playtime/playtime-history.service";
-import { GameTimeToBeat } from "./entities/game-time-to-beat.entity";
+import { GameTimeToBeat } from "../playtime/entity/game-time-to-beat.entity";
+import { TimeToBeatService } from "../playtime/time-to-beat/time-to-beat.service";
 import { GuildContract } from "./entities/guild-contract.entity";
 import {
     GuildCategory,
@@ -42,8 +43,9 @@ describe("Guild contract evaluator (integration)", () => {
         db = await createAwardsTestDatabase(database);
         source = db.source;
         const timeToBeat = new GuildTimeToBeatService(
-            source.getRepository(GameTimeToBeat),
-            { getTimesToBeat: jest.fn().mockResolvedValue([]) } as any,
+            new TimeToBeatService(source.getRepository(GameTimeToBeat), {
+                getTimesToBeat: jest.fn().mockResolvedValue([]),
+            } as any),
         );
         evaluator = new GuildContractEvaluatorService(
             source,
@@ -1287,8 +1289,9 @@ describe("Guild contract evaluator (integration)", () => {
             await timeToBeat(gameId, 40 * 60 * 60);
 
             const ttbService = new GuildTimeToBeatService(
-                source.getRepository(GameTimeToBeat),
-                { getTimesToBeat: jest.fn().mockResolvedValue([]) } as any,
+                new TimeToBeatService(source.getRepository(GameTimeToBeat), {
+                    getTimesToBeat: jest.fn().mockResolvedValue([]),
+                } as any),
             );
             const matches = (
                 criteria: GuildCriteria,

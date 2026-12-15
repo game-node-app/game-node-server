@@ -1,30 +1,25 @@
 import { IgdbOutboundBudgetService } from "../catalog/igdb-outbound-budget.service";
-import { Injectable, Logger } from "@nestjs/common";
+import { Injectable } from "@nestjs/common";
 import { HttpService } from "@nestjs/axios";
 import { lastValueFrom } from "rxjs";
 import { IgdbAuthService } from "../auth/igdb-auth.service";
 import type { IGDBTimeToBeatPlaytime } from "../igdb.types";
-import { Cacheable } from "../../../utils/cacheable";
-import { Cache } from "@nestjs/cache-manager";
-import { hours } from "@nestjs/throttler";
 
 /** IGDB caps `/v4/game_time_to_beats` at 500 rows per request (its default is only 10). */
 const TTB_MAX_IDS_PER_REQUEST = 500;
+const TTB_REQUEST_TIMEOUT_MS = 30_000;
 
 @Injectable()
 export class IgdbPlaytimeSyncService {
-    private readonly logger = new Logger(IgdbPlaytimeSyncService.name);
     private readonly IGDB_API_ENDPOINT =
         "https://api.igdb.com/v4/game_time_to_beats";
 
     constructor(
         private readonly httpClient: HttpService,
         private readonly authService: IgdbAuthService,
-        private readonly cacheManager: Cache,
         private readonly budget: IgdbOutboundBudgetService,
     ) {}
 
-    @Cacheable(IgdbPlaytimeSyncService.name, hours(6))
     public async getTimesToBeat(
         gameIds: number[],
     ): Promise<IGDBTimeToBeatPlaytime[]> {
@@ -40,6 +35,7 @@ export class IgdbPlaytimeSyncService {
             offset += TTB_MAX_IDS_PER_REQUEST
         ) {
             const chunk = ids.slice(offset, offset + TTB_MAX_IDS_PER_REQUEST);
+            const signal = AbortSignal.timeout(TTB_REQUEST_TIMEOUT_MS);
             const response = await this.budget.run(async () => {
                 const request = this.httpClient.post(
                     this.IGDB_API_ENDPOINT,
@@ -48,13 +44,13 @@ export class IgdbPlaytimeSyncService {
                     `fields *; where game_id = (${chunk.join(",")}); limit ${chunk.length};`,
                     {
                         headers: headers,
-                        timeout: 30000,
-                        signal: AbortSignal.timeout(30000),
+                        timeout: TTB_REQUEST_TIMEOUT_MS,
+                        signal,
                     },
                 );
 
                 return lastValueFrom(request);
-            });
+            }, signal);
             rows.push(...response.data);
         }
 

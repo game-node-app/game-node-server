@@ -4,7 +4,8 @@ import { DataSource, Repository } from "typeorm";
 import { createAwardsTestDatabase } from "../../test/awards/awards-test-database";
 import type { IGDBTimeToBeatPlaytime } from "../sync/igdb/igdb.types";
 import { IgdbPlaytimeSyncService } from "../sync/igdb/playtime/igdb-playtime-sync.service";
-import { GameTimeToBeat } from "./entities/game-time-to-beat.entity";
+import { GameTimeToBeat } from "../playtime/entity/game-time-to-beat.entity";
+import { TimeToBeatService } from "../playtime/time-to-beat/time-to-beat.service";
 import {
     GUILD_TTB_MAX_BATCH,
     GUILD_TTB_NEGATIVE_TTL_DAYS,
@@ -22,6 +23,7 @@ describe("GuildTimeToBeatService (integration)", () => {
     let cleanup: (() => Promise<void>) | undefined;
     let dataSource: DataSource;
     let repository: Repository<GameTimeToBeat>;
+    let timeToBeatService: TimeToBeatService;
     let service: GuildTimeToBeatService;
     const getTimesToBeat = jest.fn();
     let gameSequence = 0;
@@ -59,17 +61,20 @@ describe("GuildTimeToBeatService (integration)", () => {
         cleanup = disposable.destroy;
         dataSource = disposable.source;
         repository = dataSource.getRepository(GameTimeToBeat);
-        service = new GuildTimeToBeatService(repository, {
+        timeToBeatService = new TimeToBeatService(repository, {
             getTimesToBeat,
         } as unknown as IgdbPlaytimeSyncService);
+        service = new GuildTimeToBeatService(timeToBeatService);
     });
 
     afterAll(async () => {
+        timeToBeatService?.onModuleDestroy();
         await cleanup?.();
     });
 
     beforeEach(async () => {
         getTimesToBeat.mockReset();
+        await timeToBeatService.flushWarmQueue();
         await repository.clear();
     });
 
@@ -296,5 +301,69 @@ describe("GuildTimeToBeatService (integration)", () => {
                 fallbackOnError: false,
             }),
         ).rejects.toThrow("IGDB timeout");
+    });
+
+    it("serves cached rows without blocking on IGDB and coalesces misses into one sorted batch", async () => {
+        const [staleId, missB, missA, nonexistentId] = nextGameIds(4);
+        await addGames([staleId, missA, missB]);
+        const now = new Date("2026-11-21T12:00:00Z");
+        await repository.insert({
+            gameId: staleId,
+            igdbId: staleId,
+            hastilySeconds: 3_600,
+            normallySeconds: 7_200,
+            completelySeconds: 14_400,
+            submitCount: 5,
+            fetchedAt: new Date(now.getTime() - 8 * DAY_MS),
+        });
+        getTimesToBeat.mockResolvedValueOnce([
+            ttb(staleId, { normally: 18_000 }),
+            ttb(missA, { normally: 10_800 }),
+        ]);
+
+        const first = await timeToBeatService.getCachedForGameIds(
+            [staleId, missB, nonexistentId],
+            now,
+        );
+        const second = await timeToBeatService.getCachedForGameIds(
+            [missA, missB],
+            now,
+        );
+
+        expect(first.get(staleId)?.normallySeconds).toBe(7_200);
+        expect(first.has(missB)).toBe(false);
+        expect(second.has(missA)).toBe(false);
+        expect(getTimesToBeat).not.toHaveBeenCalled();
+
+        await timeToBeatService.flushWarmQueue();
+
+        expect(getTimesToBeat).toHaveBeenCalledTimes(1);
+        expect(getTimesToBeat).toHaveBeenCalledWith(
+            [staleId, missA, missB].sort((a, b) => a - b),
+        );
+        expect(
+            (await repository.findOneByOrFail({ gameId: staleId }))
+                .normallySeconds,
+        ).toBe(18_000);
+        expect(
+            (await repository.findOneByOrFail({ gameId: missA }))
+                .normallySeconds,
+        ).toBe(10_800);
+        expect(
+            (await repository.findOneByOrFail({ gameId: missB }))
+                .normallySeconds,
+        ).toBeNull();
+        expect(
+            await repository.findOneBy({ gameId: nonexistentId }),
+        ).toBeNull();
+    });
+
+    it("skips IGDB completely when queued warm ids do not exist in game", async () => {
+        const [nonexistentId] = nextGameIds(1);
+
+        await timeToBeatService.getCachedForGameIds([nonexistentId]);
+        await timeToBeatService.flushWarmQueue();
+
+        expect(getTimesToBeat).not.toHaveBeenCalled();
     });
 });
