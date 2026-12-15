@@ -43,6 +43,34 @@ export class ReviewFeedFocusGameDto {
     platformIds: number[];
 }
 
+export class ReviewFeedGameCoverDto {
+    @ApiProperty()
+    id: number;
+    @ApiProperty({ nullable: true, type: String })
+    imageId: string | null;
+    @ApiProperty({ nullable: true, type: String })
+    url: string | null;
+    @ApiProperty({ nullable: true, type: Number })
+    width: number | null;
+    @ApiProperty({ nullable: true, type: Number })
+    height: number | null;
+    @ApiProperty({ nullable: true, type: Boolean })
+    alphaChannel: boolean | null;
+    @ApiProperty({ nullable: true, type: Boolean })
+    animated: boolean | null;
+}
+
+export class ReviewFeedGameDto {
+    @ApiProperty()
+    id: number;
+    @ApiProperty()
+    name: string;
+    @ApiProperty()
+    slug: string;
+    @ApiProperty({ type: () => ReviewFeedGameCoverDto, nullable: true })
+    cover: ReviewFeedGameCoverDto | null;
+}
+
 export class ReviewFeedFocusOtherReviewDto {
     @ApiProperty()
     id: string;
@@ -111,34 +139,6 @@ export class ReviewFeedViewerDto {
     translationPreferences: ReviewFeedTranslationPreferencesDto;
 }
 
-export class ReviewFeedGameCoverDto {
-    @ApiProperty()
-    id: number;
-    @ApiProperty({ nullable: true, type: String })
-    imageId: string | null;
-    @ApiProperty({ nullable: true, type: String })
-    url: string | null;
-    @ApiProperty({ nullable: true, type: Number })
-    width: number | null;
-    @ApiProperty({ nullable: true, type: Number })
-    height: number | null;
-    @ApiProperty({ nullable: true, type: Boolean })
-    alphaChannel: boolean | null;
-    @ApiProperty({ nullable: true, type: Boolean })
-    animated: boolean | null;
-}
-
-export class ReviewFeedGameDto {
-    @ApiProperty()
-    id: number;
-    @ApiProperty()
-    name: string;
-    @ApiProperty()
-    slug: string;
-    @ApiProperty({ type: () => ReviewFeedGameCoverDto, nullable: true })
-    cover: ReviewFeedGameCoverDto | null;
-}
-
 export class ReviewFeedAuthorContextDto {
     @ApiProperty({ enum: CollectionEntryStatus })
     status: CollectionEntryStatus;
@@ -198,34 +198,6 @@ export class ReviewFeedItemDto {
     focus: ReviewFeedFocusDto;
 }
 
-export class ReviewFeedPaginatedResponseDto {
-    @ApiProperty({ type: () => [ReviewFeedItemDto] })
-    data: ReviewFeedItemDto[];
-    @ApiProperty({
-        nullable: true,
-        type: String,
-        description:
-            "Opaque keyset cursor to pass as `cursor` for the next page",
-    })
-    nextCursor: string | null;
-    @ApiProperty({
-        description: "Whether another page exists after this one",
-    })
-    hasNextPage: boolean;
-    @ApiProperty({
-        nullable: true,
-        type: () => ReviewFeedSummaryDto,
-        description: "Rating ruler summary on the first page",
-    })
-    summary: ReviewFeedSummaryDto | null;
-    @ApiProperty({
-        nullable: true,
-        type: () => ReviewFeedViewerDto,
-        description: "Viewer-specific data shared by the page's focus panels",
-    })
-    viewer: ReviewFeedViewerDto | null;
-}
-
 export class ReviewFeedSummaryCoverDto {
     @ApiProperty()
     reviewId: string;
@@ -267,4 +239,32 @@ export class ReviewFeedSummaryDto {
     total: number;
     @ApiProperty({ type: () => [ReviewFeedSummaryBucketDto] })
     buckets: ReviewFeedSummaryBucketDto[];
+}
+
+export class ReviewFeedPaginatedResponseDto {
+    @ApiProperty({ type: () => [ReviewFeedItemDto] })
+    data: ReviewFeedItemDto[];
+    @ApiProperty({
+        nullable: true,
+        type: String,
+        description:
+            "Opaque keyset cursor to pass as `cursor` for the next page",
+    })
+    nextCursor: string | null;
+    @ApiProperty({
+        description: "Whether another page exists after this one",
+    })
+    hasNextPage: boolean;
+    @ApiProperty({
+        nullable: true,
+        type: () => ReviewFeedSummaryDto,
+        description: "Rating ruler summary on the first page",
+    })
+    summary: ReviewFeedSummaryDto | null;
+    @ApiProperty({
+        nullable: true,
+        type: () => ReviewFeedViewerDto,
+        description: "Viewer-specific data shared by the page's focus panels",
+    })
+    viewer: ReviewFeedViewerDto | null;
 }

@@ -448,6 +448,9 @@ describe("recap generation from seeded statistics", () => {
         expect(playedB.firstPlayedAt).toBe(`${year}-04-10`);
         expect(playedB.finishedAt).toBeNull();
         expect(playedB.rating).toBe(4.5);
+        expect(recap.playedGames).toHaveLength(3);
+        expect(recap.totalPlayedGames).toBe(3);
+        expect(playedC.totalPlaytimeSeconds).toBe(0);
         expect(playedC.firstPlayedAt).toBe(`${year}-05-01`);
         expect(playedC.rating).toBeNull();
 
@@ -714,7 +717,7 @@ describe("recap generation from seeded statistics", () => {
             expect(response.body.calendar.monthlyPlaytimeSeconds).toHaveLength(
                 12,
             );
-            expect(response.body.topGames).toHaveLength(3);
+            expect(response.body.topGames).toHaveLength(2);
         } finally {
             await app.close();
         }
