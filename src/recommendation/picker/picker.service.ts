@@ -6,7 +6,7 @@ import { CollectionEntryStatus } from "../../collections/collections-entries/col
 import { EGameCategory } from "../../game/game-repository/game-repository.constants";
 import { Game } from "../../game/game-repository/entities/game.entity";
 import { MATURE_THEME_ID } from "../../game/game-filter/game-filter.constants";
-import { GameTimeToBeat } from "../../guild/entities/game-time-to-beat.entity";
+import { GameTimeToBeat } from "../../playtime/entity/game-time-to-beat.entity";
 import { PickerSnooze } from "./entities/picker-snooze.entity";
 import {
     PickerFiltersDto,

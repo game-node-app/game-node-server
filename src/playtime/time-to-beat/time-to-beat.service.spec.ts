@@ -1,31 +1,36 @@
 import { HttpStatus } from "@nestjs/common";
 import type { Response } from "express";
+import type { Repository } from "typeorm";
+import type { IgdbPlaytimeSyncService } from "../../sync/igdb/playtime/igdb-playtime-sync.service";
+import { GameTimeToBeat } from "../entity/game-time-to-beat.entity";
 import { TimeToBeatController } from "./time-to-beat.controller";
 import { TimeToBeatService } from "./time-to-beat.service";
-import { GameTimeToBeat } from "../../guild/entities/game-time-to-beat.entity";
-import { GuildTimeToBeatService } from "../../guild/guild-time-to-beat.service";
 
 describe("TimeToBeatService", () => {
+    const services: TimeToBeatService[] = [];
+
+    afterEach(() => {
+        while (services.length > 0) services.pop()!.onModuleDestroy();
+    });
+
     const createFixture = (rows: GameTimeToBeat[] = []) => {
-        const cache = {
-            getCachedForGameIds: jest.fn(async (ids: number[]) => {
-                const found = new Map<number, GameTimeToBeat>();
-                for (const row of rows) {
-                    if (ids.includes(Number(row.gameId))) {
-                        found.set(Number(row.gameId), row);
-                    }
-                }
-                return found;
-            }),
-        };
-        const service = new TimeToBeatService(
-            cache as unknown as GuildTimeToBeatService,
+        const find = jest.fn(
+            async (options?: { where?: { gameId?: { value?: number[] } } }) => {
+                const ids = options?.where?.gameId?.value ?? [];
+                return rows.filter((row) => ids.includes(Number(row.gameId)));
+            },
         );
-        return { service, cache };
+        const getTimesToBeat = jest.fn();
+        const service = new TimeToBeatService(
+            { find } as unknown as Repository<GameTimeToBeat>,
+            { getTimesToBeat } as unknown as IgdbPlaytimeSyncService,
+        );
+        services.push(service);
+        return { service, find, getTimesToBeat };
     };
 
-    it("maps positive cache rows to DTOs and omits negative or missing games", async () => {
-        const { service, cache } = createFixture([
+    it("maps positive cache rows to DTOs and omits negative or missing games without calling IGDB", async () => {
+        const { service, find, getTimesToBeat } = createFixture([
             {
                 gameId: 100,
                 igdbId: 999,
@@ -64,10 +69,11 @@ describe("TimeToBeatService", () => {
                 updatedAt: new Date("2025-06-01T00:00:00Z"),
             },
         ]);
-        expect(cache.getCachedForGameIds).toHaveBeenCalledWith([200, 999, 100]);
+        expect(find).toHaveBeenCalledTimes(1);
+        expect(getTimesToBeat).not.toHaveBeenCalled();
     });
 
-    it("throws 404 when the shared cache has no positive row", async () => {
+    it("throws 404 when the cache has no positive row", async () => {
         const { service } = createFixture([
             {
                 gameId: 300,
@@ -109,14 +115,14 @@ describe("TimeToBeatService", () => {
         expect(dto.updatedAt).toBe(fetchedAt);
     });
 
-    it("returns an empty list for empty or invalid ids without touching the cache", async () => {
-        const { service, cache } = createFixture();
+    it("returns an empty list for empty or invalid ids without touching the repository", async () => {
+        const { service, find } = createFixture();
 
         await expect(service.findAllForGameIds([])).resolves.toEqual([]);
         await expect(
             service.findAllForGameIds([0, -1, Number.NaN]),
         ).resolves.toEqual([]);
-        expect(cache.getCachedForGameIds).not.toHaveBeenCalled();
+        expect(find).not.toHaveBeenCalled();
     });
 
     it("sets public Cache-Control on 200 responses and omits it on 404", async () => {

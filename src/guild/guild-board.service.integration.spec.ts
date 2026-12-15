@@ -6,7 +6,8 @@ import { CollectionEntryStatus } from "../collections/collections-entries/collec
 import type { IGDBTimeToBeatPlaytime } from "../sync/igdb/igdb.types";
 import { IgdbPlaytimeSyncService } from "../sync/igdb/playtime/igdb-playtime-sync.service";
 import { RerollGuildBoardEntryResponseDto } from "./dto/guild-board.dto";
-import { GameTimeToBeat } from "./entities/game-time-to-beat.entity";
+import { GameTimeToBeat } from "../playtime/entity/game-time-to-beat.entity";
+import { TimeToBeatService } from "../playtime/time-to-beat/time-to-beat.service";
 import { GuildBoardService } from "./guild-board.service";
 import { GuildContractEvaluatorService } from "./guild-contract-evaluator.service";
 import { GuildContractRemindersService } from "./guild-contract-reminders.service";
@@ -162,10 +163,9 @@ describe("GuildBoardService (integration)", () => {
         db = await createAwardsTestDatabase(database);
         source = db.source;
         const timeToBeatService = new GuildTimeToBeatService(
-            source.getRepository(GameTimeToBeat),
-            {
+            new TimeToBeatService(source.getRepository(GameTimeToBeat), {
                 getTimesToBeat,
-            } as unknown as IgdbPlaytimeSyncService,
+            } as unknown as IgdbPlaytimeSyncService),
         );
         service = new GuildBoardService(
             source,
@@ -1834,9 +1834,11 @@ describe("GuildBoardService (integration)", () => {
             {
                 notifyExpiring: async () => undefined,
             } as unknown as GuildContractRemindersService,
-            new GuildTimeToBeatService(source.getRepository(GameTimeToBeat), {
-                getTimesToBeat,
-            } as unknown as IgdbPlaytimeSyncService),
+            new GuildTimeToBeatService(
+                new TimeToBeatService(source.getRepository(GameTimeToBeat), {
+                    getTimesToBeat,
+                } as unknown as IgdbPlaytimeSyncService),
+            ),
         );
 
         await expect(

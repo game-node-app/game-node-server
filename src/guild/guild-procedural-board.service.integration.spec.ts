@@ -5,7 +5,8 @@ import { createAwardsTestDatabase } from "../../test/awards/awards-test-database
 import { CollectionEntryStatus } from "../collections/collections-entries/collections-entries.constants";
 import type { IGDBTimeToBeatPlaytime } from "../sync/igdb/igdb.types";
 import { IgdbPlaytimeSyncService } from "../sync/igdb/playtime/igdb-playtime-sync.service";
-import { GameTimeToBeat } from "./entities/game-time-to-beat.entity";
+import { GameTimeToBeat } from "../playtime/entity/game-time-to-beat.entity";
+import { TimeToBeatService } from "../playtime/time-to-beat/time-to-beat.service";
 import { GuildProceduralBoardService } from "./guild-procedural-board.service";
 import { GuildTimeToBeatService } from "./guild-time-to-beat.service";
 import { GUILD_SYSTEM_TEMPLATES } from "./guild-templates.constants";
@@ -75,9 +76,11 @@ describe("GuildProceduralBoardService (integration)", () => {
         source = db.source;
         service = new GuildProceduralBoardService(
             source,
-            new GuildTimeToBeatService(source.getRepository(GameTimeToBeat), {
-                getTimesToBeat,
-            } as unknown as IgdbPlaytimeSyncService),
+            new GuildTimeToBeatService(
+                new TimeToBeatService(source.getRepository(GameTimeToBeat), {
+                    getTimesToBeat,
+                } as unknown as IgdbPlaytimeSyncService),
+            ),
         );
     });
 

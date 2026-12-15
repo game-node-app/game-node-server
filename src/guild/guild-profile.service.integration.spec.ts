@@ -24,7 +24,8 @@ import {
     LinaTrigger,
     currentWeekStart,
 } from "./guild.constants";
-import { GameTimeToBeat } from "./entities/game-time-to-beat.entity";
+import { GameTimeToBeat } from "../playtime/entity/game-time-to-beat.entity";
+import { TimeToBeatService } from "../playtime/time-to-beat/time-to-beat.service";
 import { GuildProfile } from "./entities/guild-profile.entity";
 import { GuildReward } from "./entities/guild-reward.entity";
 import { GuildBoardService } from "./guild-board.service";
@@ -70,10 +71,9 @@ describe("Guild profile and Lina reception (integration)", () => {
         );
         const level = new LevelService(source.getRepository(UserLevel));
         const timeToBeat = new GuildTimeToBeatService(
-            source.getRepository(GameTimeToBeat),
-            {
+            new TimeToBeatService(source.getRepository(GameTimeToBeat), {
                 getTimesToBeat: jest.fn(),
-            } as unknown as IgdbPlaytimeSyncService,
+            } as unknown as IgdbPlaytimeSyncService),
         );
         const seals = new GuildSealsService(source);
         const rewards = new GuildRewardsService(source, achievements, seals);
