@@ -827,19 +827,31 @@ export class ActivitiesRepositoryService {
         const baseFindOptions = buildBaseFindOptions(dto);
         const profileFilter =
             dto.userId !== undefined ? { profileUserId: dto.userId } : {};
+        if (dto.type !== undefined) {
+            if (excludedTypes.includes(dto.type)) {
+                const empty: TPaginationData<ActivityResponseDto> = [[], 0];
+                return empty;
+            }
+            return await this.findLatestBy(
+                {
+                    ...baseFindOptions,
+                    where: {
+                        ...profileFilter,
+                        type: dto.type,
+                    },
+                },
+                viewerUserId,
+            );
+        }
         return await this.findLatestBy(
             {
                 ...baseFindOptions,
-                where: [
-                    {
-                        ...profileFilter,
-                        ...(dto.type !== undefined && { type: dto.type }),
-                    },
-                    {
-                        ...profileFilter,
+                where: {
+                    ...profileFilter,
+                    ...(excludedTypes.length > 0 && {
                         type: Not(In(excludedTypes)),
-                    },
-                ],
+                    }),
+                },
             },
             viewerUserId,
         );
