@@ -50,8 +50,14 @@ export interface BaseNotificationEventIntent<
 }
 
 export interface ContentLikedPayload {
-    likeId: number;
-    subjectType: "review" | "post" | "activity" | "comment" | "game";
+    likeId?: number;
+    subjectType:
+        | "review"
+        | "post"
+        | "activity"
+        | "comment"
+        | "game"
+        | "capture";
     subjectId: string;
     rootType?: string;
     rootId?: string;
@@ -59,7 +65,7 @@ export interface ContentLikedPayload {
 
 export interface CommentCreatedPayload {
     commentId: string;
-    rootType: "review" | "post" | "activity";
+    rootType: "review" | "post" | "activity" | "capture";
     rootId: string;
 }
 
@@ -211,6 +217,7 @@ export interface NotificationActivityContent {
 
 export type NotificationTarget =
     | { type: "post" | "review"; id: string; focusId?: string }
+    | { type: "capture"; id: string; focusId?: string }
     | {
           type: "activity";
           id: string;

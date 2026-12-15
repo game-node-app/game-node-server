@@ -9,7 +9,12 @@ import { DataSource, In, Repository } from "typeorm";
 import { randomUUID } from "node:crypto";
 import { getRelationsCacheKey } from "../../src/game/game-repository/game-repository.utils";
 import { resolve } from "node:path";
-import { createNotificationTestDataSource } from "../notifications/notification-test-harness";
+import {
+    createLibraryAccessService,
+    createNotificationTestDataSource,
+} from "../notifications/notification-test-harness";
+import { LibraryAccessService } from "../../src/libraries/library-access.service";
+import { LibraryVisibility } from "../../src/libraries/library-visibility.constants";
 import { testEnvironment } from "./helpers/test-environment";
 import { AuthService } from "../../src/auth/auth.service";
 import { GameRepositoryController } from "../../src/game/game-repository/game-repository.controller";
@@ -113,15 +118,45 @@ describe("effective cover resolution on MySQL", () => {
         };
     }
 
-    async function createUser(mode?: CustomCoverMode) {
+    async function createUser(
+        mode?: CustomCoverMode,
+        libraryVisibility: LibraryVisibility = LibraryVisibility.Public,
+    ) {
         const userId = randomUUID();
         await profileRepository().insert({
             userId,
             username: `eff_${userId.slice(0, 8)}`,
+            libraryVisibility,
             ...(mode ? { customCoverMode: mode } : {}),
         });
         userIds.push(userId);
         return userId;
+    }
+
+    async function ensureLibrary(userId: string) {
+        await source.query(
+            "INSERT IGNORE INTO `library` (`userId`) VALUES (?)",
+            [userId],
+        );
+    }
+
+    async function createEntry(
+        ownerId: string,
+        gameId: number,
+        visibility: LibraryVisibility,
+    ) {
+        await ensureLibrary(ownerId);
+        await source.query(
+            "INSERT INTO `collection_entry` (`id`, `gameId`, `libraryUserId`, `visibility`) VALUES (?, ?, ?, ?)",
+            [randomUUID(), gameId, ownerId, visibility],
+        );
+    }
+
+    async function follow(followerUserId: string, followedUserId: string) {
+        await source.query(
+            "INSERT INTO `user_follow` (`followerUserId`, `followedUserId`) VALUES (?, ?)",
+            [followerUserId, followedUserId],
+        );
     }
 
     async function choose(
@@ -199,6 +234,10 @@ describe("effective cover resolution on MySQL", () => {
                 },
                 { provide: CACHE_MANAGER, useValue: cache },
                 { provide: Cache, useValue: cache },
+                {
+                    provide: LibraryAccessService,
+                    useValue: createLibraryAccessService(source),
+                },
                 ...repositoryProviders(),
             ],
         }).compile();
@@ -219,6 +258,18 @@ describe("effective cover resolution on MySQL", () => {
         await app?.close();
         await cache?.disconnect();
         if (!source?.isInitialized) return;
+        if (userIds.length) {
+            const placeholders = userIds.map(() => "?").join(", ");
+            await source.query(
+                `DELETE FROM \`user_follow\` WHERE \`followerUserId\` IN (${placeholders}) OR \`followedUserId\` IN (${placeholders})`,
+                [...userIds, ...userIds],
+            );
+            await source.query(
+                `DELETE FROM \`library\` WHERE \`userId\` IN (${placeholders})`,
+                userIds,
+            );
+            await profileRepository().delete({ userId: In(userIds) });
+        }
         if (gameIds.length) {
             await source
                 .getRepository(GameCover)
@@ -228,8 +279,6 @@ describe("effective cover resolution on MySQL", () => {
                 .execute();
             await gameRepository().delete({ id: In(gameIds) });
         }
-        if (userIds.length)
-            await profileRepository().delete({ userId: In(userIds) });
         await source.destroy();
     }, 60_000);
 
@@ -629,6 +678,171 @@ describe("effective cover resolution on MySQL", () => {
 
             expect(response.status).toBe(200);
             expect(response.body[0].cover.imageId).toBe("default-image");
+        });
+
+        it("does not leak custom covers for a private library via coverOwnerUserId", async () => {
+            const owner = await createUser(
+                undefined,
+                LibraryVisibility.Private,
+            );
+            const stranger = await createUser(CustomCoverMode.Any);
+            const game = await createGame();
+            await setDefaultCover(game, "default-image");
+            const option = await createOption({
+                gameId: game,
+                kind: GameCoverKind.Localized,
+                imageId: "private-owner-choice",
+            });
+            await choose(owner, game, option.id);
+
+            const anonAll = await findAll({
+                gameIds: [game],
+                relations: { cover: true },
+                coverOwnerUserId: owner,
+            });
+            expect(anonAll.status).toBe(200);
+            expect(anonAll.body[0].cover.imageId).toBe("default-image");
+
+            const anonOne = await findOne(game, {
+                relations: { cover: true },
+                coverOwnerUserId: owner,
+            });
+            expect(anonOne.status).toBe(200);
+            expect(anonOne.body.cover.imageId).toBe("default-image");
+
+            currentUser = stranger;
+            const strangerAll = await findAll({
+                gameIds: [game],
+                relations: { cover: true },
+                coverOwnerUserId: owner,
+            });
+            expect(strangerAll.status).toBe(200);
+            expect(strangerAll.body[0].cover.imageId).toBe("default-image");
+
+            currentUser = owner;
+            const ownAll = await findAll({
+                gameIds: [game],
+                relations: { cover: true },
+                coverOwnerUserId: owner,
+            });
+            expect(ownAll.status).toBe(200);
+            expect(ownAll.body[0].cover.imageId).toBe("private-owner-choice");
+        });
+
+        it("enforces followers-only library visibility on coverOwnerUserId", async () => {
+            const owner = await createUser(
+                undefined,
+                LibraryVisibility.Followers,
+            );
+            const followerUser = await createUser(CustomCoverMode.Any);
+            const nonFollower = await createUser(CustomCoverMode.Any);
+            await follow(followerUser, owner);
+            const game = await createGame();
+            await setDefaultCover(game, "default-image");
+            const option = await createOption({
+                gameId: game,
+                kind: GameCoverKind.Alternative,
+                imageId: "followers-owner-choice",
+            });
+            await choose(owner, game, option.id);
+
+            const anon = await findAll({
+                gameIds: [game],
+                relations: { cover: true },
+                coverOwnerUserId: owner,
+            });
+            expect(anon.status).toBe(200);
+            expect(anon.body[0].cover.imageId).toBe("default-image");
+
+            currentUser = nonFollower;
+            const blocked = await findAll({
+                gameIds: [game],
+                relations: { cover: true },
+                coverOwnerUserId: owner,
+            });
+            expect(blocked.status).toBe(200);
+            expect(blocked.body[0].cover.imageId).toBe("default-image");
+
+            currentUser = followerUser;
+            const allowed = await findAll({
+                gameIds: [game],
+                relations: { cover: true },
+                coverOwnerUserId: owner,
+            });
+            expect(allowed.status).toBe(200);
+            expect(allowed.body[0].cover.imageId).toBe(
+                "followers-owner-choice",
+            );
+        });
+
+        it("masks custom covers on private and followers-only entries inside a public library", async () => {
+            const owner = await createUser(undefined, LibraryVisibility.Public);
+            const followerUser = await createUser(CustomCoverMode.Any);
+            await follow(followerUser, owner);
+            const publicGame = await createGame();
+            const followersGame = await createGame();
+            const privateGame = await createGame();
+            await setDefaultCover(publicGame, "default-public");
+            await setDefaultCover(followersGame, "default-followers");
+            await setDefaultCover(privateGame, "default-private");
+
+            await createEntry(owner, publicGame, LibraryVisibility.Public);
+            await createEntry(
+                owner,
+                followersGame,
+                LibraryVisibility.Followers,
+            );
+            await createEntry(owner, privateGame, LibraryVisibility.Private);
+
+            const publicChoice = await createOption({
+                gameId: publicGame,
+                kind: GameCoverKind.Localized,
+                imageId: "choice-public",
+            });
+            const followersChoice = await createOption({
+                gameId: followersGame,
+                kind: GameCoverKind.Localized,
+                imageId: "choice-followers",
+            });
+            const privateChoice = await createOption({
+                gameId: privateGame,
+                kind: GameCoverKind.Localized,
+                imageId: "choice-private",
+            });
+            await choose(owner, publicGame, publicChoice.id);
+            await choose(owner, followersGame, followersChoice.id);
+            await choose(owner, privateGame, privateChoice.id);
+
+            const anon = await findAll({
+                gameIds: [publicGame, followersGame, privateGame],
+                relations: { cover: true },
+                coverOwnerUserId: owner,
+            });
+            expect(anon.status).toBe(200);
+            expect(
+                anon.body.map(
+                    (item: { cover: { imageId: string } }) =>
+                        item.cover.imageId,
+                ),
+            ).toEqual([
+                "choice-public",
+                "default-followers",
+                "default-private",
+            ]);
+
+            currentUser = followerUser;
+            const followerRead = await findAll({
+                gameIds: [publicGame, followersGame, privateGame],
+                relations: { cover: true },
+                coverOwnerUserId: owner,
+            });
+            expect(followerRead.status).toBe(200);
+            expect(
+                followerRead.body.map(
+                    (item: { cover: { imageId: string } }) =>
+                        item.cover.imageId,
+                ),
+            ).toEqual(["choice-public", "choice-followers", "default-private"]);
         });
     });
 });

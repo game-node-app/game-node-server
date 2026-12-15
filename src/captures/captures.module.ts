@@ -7,6 +7,7 @@ import { UserConnection } from "../connection/entity/user-connection.entity";
 import { UserFollow } from "../follow/entity/user-follow.entity";
 import { GameExternalGame } from "../game/external-game/entity/game-external-game.entity";
 import { Game } from "../game/game-repository/entities/game.entity";
+import { NotificationsModule } from "../notifications/notifications.module";
 import { UserPlaytime } from "../playtime/entity/user-playtime.entity";
 import { Profile } from "../profile/entities/profile.entity";
 import { SupporterPreferencesModule } from "../profile/supporter-preferences/supporter-preferences.module";
@@ -59,6 +60,7 @@ import { Capture } from "./entities/capture.entity";
         SteamSyncModule,
         UploadModule,
         ContentTranslationQueueModule,
+        NotificationsModule,
         BullModule.registerQueue({
             name: CAPTURE_PROCESSING_QUEUE_NAME,
             defaultJobOptions: {

@@ -10,7 +10,7 @@ import {
     obtainedGameAchievementActivityVisibilitySql,
 } from "../libraries/library-visibility.constants";
 
-export type NotificationRootType = "post" | "review" | "activity";
+export type NotificationRootType = "post" | "review" | "activity" | "capture";
 
 export type NotificationRootAccess = {
     /** Who must be able to see the root. Undefined means an anonymous viewer. */
@@ -35,9 +35,10 @@ const recipientAchievementActivityVisibilitySql = (activityAlias: string) =>
 // Reviews are public. The collection activity check relies on the entry rule above it for the
 // library ceiling, since a collection activity and its entry share the owner.
 export const NOTIFICATION_ELIGIBILITY_SQL = `
-    (COALESCE(inbox.rootType, '') NOT IN ('post', 'review', 'activity')
+    (COALESCE(inbox.rootType, '') NOT IN ('post', 'review', 'activity', 'capture')
      OR (inbox.rootType = 'post' AND EXISTS (SELECT 1 FROM post p WHERE p.id = inbox.rootId AND p.deletedAt IS NULL))
      OR (inbox.rootType = 'review' AND EXISTS (SELECT 1 FROM review r WHERE r.id = inbox.rootId))
+     OR (inbox.rootType = 'capture' AND EXISTS (SELECT 1 FROM capture cap WHERE cap.id = inbox.rootId AND cap.processingStatus = 'ready'))
      OR (inbox.rootType = 'activity' AND EXISTS (SELECT 1 FROM activity a WHERE a.id = inbox.rootId
         AND (a.postId IS NULL OR EXISTS (SELECT 1 FROM post p WHERE p.id = a.postId AND p.deletedAt IS NULL))
         AND (a.reviewId IS NULL OR EXISTS (SELECT 1 FROM review r WHERE r.id = a.reviewId))
@@ -51,7 +52,8 @@ export const NOTIFICATION_ELIGIBILITY_SQL = `
     AND (JSON_EXTRACT(inbox.target, '$.focusId') IS NULL
       OR (inbox.rootType = 'post' AND EXISTS (SELECT 1 FROM post_comment c WHERE c.id = JSON_UNQUOTE(JSON_EXTRACT(inbox.target, '$.focusId')) AND c.postId = inbox.rootId))
       OR (inbox.rootType = 'review' AND EXISTS (SELECT 1 FROM review_comment c WHERE c.id = JSON_UNQUOTE(JSON_EXTRACT(inbox.target, '$.focusId')) AND c.reviewId = inbox.rootId))
-      OR (inbox.rootType = 'activity' AND EXISTS (SELECT 1 FROM activity_comment c WHERE c.id = JSON_UNQUOTE(JSON_EXTRACT(inbox.target, '$.focusId')) AND c.activityId = inbox.rootId)))`;
+      OR (inbox.rootType = 'activity' AND EXISTS (SELECT 1 FROM activity_comment c WHERE c.id = JSON_UNQUOTE(JSON_EXTRACT(inbox.target, '$.focusId')) AND c.activityId = inbox.rootId))
+      OR (inbox.rootType = 'capture' AND EXISTS (SELECT 1 FROM capture_comment c WHERE c.id = JSON_UNQUOTE(JSON_EXTRACT(inbox.target, '$.focusId')) AND c.captureId = inbox.rootId)))`;
 
 /** Locks the owning context before projection/reactions can use its snapshot. */
 export async function lockNotificationRoot(
@@ -63,6 +65,13 @@ export async function lockNotificationRoot(
     if (type === "post") {
         const rows = await manager.query(
             "SELECT id, profileUserId, gameId FROM post WHERE id = ? AND deletedAt IS NULL FOR UPDATE",
+            [id],
+        );
+        return rows[0] || null;
+    }
+    if (type === "capture") {
+        const rows = await manager.query(
+            "SELECT id, profileUserId, gameId FROM capture WHERE id = ? AND processingStatus = 'ready' FOR UPDATE",
             [id],
         );
         return rows[0] || null;
@@ -182,9 +191,17 @@ export async function lockNotificationComment(
     id: string,
     access?: NotificationRootAccess,
 ) {
-    if (!["post", "review", "activity"].includes(rootType)) return null;
+    if (!["post", "review", "activity", "capture"].includes(rootType))
+        return null;
     const root = await lockNotificationRoot(manager, rootType, rootId, access);
     if (!root) return null;
+    if (rootType === "capture") {
+        const rows = await manager.query(
+            `SELECT id, profileUserId, content, NULL AS childOfId FROM capture_comment WHERE id = ? AND captureId = ? FOR UPDATE`,
+            [id, rootId],
+        );
+        return rows[0] ? { ...rows[0], root } : null;
+    }
     const rows = await manager.query(
         `SELECT id, profileUserId, content, childOfId FROM ${rootType}_comment WHERE id = ? AND ${rootType}Id = ? FOR UPDATE`,
         [id, rootId],
@@ -208,14 +225,14 @@ export class NotificationsLifecycleService {
      * E.g. post soft deletion, review deletion, activity deletion.
      */
     async invalidateContent(
-        contentType: "post" | "review" | "activity",
+        contentType: "post" | "review" | "activity" | "capture",
         contentId: string,
         manager?: EntityManager,
     ): Promise<void> {
         const em =
             manager || this.dataSource?.manager || this.inboxRepo.manager;
         const activities: Array<{ id: string }> =
-            contentType === "activity"
+            contentType === "activity" || contentType === "capture"
                 ? []
                 : await em.query(
                       `SELECT id FROM activity WHERE ${contentType}Id = ?`,
@@ -300,7 +317,8 @@ export class NotificationsLifecycleService {
                     WHERE e.recipientUserId = ? AND e.groupKey = ? AND e.triggerCommentId <> ? AND (
                         (e.rootType = 'post' AND EXISTS (SELECT 1 FROM post_comment c WHERE c.id = e.triggerCommentId AND c.postId = e.rootId)) OR
                         (e.rootType = 'review' AND EXISTS (SELECT 1 FROM review_comment c WHERE c.id = e.triggerCommentId AND c.reviewId = e.rootId)) OR
-                        (e.rootType = 'activity' AND EXISTS (SELECT 1 FROM activity_comment c WHERE c.id = e.triggerCommentId AND c.activityId = e.rootId)))
+                        (e.rootType = 'activity' AND EXISTS (SELECT 1 FROM activity_comment c WHERE c.id = e.triggerCommentId AND c.activityId = e.rootId)) OR
+                        (e.rootType = 'capture' AND EXISTS (SELECT 1 FROM capture_comment c WHERE c.id = e.triggerCommentId AND c.captureId = e.rootId)))
                     LIMIT 1 FOR UPDATE`,
                     [item.recipientUserId, groupKey, commentId],
                 );

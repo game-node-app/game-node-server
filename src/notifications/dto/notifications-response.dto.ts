@@ -35,6 +35,12 @@ export class NotificationContentTargetDto {
     @ApiPropertyOptional() focusId?: string;
 }
 
+export class NotificationCaptureTargetDto {
+    @ApiProperty({ enum: ["capture"] }) type: "capture";
+    @ApiProperty() id: string;
+    @ApiPropertyOptional() focusId?: string;
+}
+
 export class NotificationActivityTargetDto {
     @ApiProperty({ enum: ["activity"] }) type: "activity";
     @ApiProperty() id: string;
@@ -206,6 +212,7 @@ export class NotificationActorDto {
 
 @ApiExtraModels(
     NotificationContentTargetDto,
+    NotificationCaptureTargetDto,
     NotificationActivityTargetDto,
     NotificationProfileTargetDto,
     NotificationImporterTargetDto,
@@ -241,6 +248,7 @@ export class NotificationInboxItemDto {
         nullable: true,
         oneOf: [
             NotificationContentTargetDto,
+            NotificationCaptureTargetDto,
             NotificationActivityTargetDto,
             NotificationProfileTargetDto,
             NotificationImporterTargetDto,
