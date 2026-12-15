@@ -1,5 +1,6 @@
 import { Module } from "@nestjs/common";
 import { TypeOrmModule } from "@nestjs/typeorm";
+import { LibrariesModule } from "../../libraries/libraries.module";
 import { Profile } from "../../profile/entities/profile.entity";
 import { Game } from "../game-repository/entities/game.entity";
 import { GameCover } from "../game-repository/entities/game-cover.entity";
@@ -21,6 +22,7 @@ import { GameCoverService } from "./game-cover.service";
             UserGameCover,
             Profile,
         ]),
+        LibrariesModule,
     ],
     controllers: [GameCoverController],
     providers: [GameCoverService],
