@@ -13,11 +13,13 @@ import { LevelModule } from "../level/level.module";
 import { NotificationsModule } from "../notifications/notifications.module";
 import { GuildQueueModule } from "../guild/guild-queue/guild-queue.module";
 import { ContentTranslationQueueModule } from "../translation/content-translation-queue.module";
+import { LibrariesModule } from "../libraries/libraries.module";
 
 @Module({
     imports: [
         TypeOrmModule.forFeature([Review, ReviewHistory, CollectionEntry]),
         ProfileModule,
+        LibrariesModule,
         forwardRef(() => ActivitiesQueueModule),
         AchievementsModule,
         forwardRef(() => CollectionsEntriesModule),
