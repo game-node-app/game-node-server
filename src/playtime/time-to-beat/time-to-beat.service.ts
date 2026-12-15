@@ -45,10 +45,7 @@ export class TimeToBeatService {
         ];
         if (ids.length === 0) return [];
 
-        const rows = await this.timeToBeatCache.getForGameIds(ids, new Date(), {
-            maxBatch: ids.length,
-            fallbackOnError: false,
-        });
+        const rows = await this.timeToBeatCache.getCachedForGameIds(ids);
 
         return ids.flatMap((id) => {
             const row = rows.get(id);

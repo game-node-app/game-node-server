@@ -1,4 +1,6 @@
 import { HttpStatus } from "@nestjs/common";
+import type { Response } from "express";
+import { TimeToBeatController } from "./time-to-beat.controller";
 import { TimeToBeatService } from "./time-to-beat.service";
 import { GameTimeToBeat } from "../../guild/entities/game-time-to-beat.entity";
 import { GuildTimeToBeatService } from "../../guild/guild-time-to-beat.service";
@@ -6,7 +8,7 @@ import { GuildTimeToBeatService } from "../../guild/guild-time-to-beat.service";
 describe("TimeToBeatService", () => {
     const createFixture = (rows: GameTimeToBeat[] = []) => {
         const cache = {
-            getForGameIds: jest.fn(async (ids: number[]) => {
+            getCachedForGameIds: jest.fn(async (ids: number[]) => {
                 const found = new Map<number, GameTimeToBeat>();
                 for (const row of rows) {
                     if (ids.includes(Number(row.gameId))) {
@@ -62,11 +64,7 @@ describe("TimeToBeatService", () => {
                 updatedAt: new Date("2025-06-01T00:00:00Z"),
             },
         ]);
-        expect(cache.getForGameIds).toHaveBeenCalledWith(
-            [200, 999, 100],
-            expect.any(Date),
-            { maxBatch: 3, fallbackOnError: false },
-        );
+        expect(cache.getCachedForGameIds).toHaveBeenCalledWith([200, 999, 100]);
     });
 
     it("throws 404 when the shared cache has no positive row", async () => {
@@ -118,6 +116,37 @@ describe("TimeToBeatService", () => {
         await expect(
             service.findAllForGameIds([0, -1, Number.NaN]),
         ).resolves.toEqual([]);
-        expect(cache.getForGameIds).not.toHaveBeenCalled();
+        expect(cache.getCachedForGameIds).not.toHaveBeenCalled();
+    });
+
+    it("sets public Cache-Control on 200 responses and omits it on 404", async () => {
+        const { service } = createFixture([
+            {
+                gameId: 500,
+                igdbId: 777,
+                hastilySeconds: 3600,
+                normallySeconds: 7200,
+                completelySeconds: 14400,
+                submitCount: 10,
+                igdbCreatedAt: new Date("2025-01-01T00:00:00Z"),
+                igdbUpdatedAt: new Date("2025-06-01T00:00:00Z"),
+                fetchedAt: new Date("2026-01-01T00:00:00Z"),
+            } as GameTimeToBeat,
+        ]);
+        const controller = new TimeToBeatController(service);
+        const setHeader = jest.fn();
+        const res = { setHeader } as unknown as Response;
+
+        await controller.findOneForGameId(500, res);
+        expect(setHeader).toHaveBeenCalledWith(
+            "Cache-Control",
+            "public, max-age=300, stale-while-revalidate=3600",
+        );
+
+        setHeader.mockClear();
+        await expect(
+            controller.findOneForGameId(999, res),
+        ).rejects.toMatchObject({ status: HttpStatus.NOT_FOUND });
+        expect(setHeader).not.toHaveBeenCalled();
     });
 });
