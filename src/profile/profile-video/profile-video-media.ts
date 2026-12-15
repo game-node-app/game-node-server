@@ -12,15 +12,19 @@ export type { ProfileVideoErrorCode } from "./profile-video-error";
 
 const MAX_SOURCE_SIDE = 4096;
 const MAX_OUTPUT_FPS = 30;
+const GIF_OUTPUT_FPS = 50;
+// Browsers play GIF delays under 20 ms as 100 ms; ffmpeg takes them literally.
+const GIF_BROWSER_TIMING =
+    "setpts='if(N,PREV_OUTPTS+if(lt((PTS-PREV_INPTS)*TB,0.015),0.1/TB,PTS-PREV_INPTS),0)'";
 const MAX_OUTPUT_DURATION_SECONDS = 8;
 const INPUT_ACCESS_ARGS = [
     "-protocol_whitelist",
     "file",
     "-format_whitelist",
-    "mov,matroska",
+    "mov,matroska,gif",
 ];
-const ALLOWED_CONTAINERS = new Set(["mov", "matroska"]);
-const ALLOWED_CODECS = new Set(["h264", "hevc", "vp8", "vp9", "av1"]);
+const ALLOWED_CONTAINERS = new Set(["mov", "matroska", "gif"]);
+const ALLOWED_CODECS = new Set(["h264", "hevc", "vp8", "vp9", "av1", "gif"]);
 const HDR_TRANSFERS = new Set(["smpte2084", "arib-std-b67"]);
 const HDR_FILTERS = [
     "zscale=t=linear:npl=100",
@@ -63,6 +67,7 @@ export interface SourceProbe {
     height: number;
     fps: number;
     hdr: boolean;
+    gif: boolean;
     videoStreamOrdinal: number;
 }
 
@@ -215,6 +220,7 @@ export async function probe(sourcePath: string): Promise<SourceProbe> {
         height,
         fps: sourceFps,
         hdr: HDR_TRANSFERS.has(stream.color_transfer ?? ""),
+        gif: formatNames.includes("gif") || stream.codec_name === "gif",
         videoStreamOrdinal,
     };
 }
@@ -237,11 +243,42 @@ function readCrop(crop: NormalizedCrop): [number, number, number, number] {
     return [x, y, width, height];
 }
 
+function buildGifFilter(
+    target: { width: number; height: number },
+    crop?: NormalizedCrop,
+): string {
+    const { width, height } = target;
+    const filters = [GIF_BROWSER_TIMING];
+    if (crop) {
+        const [x, y, cropWidth, cropHeight] = readCrop(crop);
+        // A tiny GIF can round the crop down to zero pixels.
+        filters.push(
+            `crop='max(1,iw*${cropWidth})':'max(1,ih*${cropHeight})':iw*${x}:ih*${y}`,
+        );
+    }
+    filters.push(
+        "format=gbrap",
+        "premultiply=inplace=1",
+        // Trim to the slot's aspect before upscaling, or a 2x1000 GIF needs gigabytes.
+        `crop='min(iw,ceil(ih*${width}/${height}))':'min(ih,ceil(iw*${height}/${width}))'`,
+        `scale=${width}:${height}:force_original_aspect_ratio=increase:force_divisible_by=2:out_color_matrix=bt709:out_range=tv`,
+        `crop=${width}:${height}`,
+        `fps=${GIF_OUTPUT_FPS}`,
+        "format=yuv420p",
+        // The encoder takes colour tags from the frames, not from -color_* flags.
+        "setparams=color_primaries=bt709:color_trc=bt709",
+    );
+    return filters.join(",");
+}
+
 function buildFilter(
     source: SourceProbe,
     target: { width: number; height: number },
     crop?: NormalizedCrop,
 ): string {
+    if (source.gif) {
+        return buildGifFilter(target, crop);
+    }
     const filters: string[] = [];
     if (source.hdr) {
         filters.push(...HDR_FILTERS);
@@ -259,7 +296,7 @@ function buildFilter(
     return filters.join(",");
 }
 
-function conversionArgs(
+export function conversionArgs(
     sourcePath: string,
     source: SourceProbe,
     slot: ProfileVideoSlot,
@@ -267,6 +304,7 @@ function conversionArgs(
     crop?: NormalizedCrop,
 ): string[] {
     const budget = PROFILE_VIDEO_BUDGETS[slot];
+    const gif = source.gif;
     return [
         "-nostdin",
         "-hide_banner",
@@ -291,13 +329,14 @@ function conversionArgs(
         "-c:v",
         "libx264",
         "-preset",
-        "veryfast",
+        gif ? "medium" : "veryfast",
         "-crf",
-        "28",
+        gif ? "18" : "28",
         "-maxrate",
         budget.maxRate,
+        // bufsize=maxrate keeps 8 s of worst-case GIF content under the slot's maxBytes.
         "-bufsize",
-        budget.bufSize,
+        gif ? budget.maxRate : budget.bufSize,
         "-threads",
         "2",
         "-movflags",
@@ -368,7 +407,6 @@ export async function convert(
     crop?: NormalizedCrop,
 ): Promise<ConvertedVideo> {
     const source = await probe(sourcePath);
-    const budget = PROFILE_VIDEO_BUDGETS[slot];
     const videoPath = join(jobDirectory, "video.mp4");
     const posterPath = join(jobDirectory, "poster.jpg");
 

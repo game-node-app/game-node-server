@@ -1,7 +1,9 @@
 import { PROFILE_VIDEO_TEST_TEMP_ROOT } from "../../../test/mocks/profile-video-temp-root";
 
 jest.mock("./profile-video-media", () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const fs = require("node:fs/promises");
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { ProfileVideoError } = require("./profile-video-error");
     return {
         ProfileVideoError,
@@ -13,8 +15,12 @@ jest.mock("./profile-video-media", () => {
     };
 });
 
-import { BadRequestException, ConflictException } from "@nestjs/common";
-import { access, mkdir, rm, stat, writeFile } from "node:fs/promises";
+import {
+    BadRequestException,
+    ConflictException,
+    PayloadTooLargeException,
+} from "@nestjs/common";
+import { access, mkdir, rm, stat, truncate, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join, basename } from "node:path";
 import { In } from "typeorm";
@@ -24,7 +30,10 @@ import { ProfileBanner } from "../entities/profile-banner.entity";
 import { ProfileVideo } from "../entities/profile-video.entity";
 import type { ProfileImageIdentifier } from "../dto/update-profile-image.dto";
 import { MediaProcessError } from "./media-process";
-import { PROFILE_VIDEO_STALE_MS } from "./profile-video.constants";
+import {
+    PROFILE_GIF_MAX_UPLOAD_BYTES,
+    PROFILE_VIDEO_STALE_MS,
+} from "./profile-video.constants";
 import { convert, probe, ProfileVideoError } from "./profile-video-media";
 import { ProfileVideoService } from "./profile-video.service";
 
@@ -133,6 +142,16 @@ describe("ProfileVideoService", () => {
         return path;
     }
 
+    async function sourceFileOfSize(size: number) {
+        const path = join(
+            PROFILE_VIDEO_TEST_TEMP_ROOT,
+            `source-${randomUUID()}`,
+        );
+        await writeFile(path, "", { mode: 0o600 });
+        await truncate(path, size);
+        return path;
+    }
+
     describe("upload", () => {
         it("probes, claims the slot and enqueues with the attempt id", async () => {
             const file = {
@@ -176,6 +195,46 @@ describe("ProfileVideoService", () => {
             ).rejects.toBeInstanceOf(BadRequestException);
             expect(queryBuilder.update).not.toHaveBeenCalled();
             expect(queue.add).not.toHaveBeenCalled();
+        });
+
+        it("rejects a GIF above 15 MiB with 413 and does not claim or queue", async () => {
+            probeMock.mockResolvedValue({ gif: true });
+            const file = {
+                path: await sourceFileOfSize(PROFILE_GIF_MAX_UPLOAD_BYTES + 1),
+            } as Express.Multer.File;
+
+            await expect(
+                service.upload("user-1", { type: "avatar" }, file),
+            ).rejects.toBeInstanceOf(PayloadTooLargeException);
+            expect(queryBuilder.insert).not.toHaveBeenCalled();
+            expect(queryBuilder.update).not.toHaveBeenCalled();
+            expect(queue.add).not.toHaveBeenCalled();
+        });
+
+        it("accepts a video of the same size", async () => {
+            probeMock.mockResolvedValue({ gif: false });
+            const file = {
+                path: await sourceFileOfSize(PROFILE_GIF_MAX_UPLOAD_BYTES + 1),
+            } as Express.Multer.File;
+
+            await expect(
+                service.upload("user-1", { type: "avatar" }, file),
+            ).resolves.toEqual({ status: "processing" });
+            expect(queryBuilder.insert).toHaveBeenCalled();
+            expect(queue.add).toHaveBeenCalled();
+        });
+
+        it("accepts a GIF at the 15 MiB limit", async () => {
+            probeMock.mockResolvedValue({ gif: true });
+            const file = {
+                path: await sourceFileOfSize(PROFILE_GIF_MAX_UPLOAD_BYTES),
+            } as Express.Multer.File;
+
+            await expect(
+                service.upload("user-1", { type: "avatar" }, file),
+            ).resolves.toEqual({ status: "processing" });
+            expect(queryBuilder.insert).toHaveBeenCalled();
+            expect(queue.add).toHaveBeenCalled();
         });
 
         it("rejects a second running attempt with 409", async () => {
