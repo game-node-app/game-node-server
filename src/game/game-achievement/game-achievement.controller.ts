@@ -1,6 +1,7 @@
 import {
     Controller,
     Get,
+    Header,
     NotFoundException,
     Param,
     Query,
@@ -75,6 +76,7 @@ export class GameAchievementController {
 
     @Get(":externalGameId")
     @Public()
+    @Header("Cache-Control", "public, max-age=300, stale-while-revalidate=3600")
     public async findAllByExternalGameId(
         @Param("externalGameId") externalGameId: number,
     ) {
@@ -98,6 +100,7 @@ export class GameAchievementController {
 
     @Get(":externalGameId/:externalAchievementId")
     @Public()
+    @Header("Cache-Control", "public, max-age=300, stale-while-revalidate=3600")
     public async findOneByExternalGameId(
         @Param("externalGameId") externalGameId: number,
         @Param("externalAchievementId") externalAchievementId: string,

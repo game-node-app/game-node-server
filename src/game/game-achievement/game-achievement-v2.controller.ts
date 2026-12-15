@@ -1,6 +1,7 @@
 import {
     Controller,
     Get,
+    Header,
     NotFoundException,
     Param,
     Query,
@@ -56,6 +57,7 @@ export class GameAchievementV2Controller {
 
     @Get(":gameId")
     @Public()
+    @Header("Cache-Control", "public, max-age=300, stale-while-revalidate=3600")
     public async findAllByGameId(@Param("gameId") gameId: number) {
         return this.gameAchievementService.findAllByGameId(gameId);
     }

@@ -22,9 +22,8 @@ import { setCacheManager } from "../../utils/cacheable";
 
 const titlesRequest = jest.mocked(getUserTitles);
 const gamesRequest = jest.mocked(getUserPlayedGames);
-const service = new PsnSyncService({
-    getValidAccessToken: jest.fn().mockResolvedValue({}),
-} as any);
+const auth = { getValidAccessToken: jest.fn().mockResolvedValue({}) };
+const service = new PsnSyncService(auth as any);
 
 beforeEach(() => {
     jest.clearAllMocks();
@@ -247,6 +246,30 @@ describe.each(["available", "obtained"] as const)(
         });
     },
 );
+
+it("fetches trophy mappings in parallel with one access token", async () => {
+    const started: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    jest.mocked(getTitleTrophies).mockImplementation(async (_auth, id) => {
+        started.push(id);
+        if (started.length === 2) release();
+        await gate;
+        return {
+            trophies: [{ trophyId: id === "a" ? 1 : 2 }],
+            totalItemCount: 1,
+        } as any;
+    });
+
+    await expect(
+        service.getGameAchievementsBatch([
+            { npCommunicationId: "a", npServiceName: "trophy2" },
+            { npCommunicationId: "b", npServiceName: "trophy" },
+        ]),
+    ).resolves.toEqual([[{ trophyId: 1 }], [{ trophyId: 2 }]]);
+    expect(started).toEqual(["a", "b"]);
+    expect(auth.getValidAccessToken).toHaveBeenCalledTimes(1);
+});
 
 it("keeps opaque PSN errors incomplete and never treats their text as an empty success", async () => {
     gamesRequest.mockResolvedValue({

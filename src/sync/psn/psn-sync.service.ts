@@ -21,6 +21,7 @@ import type {
     UserPlayedGamesResponse,
     UserTitlesResponse,
 } from "psn-api";
+import type { PSNTokenInfo } from "./auth/psn-sync-auth.types";
 
 @Injectable()
 export class PsnSyncService {
@@ -177,7 +178,37 @@ export class PsnSyncService {
         npServiceName: string,
     ) {
         const authorization = await this.authService.getValidAccessToken();
+        return this.fetchGameAchievements(
+            npCommunicationId,
+            npServiceName,
+            authorization,
+        );
+    }
 
+    /** Fetches title trophies for several mappings with one access token, in parallel. */
+    public async getGameAchievementsBatch(
+        mappings: Array<{
+            npCommunicationId: string;
+            npServiceName: string;
+        }>,
+    ) {
+        const authorization = await this.authService.getValidAccessToken();
+        return Promise.all(
+            mappings.map((mapping) =>
+                this.fetchGameAchievements(
+                    mapping.npCommunicationId,
+                    mapping.npServiceName,
+                    authorization,
+                ),
+            ),
+        );
+    }
+
+    private fetchGameAchievements(
+        npCommunicationId: string,
+        npServiceName: string,
+        authorization: PSNTokenInfo,
+    ) {
         return this.getAllTrophies((offset, limit) =>
             getTitleTrophies(authorization, npCommunicationId, "all", {
                 npServiceName: npServiceName as never,
