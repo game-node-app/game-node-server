@@ -5,8 +5,8 @@ Metrics are off. Setup lives in `src/tracing.ts`, which is the first import of `
 
 ## Querying
 
-`scripts/telemetry-query.sh <traces|logs> [hours] [max rows] < query.sql` runs SQL over SSH and prints
-one JSON object per row. It needs a `prod-vps` host in your SSH config. The stream is always `"default"`. Span `duration` is in microseconds;
+The local helper `~/.local/bin/telemetry-query.sh <traces|logs> [hours] [max rows] < query.sql` (not tracked in this repo) runs SQL over SSH and prints
+one JSON object per row. It needs a `gamenode-vps-br` host in your SSH config. The stream is always `"default"`. Span `duration` is in microseconds;
 `span_kind` is `'2'` for incoming requests, `'3'` for outgoing calls (SQL, Redis, HTTP), `'4'` for job
 enqueue and `'5'` for job processing. Columns only exist once a row has used them.
 UI access is configured in Coolify.
