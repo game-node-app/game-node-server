@@ -38,6 +38,20 @@ export function playerStateFixture() {
         claim: jest.fn(async (_id: number, _account: string, gameId?: number) =>
             playerOwner(userId, source, gameId),
         ),
+        claimGames: jest.fn(
+            async (
+                _id: number,
+                _account: string,
+                games: ReadonlyArray<{
+                    externalGameId: number;
+                    fingerprint?: string;
+                }>,
+            ) =>
+                games.map((game) => ({
+                    owner: playerOwner(userId, source, game.externalGameId),
+                    fingerprint: game.fingerprint,
+                })),
+        ),
         enqueue: jest.fn((owner, queue, name, data) =>
             queue.add(
                 name,
@@ -45,6 +59,17 @@ export function playerStateFixture() {
                 { jobId: `player-sync-${owner.ownerToken}` },
             ),
         ),
+        enqueueMany: jest.fn(async (items, queue) => {
+            const jobs = items.map(({ owner, name, data }: any) => ({
+                name,
+                data: { ...data, owner },
+                opts: { jobId: `player-sync-${owner.ownerToken}` },
+            }));
+            if (queue.addBulk) return queue.addBulk(jobs);
+            for (const job of jobs)
+                await queue.add(job.name, job.data, job.opts);
+            return [];
+        }),
         runOwned: jest.fn((_owner, work) => work()),
         write: jest.fn((_owner, work) => work()),
         dueStages: jest.fn().mockResolvedValue(["playtime", "discovery"]),

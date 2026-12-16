@@ -247,6 +247,10 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
             [...groupedByGameId.keys()],
         );
         const playtimes: CreateUserPlaytimeDto[] = [];
+        const achievementJobs: Array<{
+            externalGameId: number;
+            activityFingerprint: string;
+        }> = [];
         for (const [gameId, items] of groupedByGameId.entries()) {
             const relatedUserGames = items.flatMap(
                 (item) => userGamesByApp.get(item.uid) ?? [],
@@ -301,12 +305,9 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
             }
 
             for (const externalGame of items) {
-                assertPlayerSyncActive();
-                await this.gameAchievementSyncQueueService.addUserSyncJob(
-                    userId,
-                    externalGame.id,
-                    EConnectionType.STEAM,
-                    generateChecksum(
+                achievementJobs.push({
+                    externalGameId: externalGame.id,
+                    activityFingerprint: generateChecksum(
                         (userGamesByApp.get(externalGame.uid) ?? []).map(
                             (game) => [
                                 game.game.id,
@@ -315,7 +316,7 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
                             ],
                         ),
                     ),
-                );
+                });
             }
 
             const playtime: CreateUserPlaytimeDto = {
@@ -344,6 +345,14 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
 
             assertPlayerSyncActive();
             playtimes.push(playtime);
+        }
+        if (achievementJobs.length > 0) {
+            assertPlayerSyncActive();
+            await this.gameAchievementSyncQueueService.addUserSyncJobs(
+                userId,
+                EConnectionType.STEAM,
+                achievementJobs,
+            );
         }
         await this.playtimeService.saveImported(playtimes, existing);
 
@@ -434,6 +443,10 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
             externalGames.map((game) => game.gameId),
         );
         const playtimes: CreateUserPlaytimeDto[] = [];
+        const achievementJobs: Array<{
+            externalGameId: number;
+            activityFingerprint: string;
+        }> = [];
         let unresolved = 0;
         for (const [conceptId, titles] of groupedByConcept) {
             const relatedExternalGame = externalByConcept.get(conceptId);
@@ -461,12 +474,10 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
                         ];
                     })
                     .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
-                await this.gameAchievementSyncQueueService.addUserSyncJob(
-                    userId,
-                    relatedExternalGame.id,
-                    EConnectionType.PSN,
-                    generateChecksum(progress),
-                );
+                achievementJobs.push({
+                    externalGameId: relatedExternalGame.id,
+                    activityFingerprint: generateChecksum(progress),
+                });
             }
             for (const title of titles) {
                 const targetPlatform = match(title.category)
@@ -501,6 +512,14 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
             }
         }
 
+        if (achievementJobs.length > 0) {
+            assertPlayerSyncActive();
+            await this.gameAchievementSyncQueueService.addUserSyncJobs(
+                userId,
+                EConnectionType.PSN,
+                achievementJobs,
+            );
+        }
         await this.playtimeService.saveImported(playtimes, existing);
         if (unresolved)
             this.logger.log({
@@ -566,16 +585,19 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
         const relevantTitles = allGames.filter((game) =>
             externalByProduct.has(game.productId),
         );
-        for (const game of relevantTitles) {
-            await this.gameAchievementSyncQueueService.addUserSyncJob(
+        if (relevantTitles.length > 0) {
+            assertPlayerSyncActive();
+            await this.gameAchievementSyncQueueService.addUserSyncJobs(
                 userId,
-                externalByProduct.get(game.productId)!.id,
                 EConnectionType.XBOX,
-                generateChecksum([
-                    game.titleId,
-                    game.achievement,
-                    game.titleHistory?.lastTimePlayed ?? null,
-                ]),
+                relevantTitles.map((game) => ({
+                    externalGameId: externalByProduct.get(game.productId)!.id,
+                    activityFingerprint: generateChecksum([
+                        game.titleId,
+                        game.achievement,
+                        game.titleHistory?.lastTimePlayed ?? null,
+                    ]),
+                })),
             );
         }
         const relevantTitleIds = relevantTitles.map((game) => game.titleId);
@@ -811,13 +833,18 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
         }
         assertPlayerSyncActive();
         await this.playtimeService.saveImported(playtimes, existing);
-        for (const game of games) {
+        if (games.length > 0) {
             assertPlayerSyncActive();
-            await this.gameAchievementSyncQueueService.addUserSyncJob(
+            await this.gameAchievementSyncQueueService.addUserSyncJobs(
                 userId,
-                game.id,
                 EConnectionType.GOG,
-                generateChecksum([game.uid, seconds.get(game.uid)]),
+                games.map((game) => ({
+                    externalGameId: game.id,
+                    activityFingerprint: generateChecksum([
+                        game.uid,
+                        seconds.get(game.uid),
+                    ]),
+                })),
             );
         }
         await job.updateProgress({
@@ -987,20 +1014,27 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
             userId,
         );
 
-        for (const externalGame of externalGames) {
+        const achievementJobs = externalGames.flatMap((externalGame) => {
             const entry = entryBySourceUid.get(externalGame.uid);
-            if (!entry) continue;
+            if (!entry) return [];
+            return [
+                {
+                    externalGameId: externalGame.id,
+                    activityFingerprint: generateChecksum([
+                        entry.numAwarded,
+                        entry.numAwardedHardcore,
+                        entry.lastAwardedAt?.toISOString() ?? null,
+                        entry.maxPossible,
+                    ]),
+                },
+            ];
+        });
+        if (achievementJobs.length > 0) {
             assertPlayerSyncActive();
-            await this.gameAchievementSyncQueueService.addUserSyncJob(
+            await this.gameAchievementSyncQueueService.addUserSyncJobs(
                 userId,
-                externalGame.id,
                 EConnectionType.RETROACHIEVEMENTS,
-                generateChecksum([
-                    entry.numAwarded,
-                    entry.numAwardedHardcore,
-                    entry.lastAwardedAt?.toISOString() ?? null,
-                    entry.maxPossible,
-                ]),
+                achievementJobs,
             );
         }
 

@@ -275,3 +275,93 @@ test("a 1,001-game library selects only five changed games on its second eligibl
         logging.mockRestore();
     }
 });
+
+describe("batched achievement queue admission", () => {
+    it("claims and bulk-enqueues only eligible games in one connection lookup", async () => {
+        const logging = jest
+            .spyOn(Logger.prototype, "log")
+            .mockImplementation(() => undefined);
+        const queue = {
+            add: jest.fn(),
+            addBulk: jest.fn().mockResolvedValue([]),
+            getJob: jest.fn().mockResolvedValue(null),
+        };
+        const state = playerStateFixture();
+        state.claimGames.mockResolvedValueOnce([
+            {
+                owner: {
+                    ...playerOwner("test-user", EConnectionType.STEAM, 101),
+                    reason: "activity" as const,
+                },
+                fingerprint: "changed",
+            },
+            {
+                owner: {
+                    ...playerOwner("test-user", EConnectionType.STEAM, 103),
+                    reason: "initial" as const,
+                },
+                fingerprint: "new",
+            },
+        ]);
+        const service = new GameAchievementSyncQueueService(
+            queue as any,
+            state as any,
+        );
+
+        try {
+            const result = await service.addUserSyncJobs(
+                "test-user",
+                EConnectionType.STEAM,
+                [
+                    { externalGameId: 101, activityFingerprint: "changed" },
+                    { externalGameId: 102, activityFingerprint: "unchanged" },
+                    { externalGameId: 103, activityFingerprint: "new" },
+                ],
+            );
+
+            expect(result).toEqual({ status: "queued", queued: 2 });
+            expect(state.findConnection).toHaveBeenCalledTimes(1);
+            expect(state.claimGames).toHaveBeenCalledTimes(1);
+            expect(state.enqueueMany).toHaveBeenCalledTimes(1);
+            expect(queue.addBulk).toHaveBeenCalledTimes(1);
+            expect(queue.add).not.toHaveBeenCalled();
+            expect(
+                queue.addBulk.mock.calls[0][0].map((job: any) => [
+                    job.name,
+                    job.data.externalGameId,
+                    job.data.activityFingerprint,
+                    job.data.owner.reason,
+                ]),
+            ).toEqual([
+                [GAME_ACHIEVEMENT_STEAM_JOB_NAME, 101, "changed", "activity"],
+                [GAME_ACHIEVEMENT_STEAM_JOB_NAME, 103, "new", "initial"],
+            ]);
+        } finally {
+            logging.mockRestore();
+        }
+    });
+
+    it("skips enqueue when every game is in cooldown and rejects invalid game ids", async () => {
+        const queue = { add: jest.fn(), addBulk: jest.fn() };
+        const state = playerStateFixture();
+        state.claimGames.mockResolvedValueOnce([]);
+        const service = new GameAchievementSyncQueueService(
+            queue as any,
+            state as any,
+        );
+
+        await expect(
+            service.addUserSyncJobs("test-user", EConnectionType.STEAM, [
+                { externalGameId: 101, activityFingerprint: "same" },
+            ]),
+        ).resolves.toEqual({ status: "pending-or-cooldown" });
+        expect(state.enqueueMany).not.toHaveBeenCalled();
+        expect(queue.addBulk).not.toHaveBeenCalled();
+
+        await expect(
+            service.addUserSyncJobs("test-user", EConnectionType.STEAM, [
+                { externalGameId: 0, activityFingerprint: "bad" },
+            ]),
+        ).rejects.toThrow("Invalid external game identity");
+    });
+});

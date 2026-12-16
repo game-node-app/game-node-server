@@ -1372,4 +1372,174 @@ describe("player synchronization state on disposable MySQL", () => {
             await queue.close();
         }
     });
+
+    it("batches per-game achievement admission without locking cooldown libraries and compensates bulk enqueue failures", async () => {
+        const state = new PlayerSyncStateService(source);
+        const clock = new Date("2026-10-25T12:00:00Z");
+        jest.spyOn(state as any, "now").mockImplementation(
+            async () => new Date(clock.getTime()),
+        );
+        const connectionId = 9900;
+        const userId = "batch-admission-user";
+        await source.query(
+            "INSERT INTO user_connection (id, sourceUserId, profileUserId, type) VALUES (?, 'batch-account', ?, 'steam')",
+            [connectionId, userId],
+        );
+
+        const baseId = 90000;
+        const count = 250;
+        const gameIds = Array.from({ length: count }, (_, i) => baseId + i);
+        await source.query(
+            `INSERT INTO game_external_game (id, category) VALUES ${gameIds.map(() => "(?, 1)").join(",")}`,
+            gameIds,
+        );
+        // One PSN game to verify source validation rejects cross-store batches.
+        const psnExternalGameId = baseId + count + 1;
+        await source.query(
+            "INSERT INTO game_external_game (id, category) VALUES (?, 36)",
+            [psnExternalGameId],
+        );
+
+        // Seed all 250 games in cooldown.
+        await source.getRepository(PlayerGameSync).insert(
+            gameIds.map((externalGameId) => ({
+                connectionId,
+                externalGameId,
+                sourceUserId: "batch-account",
+                checkedAt: new Date(clock.getTime() - 60_000),
+                outcome: "complete" as const,
+                activityFingerprint: "same-fp",
+                nextEligibleAt: new Date(
+                    clock.getTime() + PLAYER_REFRESH_INTERVAL_MS,
+                ),
+                reconcileAt: new Date(
+                    clock.getTime() + PLAYER_RECONCILE_INTERVAL_MS,
+                ),
+            })),
+        );
+
+        const queue = {
+            add: jest.fn().mockResolvedValue({ id: "job" }),
+            addBulk: jest.fn().mockResolvedValue([]),
+            getJob: jest.fn().mockResolvedValue(null),
+        };
+        const service = new GameAchievementSyncQueueService(
+            queue as any,
+            state,
+        );
+
+        // 1. All 250 games in cooldown: zero transactions, zero FOR UPDATE locks, bounded IN queries.
+        const log = jest.spyOn(source.logger, "logQuery");
+        const cooldownResult = await service.addUserSyncJobs(
+            userId,
+            EConnectionType.STEAM,
+            gameIds.map((externalGameId) => ({
+                externalGameId,
+                activityFingerprint: "same-fp",
+            })),
+        );
+        const cooldownSqls = log.mock.calls.map(([sql]) => sql);
+        log.mockRestore();
+
+        expect(cooldownResult).toEqual({ status: "pending-or-cooldown" });
+        expect(queue.addBulk).not.toHaveBeenCalled();
+        expect(
+            cooldownSqls.filter((sql) => sql === "START TRANSACTION"),
+        ).toHaveLength(0);
+        expect(
+            cooldownSqls.filter((sql) => sql.includes("FOR UPDATE")),
+        ).toHaveLength(0);
+        expect(cooldownSqls.length).toBeLessThanOrEqual(6);
+
+        // 2. Reject cross-store game id without writing anything.
+        await expect(
+            service.addUserSyncJobs(userId, EConnectionType.STEAM, [
+                { externalGameId: baseId, activityFingerprint: "same-fp" },
+                {
+                    externalGameId: psnExternalGameId,
+                    activityFingerprint: "same-fp",
+                },
+            ]),
+        ).rejects.toThrow(
+            "Achievement game does not belong to the requested source",
+        );
+
+        // 3. Advance past cooldown: 2 games changed fingerprint + 1 brand-new game + 1 duplicate id.
+        const newExternalGameId = baseId + count + 2;
+        await source.query(
+            "INSERT INTO game_external_game (id, category) VALUES (?, 1)",
+            [newExternalGameId],
+        );
+        clock.setTime(clock.getTime() + PLAYER_REFRESH_INTERVAL_MS);
+
+        const mixedBatch = [
+            ...gameIds.map((externalGameId) => ({
+                externalGameId,
+                activityFingerprint:
+                    externalGameId === baseId || externalGameId === baseId + 1
+                        ? "changed-fp"
+                        : "same-fp",
+            })),
+            { externalGameId: newExternalGameId, activityFingerprint: "new" },
+            {
+                externalGameId: newExternalGameId,
+                activityFingerprint: "new",
+            },
+        ];
+
+        // Concurrent batch runs admit each eligible game only once.
+        const [firstRun, secondRun] = await Promise.all([
+            service.addUserSyncJobs(userId, EConnectionType.STEAM, mixedBatch),
+            service.addUserSyncJobs(userId, EConnectionType.STEAM, mixedBatch),
+        ]);
+        const totalQueued =
+            (firstRun.status === "queued" ? firstRun.queued : 0) +
+            (secondRun.status === "queued" ? secondRun.queued : 0);
+        expect(totalQueued).toBe(3);
+        const queuedJobs = queue.addBulk.mock.calls.flatMap(([jobs]) => jobs);
+        expect(
+            queuedJobs
+                .map((job: any) => [
+                    job.data.externalGameId,
+                    job.data.owner.reason,
+                ])
+                .sort((a: any, b: any) => a[0] - b[0]),
+        ).toEqual([
+            [baseId, "activity"],
+            [baseId + 1, "activity"],
+            [newExternalGameId, "initial"],
+        ]);
+
+        // 4. Bulk Redis enqueue failure compensates leases so retry can immediately re-claim.
+        const retryGameId = baseId + 2;
+        queue.addBulk.mockRejectedValueOnce(new Error("Redis unavailable"));
+        await expect(
+            service.addUserSyncJobs(userId, EConnectionType.STEAM, [
+                {
+                    externalGameId: retryGameId,
+                    activityFingerprint: "changed-for-retry",
+                },
+            ]),
+        ).rejects.toThrow("Redis unavailable");
+
+        const compensatedRow = await source
+            .getRepository(PlayerGameSync)
+            .findOneByOrFail({ connectionId, externalGameId: retryGameId });
+        expect(compensatedRow.ownerToken).toBeNull();
+        expect(compensatedRow.leaseExpiresAt).toBeNull();
+
+        queue.addBulk.mockClear();
+        const retryResult = await service.addUserSyncJobs(
+            userId,
+            EConnectionType.STEAM,
+            [
+                {
+                    externalGameId: retryGameId,
+                    activityFingerprint: "changed-for-retry",
+                },
+            ],
+        );
+        expect(retryResult).toEqual({ status: "queued", queued: 1 });
+        expect(queue.addBulk).toHaveBeenCalledTimes(1);
+    });
 });
