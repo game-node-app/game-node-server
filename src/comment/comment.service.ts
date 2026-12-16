@@ -5,8 +5,14 @@ import {
     Logger,
     Optional,
 } from "@nestjs/common";
+import { FindCommentsCursorDto } from "./dto/find-comments-cursor.dto";
+import { FindCommentsCursorResponseDto } from "./dto/find-comments-cursor-response.dto";
+import {
+    decodeCommentCursor,
+    encodeCommentCursor,
+} from "./comment-cursor";
 import { ReviewComment } from "./entity/review-comment.entity";
-import { DataSource, EntityManager, IsNull, Repository } from "typeorm";
+import { DataSource, EntityManager, In, IsNull, Repository } from "typeorm";
 import { CreateCommentDto } from "./dto/create-comment.dto";
 import {
     CommentSourceToStatisticsSource,
@@ -460,6 +466,127 @@ export class CommentService {
                     HttpStatus.BAD_REQUEST,
                 );
         }
+    }
+
+    private static formatCursorDate(date: Date | string): string {
+        if (typeof date === "string") {
+            if (date.includes("T") || date.endsWith("Z")) {
+                return CommentService.formatCursorDate(new Date(date));
+            }
+            return date;
+        }
+        return `${date.toISOString().replace("T", " ").replace("Z", "")}000`;
+    }
+
+    async findAllCursor(
+        dto: FindCommentsCursorDto,
+        viewerId?: string,
+    ): Promise<FindCommentsCursorResponseDto> {
+        const startCursor = dto.cursor?.trim()
+            ? decodeCommentCursor(dto.cursor)
+            : null;
+
+        if (
+            !(await this.isSourceReadable(
+                dto.sourceType,
+                dto.sourceId,
+                viewerId,
+            ))
+        ) {
+            return {
+                data: [],
+                nextCursor: null,
+                hasNextPage: false,
+                totalItems: 0,
+            };
+        }
+
+        const targetRepository = this.getTargetRepository(dto.sourceType);
+        const relationIdProperty = this.getTargetRelationIdProperty(
+            dto.sourceType,
+        );
+        const limit = dto.limit ?? 20;
+
+        const query = targetRepository
+            .createQueryBuilder("comment")
+            .where(`comment.${relationIdProperty} = :sourceId`, {
+                sourceId: dto.sourceId,
+            })
+            .andWhere("comment.childOfId IS NULL")
+            .addSelect(
+                "DATE_FORMAT(comment.createdAt, '%Y-%m-%d %H:%i:%s.%f')",
+                "comment_cursor_created_at",
+            );
+
+        if (startCursor) {
+            query.andWhere(
+                "comment.createdAt >= :cursorCreatedAt AND (comment.createdAt > :cursorCreatedAt OR comment.id > :cursorId)",
+                {
+                    cursorCreatedAt: startCursor.createdAt,
+                    cursorId: startCursor.id,
+                },
+            );
+        }
+
+        query
+            .orderBy("comment.createdAt", "ASC")
+            .addOrderBy("comment.id", "ASC")
+            .limit(limit + 1);
+
+        const [{ entities, raw }, totalItems] = await Promise.all([
+            query.getRawAndEntities(),
+            targetRepository.count({
+                where: {
+                    [relationIdProperty]: dto.sourceId,
+                    childOfId: IsNull(),
+                } as any,
+            }),
+        ]);
+
+        const hasNextPage = entities.length > limit;
+        const page = hasNextPage ? entities.slice(0, limit) : entities;
+        if (page.length > 0) {
+            // Load replies separately so a one-to-many join does not multiply rows under LIMIT.
+            const children = await targetRepository.find({
+                where: {
+                    childOfId: In(page.map((comment) => comment.id)),
+                } as any,
+                order: {
+                    createdAt: "ASC",
+                    id: "ASC",
+                } as any,
+            });
+            const childrenByParent = new Map<string, AnyComment[]>();
+            for (const child of children) {
+                if (!child.childOfId) continue;
+                const list = childrenByParent.get(child.childOfId) ?? [];
+                list.push(child);
+                childrenByParent.set(child.childOfId, list);
+            }
+            for (const comment of page) {
+                (
+                    comment as unknown as { parentOf?: AnyComment[] }
+                ).parentOf = childrenByParent.get(comment.id) ?? [];
+            }
+        }
+        let nextCursor: string | null = null;
+        if (hasNextPage && page.length > 0) {
+            const lastComment = page[page.length - 1];
+            const lastRaw = raw.find((row) => row.comment_id === lastComment.id);
+            const createdAt =
+                lastRaw?.comment_cursor_created_at ?? lastComment.createdAt;
+            nextCursor = encodeCommentCursor({
+                createdAt: CommentService.formatCursorDate(createdAt),
+                id: lastComment.id,
+            });
+        }
+
+        return {
+            data: page as unknown as FindCommentsCursorResponseDto["data"],
+            nextCursor,
+            hasNextPage,
+            totalItems,
+        };
     }
 
     /** Comments authored by a user across the three comment tables. */

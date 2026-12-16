@@ -24,6 +24,8 @@ import { CreateCommentDto } from "./dto/create-comment.dto";
 import { Session } from "../auth/session.decorator";
 import { AuthGuard } from "../auth/auth.guard";
 import { FindAllCommentsDto } from "./dto/find-all-comments.dto";
+import { FindCommentsCursorDto } from "./dto/find-comments-cursor.dto";
+import { FindCommentsCursorResponseDto } from "./dto/find-comments-cursor-response.dto";
 import { Public } from "../auth/public.decorator";
 import { FindCommentsPaginatedResponseDto } from "./dto/find-comments-paginated-response.dto";
 import { UpdateCommentDto } from "./dto/update-comment.dto";
@@ -62,6 +64,18 @@ export class CommentController {
             session?.getUserId(),
         );
         return result;
+    }
+
+    @Get("cursor")
+    @Public()
+    @ApiOkResponse({
+        type: FindCommentsCursorResponseDto,
+    })
+    async findAllCursor(
+        @Session() session: SessionContainer | undefined,
+        @Query() dto: FindCommentsCursorDto,
+    ) {
+        return this.commentService.findAllCursor(dto, session?.getUserId());
     }
 
     @Get(":sourceType/:id")

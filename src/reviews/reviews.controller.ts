@@ -5,6 +5,7 @@ import {
     Body,
     Header,
     Param,
+    ParseIntPipe,
     Query,
     UseGuards,
     UseInterceptors,
@@ -23,7 +24,11 @@ import { Public } from "../auth/public.decorator";
 import { ReviewScoreRequestDto } from "./dto/review-score-request.dto";
 import { FindAllReviewsByIdDto } from "./dto/find-all-reviews-by-id.dto";
 import { FindReviewFeedDto } from "./dto/find-review-feed.dto";
+import { FindGameReviewsFeedDto } from "./dto/find-game-reviews-feed.dto";
+import { FindProfileReviewsFeedDto } from "./dto/find-profile-reviews-feed.dto";
 import {
+    GameReviewsFeedResponseDto,
+    ProfileReviewsFeedResponseDto,
     ReviewFeedPaginatedResponseDto,
     ReviewFeedSummaryDto,
 } from "./dto/review-feed-response.dto";
@@ -78,6 +83,40 @@ export class ReviewsController {
     })
     async getFeedSummary() {
         return this.reviewsService.getFeedSummary();
+    }
+
+    @Get("game/:id/feed")
+    @Public()
+    @ApiOkResponse({
+        type: GameReviewsFeedResponseDto,
+    })
+    async findGameFeed(
+        @Param("id", ParseIntPipe) gameId: number,
+        @Query() dto: FindGameReviewsFeedDto,
+        @Session() session: SessionContainer | undefined,
+    ) {
+        return this.reviewsService.findGameFeed(
+            gameId,
+            dto,
+            session?.getUserId(),
+        );
+    }
+
+    @Get("profile/:userId/feed")
+    @Public()
+    @ApiOkResponse({
+        type: ProfileReviewsFeedResponseDto,
+    })
+    async findProfileFeed(
+        @Param("userId") userId: string,
+        @Query() dto: FindProfileReviewsFeedDto,
+        @Session() session: SessionContainer | undefined,
+    ) {
+        return this.reviewsService.findProfileFeed(
+            userId,
+            dto,
+            session?.getUserId(),
+        );
     }
 
     @Get("profile/:userId")
