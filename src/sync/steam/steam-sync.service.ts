@@ -208,6 +208,20 @@ export class SteamSyncService {
                 "unsupported",
                 "Steam title has no achievement schema",
             );
+        if (
+            typeof response.availableGameStats !== "object" ||
+            Array.isArray(response.availableGameStats)
+        )
+            throw new ProviderSyncError(
+                "incomplete",
+                "Incomplete Steam achievement schema",
+            );
+        // Steam omits `achievements` on stats-only or empty-stats schemas (e.g. Dota 2, Undertale).
+        if (response.availableGameStats.achievements == null)
+            throw new ProviderSyncError(
+                "unsupported",
+                "Steam title has no achievement schema",
+            );
         if (!Array.isArray(response.availableGameStats.achievements))
             throw new ProviderSyncError(
                 "incomplete",

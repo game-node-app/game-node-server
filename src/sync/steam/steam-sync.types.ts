@@ -9,9 +9,10 @@ export interface Achievement {
 }
 
 export interface GameStatsResponse {
-    // Some games simply don't return this.
+    // Some games simply don't return this, or only expose `stats` without `achievements`.
     availableGameStats?: {
-        achievements: Achievement[];
+        achievements?: Achievement[];
+        stats?: unknown[];
     };
 }
 
