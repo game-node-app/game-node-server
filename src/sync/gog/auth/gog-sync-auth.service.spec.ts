@@ -201,6 +201,20 @@ it("marks missing credentials for reauthentication under the lock", async () => 
     expect(get).not.toHaveBeenCalled();
 });
 
+it("returns the catalogue connection together with its usable token", async () => {
+    const repo = { ...connectionRepo, find: async () => [connection] };
+    const auth = new GogSyncAuthService(
+        repo as any,
+        credentialService as any,
+        queue,
+    );
+    await expect(auth.getCatalogueAuth()).resolves.toEqual({
+        connection,
+        accessToken: "old",
+    });
+    expect(credentialService.getCredentials).toHaveBeenCalledTimes(1);
+});
+
 it("reports catalogue unavailable when no connected account is usable", async () => {
     const repo = { ...connectionRepo, find: async () => [] };
     const auth = new GogSyncAuthService(

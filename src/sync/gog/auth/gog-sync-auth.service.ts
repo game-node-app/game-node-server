@@ -37,6 +37,15 @@ export class GogSyncAuthService {
 
     /** Any connection whose token currently works, for account-independent catalogue reads. */
     public async getCatalogueConnection(): Promise<UserConnection> {
+        const { connection } = await this.getCatalogueAuth();
+        return connection;
+    }
+
+    /** Connection and token ready to use, so the caller does not look both up a second time. */
+    public async getCatalogueAuth(): Promise<{
+        connection: UserConnection;
+        accessToken: string;
+    }> {
         const connections = await this.connectionRepository.find({
             where: {
                 type: EConnectionType.GOG,
@@ -45,11 +54,11 @@ export class GogSyncAuthService {
         });
         for (const connection of connections) {
             try {
-                await this.getAccessToken(
+                const accessToken = await this.getAccessToken(
                     connection.profileUserId,
                     connection.sourceUserId,
                 );
-                return connection;
+                return { connection, accessToken };
             } catch {
                 /* Try another connected account without exposing credentials. */
             }

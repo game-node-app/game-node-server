@@ -130,7 +130,7 @@ test("completion catalogue skips rarity and platform presentation data while dis
     expect(syncSnapshot[0]).toMatchObject({ externalId: "achievement-1" });
     expect(syncSnapshot[0].steamDetails).toBeUndefined();
     expect(getAchievementsPercentage).toHaveBeenCalledTimes(1);
-    expect(getGamePlatformsMap).toHaveBeenCalledTimes(1);
+    expect(getGamePlatformsMap).not.toHaveBeenCalled();
 });
 
 test("successful empty sync catalogue returns empty while display preserves its 404", async () => {
@@ -167,14 +167,17 @@ test("available PSN trophies fetch each communication and service mapping once",
         { npCommunicationId: "comm-b", npServiceName: "trophy" },
         { npCommunicationId: "comm-a", npServiceName: "trophy" },
     ];
-    const getGameAchievements = jest.fn(async (npCommunicationId: string) => [
-        {
-            trophyId: 1,
-            trophyIconUrl: `${npCommunicationId}.png`,
-            trophyName: npCommunicationId,
-            trophyType: "bronze",
-        },
-    ]);
+    const getGameAchievementsBatch = jest.fn(
+        async (batch: Array<{ npCommunicationId: string }>) =>
+            batch.map(({ npCommunicationId }) => [
+                {
+                    trophyId: 1,
+                    trophyIconUrl: `${npCommunicationId}.png`,
+                    trophyName: npCommunicationId,
+                    trophyType: "bronze",
+                },
+            ]),
+    );
     const service = new GameAchievementService(
         {
             findOneByIdOrFail: jest.fn().mockResolvedValue({
@@ -186,7 +189,7 @@ test("available PSN trophies fetch each communication and service mapping once",
             }),
         } as any,
         {} as any,
-        { getGameAchievements } as any,
+        { getGameAchievementsBatch } as any,
         {} as any,
         { getGamePlatformsMap: jest.fn().mockResolvedValue(new Map()) } as any,
         {} as any,
@@ -196,9 +199,13 @@ test("available PSN trophies fetch each communication and service mapping once",
 
     const achievements = await service.findAllByExternalGameId(10);
 
-    expect(getGameAchievements.mock.calls).toEqual([
-        ["comm-a", "trophy"],
-        ["comm-b", "trophy"],
+    expect(getGameAchievementsBatch.mock.calls).toEqual([
+        [
+            [
+                { npCommunicationId: "comm-a", npServiceName: "trophy" },
+                { npCommunicationId: "comm-b", npServiceName: "trophy" },
+            ],
+        ],
     ]);
     expect(achievements.map((item) => item.externalId)).toEqual([
         getPSNAchievementId("comm-a", 1),
@@ -378,6 +385,37 @@ describe("stored achievement catalog", () => {
         ]);
         // A failed store isn't kept, so the next read tries it again.
         expect(catalogs.rows.has(500)).toBe(false);
+    });
+
+    it("reuses external games already loaded by findAllByGameId when fetching missing catalogs", async () => {
+        const catalogs = catalogRepository();
+        const findOneByIdOrFail = jest.fn(async () => {
+            throw new Error("should not refetch external game");
+        });
+        const service = new GameAchievementService(
+            {
+                findAllForGameId: async () => [steamGame(1)],
+                findOneByIdOrFail,
+            } as any,
+            {
+                getAvailableAchievements: async () => [
+                    { name: "a1", displayName: "A", icon: "i" },
+                ],
+                getAchievementsPercentage: async () => [],
+            } as any,
+            {} as any,
+            {} as any,
+            { getGamePlatformsMap: async () => new Map() } as any,
+            {} as any,
+            {} as any,
+            catalogs,
+        );
+
+        const groups = await service.findAllByGameId(10);
+
+        expect(findOneByIdOrFail).not.toHaveBeenCalled();
+        expect(catalogs.rows.has(1)).toBe(true);
+        expect(groups[0].achievements[0]).toMatchObject({ externalId: "a1" });
     });
 
     it("chunks stored catalog reads to avoid oversized IN queries", async () => {

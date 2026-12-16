@@ -35,6 +35,7 @@ import {
     isValidXboxProductId,
 } from "./game-achievement.utils";
 import { UnsupportedGameAchievementSourceError } from "./game-achievement.errors";
+import type { GameExternalGame } from "../external-game/entity/game-external-game.entity";
 import { InjectRepository } from "@nestjs/typeorm";
 import { In, Repository } from "typeorm";
 import { hours } from "@nestjs/throttler";
@@ -45,7 +46,7 @@ const CATALOG_FRESH_MS = hours(24);
 /** Stored catalogs read per SQL query, bounding wire size and per-tick JSON parsing. */
 const CATALOG_READ_CHUNK_SIZE = 50;
 /** Stores called at once for catalogs a request waits on (never fetched before). */
-const CATALOG_FETCH_BATCH_SIZE = 5;
+const CATALOG_FETCH_BATCH_SIZE = GAME_ACHIEVEMENT_ENABLED_SOURCES.length;
 /** Stores called at once, per process, for background refreshes. */
 const MAX_CONCURRENT_REFRESHES = 4;
 /** Bounds the refresh backlog; games past it are queued again on their next read. */
@@ -112,10 +113,19 @@ export class GameAchievementService {
      */
     public async findAllByExternalGameIds(
         externalGameIds: number[],
+        externalGames?: GameExternalGame[],
     ): Promise<Map<number, GameAchievementDto[]>> {
         const result = new Map<number, GameAchievementDto[]>();
         const ids = [...new Set(externalGameIds)];
         if (ids.length === 0) return result;
+        const externalGamesById = externalGames
+            ? new Map(
+                  externalGames.map((externalGame) => [
+                      externalGame.id,
+                      externalGame,
+                  ]),
+              )
+            : null;
         for (let i = 0; i < ids.length; i += CATALOG_READ_CHUNK_SIZE) {
             const chunk = ids.slice(i, i + CATALOG_READ_CHUNK_SIZE);
             const stored = await this.catalogRepository.findBy({
@@ -129,11 +139,17 @@ export class GameAchievementService {
         for (let i = 0; i < missing.length; i += CATALOG_FETCH_BATCH_SIZE) {
             const batch = missing.slice(i, i + CATALOG_FETCH_BATCH_SIZE);
             const fetched = await Promise.allSettled(
-                batch.map((id) => this.fetchCatalog(id)),
+                batch.map((id) =>
+                    this.fetchCatalog(id, externalGamesById?.get(id)),
+                ),
             );
             fetched.forEach((outcome, index) => {
                 if (outcome.status === "fulfilled")
                     result.set(batch[index], outcome.value);
+                else
+                    this.logger.warn(
+                        `Achievement catalog fetch failed for external game ${batch[index]}: ${outcome.reason}`,
+                    );
             });
         }
         for (const [id, achievements] of result)
@@ -151,12 +167,15 @@ export class GameAchievementService {
     /** Fetches a game's achievements from its store and keeps them; "none" is kept too, as an empty list. */
     private async fetchCatalog(
         externalGameId: number,
+        externalGame?: GameExternalGame,
     ): Promise<GameAchievementDto[]> {
         let achievements: GameAchievementDto[];
         try {
             achievements = await this.getAllByExternalGameId(
                 externalGameId,
                 false,
+                undefined,
+                externalGame,
             );
         } catch (error) {
             if (
@@ -238,15 +257,11 @@ export class GameAchievementService {
         externalGameId: number,
         forSync: boolean,
         userId?: string,
+        preloadedExternalGame?: GameExternalGame,
     ) {
         const externalGame =
-            await this.externalGameService.findOneByIdOrFail(externalGameId);
-
-        const platformsMap = forSync
-            ? null
-            : await this.gameRepositoryService.getGamePlatformsMap(
-                  "abbreviation",
-              );
+            preloadedExternalGame ??
+            (await this.externalGameService.findOneByIdOrFail(externalGameId));
 
         const achievements = await match<
             EGameExternalGameCategory,
@@ -357,59 +372,50 @@ export class GameAchievementService {
                     );
                 }
 
-                const mappings = externalGame.psnExtraMappings;
+                const mappings = [
+                    ...new Map(
+                        externalGame.psnExtraMappings.map((mapping) => [
+                            `${mapping.npCommunicationId}:${mapping.npServiceName}`,
+                            mapping,
+                        ]),
+                    ).values(),
+                ];
+                const trophiesByMapping =
+                    await this.psnSyncService.getGameAchievementsBatch(
+                        mappings.map((mapping) => ({
+                            npCommunicationId: mapping.npCommunicationId,
+                            npServiceName: mapping.npServiceName,
+                        })),
+                    );
 
-                const totalTrophies: GameAchievementDto[] = [];
-
-                const processedMappings = new Set<string>();
-
-                for (const mapping of mappings) {
-                    const identity = `${mapping.npCommunicationId}:${mapping.npServiceName}`;
-                    if (processedMappings.has(identity)) {
-                        continue;
-                    }
-                    const trophies =
-                        await this.psnSyncService.getGameAchievements(
+                return mappings.flatMap((mapping, index) =>
+                    trophiesByMapping[index].map((trophy) => ({
+                        externalGameId: externalGame.id,
+                        gameId: externalGame.gameId,
+                        source: EGameExternalGameCategory.PlaystationStoreUs,
+                        externalId: getPSNAchievementId(
                             mapping.npCommunicationId,
-                            mapping.npServiceName,
-                        );
-
-                    const parsedTrophies = trophies.map((trophy) => {
-                        return {
-                            externalGameId: externalGame.id,
-                            gameId: externalGame.gameId,
-                            source: EGameExternalGameCategory.PlaystationStoreUs,
-                            externalId: getPSNAchievementId(
-                                mapping.npCommunicationId,
-                                trophy.trophyId,
-                            ),
-                            iconUrl: trophy.trophyIconUrl!,
-                            description: trophy.trophyDetail ?? null,
-                            name: trophy.trophyName!,
-                            platformIds: forSync
-                                ? []
-                                : [
-                                      mapping.npServiceName === "trophy2"
-                                          ? // PS5
-                                            167
-                                          : // PS4
-                                            48,
-                                  ],
-                            psnDetails: {
-                                trophyIcon: `psn_trophy_rarity_${trophy.trophyType}`,
-                                trophyType: trophy.trophyType,
-                                trophyGroupId:
-                                    trophy.trophyGroupId ?? "default",
-                            },
-                        } satisfies GameAchievementDto;
-                    });
-
-                    totalTrophies.push(...parsedTrophies);
-
-                    processedMappings.add(identity);
-                }
-
-                return totalTrophies;
+                            trophy.trophyId,
+                        ),
+                        iconUrl: trophy.trophyIconUrl!,
+                        description: trophy.trophyDetail ?? null,
+                        name: trophy.trophyName!,
+                        platformIds: forSync
+                            ? []
+                            : [
+                                  mapping.npServiceName === "trophy2"
+                                      ? // PS5
+                                        167
+                                      : // PS4
+                                        48,
+                              ],
+                        psnDetails: {
+                            trophyIcon: `psn_trophy_rarity_${trophy.trophyType}`,
+                            trophyType: trophy.trophyType,
+                            trophyGroupId: trophy.trophyGroupId ?? "default",
+                        },
+                    })),
+                );
             })
             .with(
                 P.union(
@@ -444,6 +450,12 @@ export class GameAchievementService {
                         await this.xboxSyncService.getAvailableAchievements(
                             titleId,
                         );
+                    const platformsMap =
+                        forSync || achievements.length === 0
+                            ? null
+                            : await this.gameRepositoryService.getGamePlatformsMap(
+                                  "abbreviation",
+                              );
 
                     return achievements.map((achievement) => {
                         const icon = achievement.mediaAssets.find(
@@ -596,6 +608,7 @@ export class GameAchievementService {
         const achievementsByExternalGameId =
             await this.findAllByExternalGameIds(
                 enabledExternalGames.map((externalGame) => externalGame.id),
+                enabledExternalGames,
             );
         const results: GameAchievementDto[] = [];
         for (const externalGame of enabledExternalGames) {
