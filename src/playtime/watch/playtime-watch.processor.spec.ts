@@ -117,7 +117,7 @@ test("a capped TitleHub response leaves previous playtime and queued achievement
         {} as any,
         xbox,
         {} as any,
-        { addUserSyncJob: enqueue } as any,
+        { addUserSyncJobs: enqueue } as any,
         new ConnectionProviderRegistry(),
         {} as any,
         {} as any,
@@ -164,7 +164,7 @@ test("a late PSN library cannot reach playtime writes or achievement admission",
         } as any,
         {} as any,
         {} as any,
-        { addUserSyncJob: enqueue } as any,
+        { addUserSyncJobs: enqueue } as any,
         new ConnectionProviderRegistry(),
         {} as any,
         {} as any,
@@ -211,7 +211,7 @@ it.each(["steam", "psn", "xbox"])(
             } as any,
             { getAllGames: jest.fn().mockResolvedValue([]) } as any,
             {} as any,
-            { addUserSyncJob: enqueue } as any,
+            { addUserSyncJobs: enqueue } as any,
             new ConnectionProviderRegistry(),
             {} as any,
             {} as any,
@@ -349,7 +349,7 @@ test("Steam selection uses recent-list data for timestamp-free and Family Sharin
         {} as any,
         {} as any,
         {} as any,
-        { addUserSyncJob: enqueue } as any,
+        { addUserSyncJobs: enqueue } as any,
         new ConnectionProviderRegistry(),
         {} as any,
         {} as any,
@@ -363,34 +363,27 @@ test("Steam selection uses recent-list data for timestamp-free and Family Sharin
 
     expect(steam.getAllGames).toHaveBeenCalledTimes(2);
     expect(steam.getRecentlyPlayedGames).toHaveBeenCalledTimes(2);
-    expect(enqueue).toHaveBeenNthCalledWith(
-        1,
-        "user",
-        501,
-        EConnectionType.STEAM,
-        generateChecksum([[42, 90, 10]]),
-    );
-    expect(enqueue).toHaveBeenNthCalledWith(
-        2,
-        "user",
-        502,
-        EConnectionType.STEAM,
-        generateChecksum([[43, 60, 3]]),
-    );
-    expect(enqueue).toHaveBeenNthCalledWith(
-        3,
-        "user",
-        501,
-        EConnectionType.STEAM,
-        generateChecksum([[42, 100, 11]]),
-    );
-    expect(enqueue).toHaveBeenNthCalledWith(
-        4,
-        "user",
-        502,
-        EConnectionType.STEAM,
-        generateChecksum([[43, 60, 4]]),
-    );
+    expect(enqueue).toHaveBeenCalledTimes(2);
+    expect(enqueue).toHaveBeenNthCalledWith(1, "user", EConnectionType.STEAM, [
+        {
+            externalGameId: 501,
+            activityFingerprint: generateChecksum([[42, 90, 10]]),
+        },
+        {
+            externalGameId: 502,
+            activityFingerprint: generateChecksum([[43, 60, 3]]),
+        },
+    ]);
+    expect(enqueue).toHaveBeenNthCalledWith(2, "user", EConnectionType.STEAM, [
+        {
+            externalGameId: 501,
+            activityFingerprint: generateChecksum([[42, 100, 11]]),
+        },
+        {
+            externalGameId: 502,
+            activityFingerprint: generateChecksum([[43, 60, 4]]),
+        },
+    ]);
 });
 
 test("PSN title progress fingerprints keep same-service communication IDs distinct", async () => {
@@ -475,7 +468,7 @@ test("PSN title progress fingerprints keep same-service communication IDs distin
                     new Map([["PS4", { id: 48, abbreviation: "PS4" }]]),
                 ),
         } as any,
-        { addUserSyncJob: enqueue } as any,
+        { addUserSyncJobs: enqueue } as any,
         new ConnectionProviderRegistry(),
         {} as any,
         {} as any,
@@ -491,27 +484,33 @@ test("PSN title progress fingerprints keep same-service communication IDs distin
     expect(enqueue).toHaveBeenCalledTimes(2);
     expect(enqueue.mock.calls[0]).toEqual([
         "user",
-        503,
         EConnectionType.PSN,
-        generateChecksum([
-            [
-                "comm-a:trophy2",
-                "1",
-                "2026-10-20T00:00:00Z",
-                15,
-                { bronze: 1, silver: 0, gold: 0, platinum: 0 },
-            ],
-            [
-                "comm-b:trophy2",
-                "1",
-                "2026-10-20T00:00:00Z",
-                30,
-                { bronze: 3, silver: 0, gold: 0, platinum: 0 },
-            ],
-        ]),
+        [
+            {
+                externalGameId: 503,
+                activityFingerprint: generateChecksum([
+                    [
+                        "comm-a:trophy2",
+                        "1",
+                        "2026-10-20T00:00:00Z",
+                        15,
+                        { bronze: 1, silver: 0, gold: 0, platinum: 0 },
+                    ],
+                    [
+                        "comm-b:trophy2",
+                        "1",
+                        "2026-10-20T00:00:00Z",
+                        30,
+                        { bronze: 3, silver: 0, gold: 0, platinum: 0 },
+                    ],
+                ]),
+            },
+        ],
     ]);
-    expect(enqueue.mock.calls[1][3]).not.toBe(enqueue.mock.calls[0][3]);
-    expect(enqueue.mock.calls[1][3]).toBe(
+    expect(enqueue.mock.calls[1][2][0].activityFingerprint).not.toBe(
+        enqueue.mock.calls[0][2][0].activityFingerprint,
+    );
+    expect(enqueue.mock.calls[1][2][0].activityFingerprint).toBe(
         generateChecksum([
             [
                 "comm-a:trophy2",
@@ -580,7 +579,7 @@ test("Xbox achievement selection follows title progress when playtime stats are 
             getBatchMinutesPlayed,
         } as any,
         { getGamePlatformsMap: jest.fn().mockResolvedValue(new Map()) } as any,
-        { addUserSyncJob: enqueue } as any,
+        { addUserSyncJobs: enqueue } as any,
         new ConnectionProviderRegistry(),
         {} as any,
         {} as any,
@@ -604,28 +603,26 @@ test("Xbox achievement selection follows title progress when playtime stats are 
         "account",
         ["title"],
     );
-    expect(enqueue).toHaveBeenNthCalledWith(
-        1,
-        "user",
-        601,
-        EConnectionType.XBOX,
-        generateChecksum([
-            "title",
-            { currentAchievements: 1, totalAchievements: 5 },
-            null,
-        ]),
-    );
-    expect(enqueue).toHaveBeenNthCalledWith(
-        2,
-        "user",
-        601,
-        EConnectionType.XBOX,
-        generateChecksum([
-            "title",
-            { currentAchievements: 2, totalAchievements: 5 },
-            null,
-        ]),
-    );
+    expect(enqueue).toHaveBeenNthCalledWith(1, "user", EConnectionType.XBOX, [
+        {
+            externalGameId: 601,
+            activityFingerprint: generateChecksum([
+                "title",
+                { currentAchievements: 1, totalAchievements: 5 },
+                null,
+            ]),
+        },
+    ]);
+    expect(enqueue).toHaveBeenNthCalledWith(2, "user", EConnectionType.XBOX, [
+        {
+            externalGameId: 601,
+            activityFingerprint: generateChecksum([
+                "title",
+                { currentAchievements: 2, totalAchievements: 5 },
+                null,
+            ]),
+        },
+    ]);
 });
 
 test("PSN maps persist before one enqueue per concept and same-name titles stay unmapped", async () => {
@@ -732,7 +729,7 @@ test("PSN maps persist before one enqueue per concept and same-name titles stay 
                 ]),
             ),
         } as any,
-        { addUserSyncJob: enqueue } as any,
+        { addUserSyncJobs: enqueue } as any,
         new ConnectionProviderRegistry(),
         {} as any,
         {} as any,
@@ -763,20 +760,20 @@ test("PSN maps persist before one enqueue per concept and same-name titles stay 
     expect(
         save.mock.calls.map(([playtime]) => playtime.totalPlayCount),
     ).toEqual([1, 1]);
-    expect(enqueue).toHaveBeenCalledWith(
-        "user",
-        503,
-        EConnectionType.PSN,
-        generateChecksum([
-            [
-                "verified-concept:trophy2",
-                "1",
-                "2026-10-20T00:00:00Z",
-                42,
-                { bronze: 2, silver: 0, gold: 0, platinum: 0 },
-            ],
-        ]),
-    );
+    expect(enqueue).toHaveBeenCalledWith("user", EConnectionType.PSN, [
+        {
+            externalGameId: 503,
+            activityFingerprint: generateChecksum([
+                [
+                    "verified-concept:trophy2",
+                    "1",
+                    "2026-10-20T00:00:00Z",
+                    42,
+                    { bronze: 2, silver: 0, gold: 0, platinum: 0 },
+                ],
+            ]),
+        },
+    ]);
     const admissionFailure = new Error("Redis unavailable");
     const previousEventCount = events.length;
     enqueue.mockRejectedValueOnce(admissionFailure);
@@ -860,7 +857,7 @@ it.each(["steam", "xbox"])(
                         .fn()
                         .mockResolvedValue(new Map([["XONE", { id: 49 }]])),
                 } as any,
-                { addUserSyncJob: jest.fn() } as any,
+                { addUserSyncJobs: jest.fn() } as any,
                 new ConnectionProviderRegistry(),
                 {} as any,
                 {} as any,
@@ -913,7 +910,7 @@ test("Steam editions sharing one game contribute once to its cumulative observat
         {} as any,
         {} as any,
         {} as any,
-        { addUserSyncJob: jest.fn() } as any,
+        { addUserSyncJobs: jest.fn() } as any,
         new ConnectionProviderRegistry(),
         {} as any,
         {} as any,
@@ -1203,7 +1200,7 @@ describe("unmapped game registration", () => {
             {
                 getGamePlatformsMap: jest.fn().mockResolvedValue(new Map()),
             } as any,
-            { addUserSyncJob: jest.fn() } as any,
+            { addUserSyncJobs: jest.fn() } as any,
             new ConnectionProviderRegistry(),
             {} as any,
             {} as any,
@@ -1298,7 +1295,7 @@ describe("GOG playtime and achievement admission", () => {
                 .mockResolvedValueOnce(0),
             registerUnmappedGames: jest.fn(),
         };
-        const queue = { addUserSyncJob: jest.fn() };
+        const queue = { addUserSyncJobs: jest.fn() };
         const processor = new PlaytimeWatchProcessor(
             playtimes as any,
             {
@@ -1348,26 +1345,34 @@ describe("GOG playtime and achievement admission", () => {
                 source: "gog",
             }),
         ]);
-        expect(
-            queue.addUserSyncJob.mock.calls.map((call) => call.slice(0, 3)),
-        ).toEqual([
-            ["owner", 10, "gog"],
-            ["owner", 20, "gog"],
+        expect(queue.addUserSyncJobs).toHaveBeenCalledTimes(1);
+        expect(queue.addUserSyncJobs.mock.calls[0].slice(0, 2)).toEqual([
+            "owner",
+            "gog",
         ]);
-        const fingerprints = queue.addUserSyncJob.mock.calls.map(
-            (call) => call[3],
+        expect(
+            queue.addUserSyncJobs.mock.calls[0][2].map(
+                (item: any) => item.externalGameId,
+            ),
+        ).toEqual([10, 20]);
+        const fingerprints = queue.addUserSyncJobs.mock.calls[0][2].map(
+            (item: any) => item.activityFingerprint,
         );
-        queue.addUserSyncJob.mockClear();
+        queue.addUserSyncJobs.mockClear();
         const gog = (processor as any).gogSyncService;
         gog.getPlaytime.mockResolvedValueOnce(120).mockResolvedValueOnce(0);
         await processor.updatePlaytimeInfo("gog", job);
-        expect(queue.addUserSyncJob.mock.calls.map((call) => call[3])).toEqual(
-            fingerprints,
-        );
-        queue.addUserSyncJob.mockClear();
+        expect(
+            queue.addUserSyncJobs.mock.calls[0][2].map(
+                (item: any) => item.activityFingerprint,
+            ),
+        ).toEqual(fingerprints);
+        queue.addUserSyncJobs.mockClear();
         gog.getPlaytime.mockResolvedValueOnce(180).mockResolvedValueOnce(0);
         await processor.updatePlaytimeInfo("gog", job);
-        expect(queue.addUserSyncJob.mock.calls[0][3]).not.toBe(fingerprints[0]);
+        expect(
+            queue.addUserSyncJobs.mock.calls[0][2][0].activityFingerprint,
+        ).not.toBe(fingerprints[0]);
     });
     it("keeps the stage intact when a required later time request fails", async () => {
         const { playtimes, gog, queue, processor } = build();
@@ -1381,7 +1386,7 @@ describe("GOG playtime and achievement admission", () => {
             } as any),
         ).rejects.toThrow("missing time");
         expect(playtimes.saveImported).not.toHaveBeenCalled();
-        expect(queue.addUserSyncJob).not.toHaveBeenCalled();
+        expect(queue.addUserSyncJobs).not.toHaveBeenCalled();
     });
 });
 
@@ -1430,7 +1435,7 @@ test("PSN unmapped concept registration reports the platforms of all its titles"
         {
             getGamePlatformsMap: jest.fn().mockResolvedValue(new Map()),
         } as any,
-        { addUserSyncJob: jest.fn() } as any,
+        { addUserSyncJobs: jest.fn() } as any,
         new ConnectionProviderRegistry(),
         {} as any,
         {} as any,
@@ -1501,7 +1506,7 @@ describe("RetroAchievements playtime", () => {
             {} as any,
             {} as any,
             {} as any,
-            { addUserSyncJob: enqueue } as any,
+            { addUserSyncJobs: enqueue } as any,
             new ConnectionProviderRegistry(),
             {} as any,
             {} as any,
@@ -1546,9 +1551,18 @@ describe("RetroAchievements playtime", () => {
 
         expect(enqueue).toHaveBeenCalledWith(
             "user",
-            900,
             EConnectionType.RETROACHIEVEMENTS,
-            generateChecksum([5, 3, "2026-12-01T10:20:30.000Z", 100]),
+            [
+                {
+                    externalGameId: 900,
+                    activityFingerprint: generateChecksum([
+                        5,
+                        3,
+                        "2026-12-01T10:20:30.000Z",
+                        100,
+                    ]),
+                },
+            ],
         );
         expect(getGameProgress).toHaveBeenCalledWith("ra-account", 1441);
         expect(saveImported).toHaveBeenCalledTimes(1);
@@ -1678,7 +1692,8 @@ describe("RetroAchievements playtime", () => {
                 totalPlaytimeSeconds: 4800,
             }),
         ]);
-        expect(enqueue).toHaveBeenCalledTimes(2);
+        expect(enqueue).toHaveBeenCalledTimes(1);
+        expect(enqueue.mock.calls[0][2]).toHaveLength(2);
     });
 
     it("starts at most 150 playtime fetches per run and leaves the rest for the next refresh", async () => {
@@ -1737,7 +1752,8 @@ describe("RetroAchievements playtime", () => {
             processor.updateRetroAchievementsPlaytimeInfo(job),
         ).rejects.toThrow("throttled");
 
-        expect(enqueue).toHaveBeenCalledTimes(2);
+        expect(enqueue).toHaveBeenCalledTimes(1);
+        expect(enqueue.mock.calls[0][2]).toHaveLength(2);
         expect(saveImported).toHaveBeenCalledTimes(1);
         expect(saveImported).toHaveBeenCalledWith(
             [

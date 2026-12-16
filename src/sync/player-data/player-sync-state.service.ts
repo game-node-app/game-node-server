@@ -9,7 +9,7 @@ import {
 } from "./player-sync-policy";
 import { runInTransaction } from "typeorm-transactional";
 import { BadRequestException, Injectable, Optional } from "@nestjs/common";
-import { DataSource, EntityManager, Not } from "typeorm";
+import { DataSource, EntityManager, In, Not } from "typeorm";
 import { randomUUID } from "node:crypto";
 import { Queue, UnrecoverableError } from "bullmq";
 import { UserConnection } from "../../connection/entity/user-connection.entity";
@@ -36,6 +36,9 @@ import type {
 } from "./entity/player-connection-sync.entity";
 
 export const PLAYER_OWNER_LEASE_MS = 90_000;
+const GAME_SYNC_READ_BATCH_SIZE = 500;
+// Bounds per-transaction lock hold on user_connection when many games become eligible at once.
+const GAME_SYNC_WRITE_CHUNK_SIZE = 200;
 export interface PlayerSyncOwner {
     connectionId: number;
     sourceUserId: string;
@@ -556,6 +559,379 @@ export class PlayerSyncStateService {
                 ...(externalGameId == null ? {} : { externalGameId, reason }),
             };
         });
+    }
+
+    private async assertGameSources(
+        manager: EntityManager,
+        externalGameIds: number[],
+        source: EConnectionType,
+    ) {
+        const ids = [...new Set(externalGameIds)];
+        for (const id of ids) {
+            if (!Number.isSafeInteger(id) || id <= 0)
+                throw new BadRequestException("Invalid external game identity");
+        }
+        for (let i = 0; i < ids.length; i += GAME_SYNC_READ_BATCH_SIZE) {
+            const chunk = ids.slice(i, i + GAME_SYNC_READ_BATCH_SIZE);
+            const rows = await manager.getRepository(GameExternalGame).find({
+                where: { id: In(chunk) },
+                select: { id: true, category: true },
+            });
+            const validCount = rows.filter(
+                (game) =>
+                    ACHIEVEMENT_CONNECTION_SOURCE.get(game.category!) ===
+                    source,
+            ).length;
+            if (validCount !== chunk.length)
+                throw new BadRequestException(
+                    "Achievement game does not belong to the requested source",
+                );
+        }
+    }
+
+    async claimGames(
+        connectionId: number,
+        sourceUserId: string,
+        games: ReadonlyArray<{ externalGameId: number; fingerprint?: string }>,
+    ): Promise<Array<{ owner: PlayerSyncOwner; fingerprint?: string }>> {
+        if (games.length === 0) return [];
+        assertPlayerSyncActive();
+
+        // Pre-filter read-only so cooldown-only libraries avoid locking user_connection altogether.
+        const conn = await this.source.getRepository(UserConnection).findOne({
+            where: { id: connectionId },
+            select: {
+                id: true,
+                profileUserId: true,
+                sourceUserId: true,
+                type: true,
+                authStatus: true,
+            },
+        });
+        if (!conn || conn.sourceUserId !== sourceUserId)
+            throw new PlayerSyncOwnershipLost();
+        if (conn.authStatus === EConnectionAuthStatus.REAUTH_REQUIRED)
+            return [];
+
+        const uniqueIds = [...new Set(games.map((g) => g.externalGameId))];
+        await this.assertGameSources(this.source.manager, uniqueIds, conn.type);
+        const preNow = await this.now(this.source.manager);
+
+        const existingById = new Map<number, PlayerGameSync>();
+        for (let i = 0; i < uniqueIds.length; i += GAME_SYNC_READ_BATCH_SIZE) {
+            const chunk = uniqueIds.slice(i, i + GAME_SYNC_READ_BATCH_SIZE);
+            const rows = await this.source.getRepository(PlayerGameSync).find({
+                where: { connectionId, externalGameId: In(chunk) },
+            });
+            for (const row of rows)
+                existingById.set(Number(row.externalGameId), row);
+        }
+
+        const candidates = games.filter(({ externalGameId, fingerprint }) => {
+            const existing = existingById.get(externalGameId);
+            if (!existing) return true;
+            if (existing.sourceUserId !== sourceUserId) return false;
+            return (
+                playerGameSelection(existing, fingerprint, preNow) != undefined
+            );
+        });
+        if (candidates.length === 0) return [];
+
+        const claimed: Array<{
+            owner: PlayerSyncOwner;
+            fingerprint?: string;
+        }> = [];
+        for (
+            let i = 0;
+            i < candidates.length;
+            i += GAME_SYNC_WRITE_CHUNK_SIZE
+        ) {
+            assertPlayerSyncActive();
+            const chunk = candidates.slice(i, i + GAME_SYNC_WRITE_CHUNK_SIZE);
+            const chunkResult = await this.source.transaction(
+                async (manager) => {
+                    const connection = await this.connection(
+                        manager,
+                        connectionId,
+                        sourceUserId,
+                    );
+                    if (
+                        connection.authStatus ===
+                        EConnectionAuthStatus.REAUTH_REQUIRED
+                    )
+                        return null;
+                    const now = await this.now(manager);
+                    const chunkIds = [
+                        ...new Set(chunk.map((item) => item.externalGameId)),
+                    ].sort((a, b) => a - b);
+                    const lockedRows = await manager
+                        .getRepository(PlayerGameSync)
+                        .createQueryBuilder("state")
+                        .where("state.connectionId = :connectionId", {
+                            connectionId,
+                        })
+                        .andWhere("state.externalGameId IN (:...ids)", {
+                            ids: chunkIds,
+                        })
+                        .orderBy("state.externalGameId", "ASC")
+                        .setLock("pessimistic_write")
+                        .getMany();
+                    const byId = new Map<number, PlayerGameSync>(
+                        lockedRows.map((row) => [
+                            Number(row.externalGameId),
+                            row,
+                        ]),
+                    );
+
+                    const toUpsert: Array<Partial<PlayerGameSync>> = [];
+                    const chunkClaimed: Array<{
+                        owner: PlayerSyncOwner;
+                        fingerprint?: string;
+                    }> = [];
+                    for (const { externalGameId, fingerprint } of chunk) {
+                        let state = byId.get(externalGameId);
+                        const isNew = !state;
+                        if (!state) {
+                            state = manager.create(PlayerGameSync, {
+                                connectionId,
+                                externalGameId,
+                                sourceUserId,
+                                checkedAt: null,
+                                outcome: "unknown",
+                                activityFingerprint: null,
+                                nextEligibleAt: now,
+                                reconcileAt: now,
+                                retryAt: null,
+                                ownerToken: null,
+                                leaseExpiresAt: null,
+                                attemptStartedAt: null,
+                            });
+                        }
+                        if (
+                            state.sourceUserId !== sourceUserId ||
+                            state.nextEligibleAt > now ||
+                            (state.retryAt && state.retryAt > now) ||
+                            (state.leaseExpiresAt && state.leaseExpiresAt > now)
+                        )
+                            continue;
+                        const reason = playerGameSelection(
+                            state,
+                            fingerprint,
+                            now,
+                        );
+                        if (!reason) continue;
+
+                        state.ownerToken = randomUUID();
+                        state.attemptStartedAt = null;
+                        // Admission also covers queue delay; execution switches to a renewable short lease.
+                        state.leaseExpiresAt = new Date(
+                            now.getTime() + PLAYER_ATTEMPT_TIMEOUT_MS,
+                        );
+                        if (isNew) byId.set(externalGameId, state);
+                        toUpsert.push({
+                            connectionId,
+                            externalGameId,
+                            sourceUserId: state.sourceUserId,
+                            checkedAt: state.checkedAt,
+                            outcome: state.outcome,
+                            activityFingerprint: state.activityFingerprint,
+                            nextEligibleAt: state.nextEligibleAt,
+                            reconcileAt: state.reconcileAt,
+                            retryAt: state.retryAt,
+                            ownerToken: state.ownerToken,
+                            leaseExpiresAt: state.leaseExpiresAt,
+                            attemptStartedAt: state.attemptStartedAt,
+                        });
+                        chunkClaimed.push({
+                            owner: {
+                                connectionId,
+                                sourceUserId,
+                                userId: connection.profileUserId,
+                                source: connection.type,
+                                ownerToken: state.ownerToken,
+                                externalGameId,
+                                reason,
+                            },
+                            fingerprint,
+                        });
+                    }
+                    if (toUpsert.length > 0) {
+                        await manager.upsert(PlayerGameSync, toUpsert, [
+                            "connectionId",
+                            "externalGameId",
+                        ]);
+                    }
+                    return chunkClaimed;
+                },
+            );
+            if (chunkResult === null) return claimed;
+            claimed.push(...chunkResult);
+        }
+        return claimed;
+    }
+
+    async enqueueMany(
+        items: ReadonlyArray<{
+            owner: PlayerSyncOwner;
+            name: string;
+            data: Record<string, unknown>;
+        }>,
+        queue: Pick<Queue, "add" | "getJob"> & Partial<Pick<Queue, "addBulk">>,
+    ) {
+        if (items.length === 0) return [];
+        for (let i = 0; i < items.length; i += GAME_SYNC_WRITE_CHUNK_SIZE) {
+            const chunk = items.slice(i, i + GAME_SYNC_WRITE_CHUNK_SIZE);
+            try {
+                await this.assertCurrentGames(chunk.map((item) => item.owner));
+                const jobs = chunk.map(({ owner, name, data }) => ({
+                    name,
+                    data: { ...data, owner },
+                    opts: { jobId: `player-sync-${owner.ownerToken}` },
+                }));
+                if (queue.addBulk) {
+                    await queue.addBulk(jobs);
+                } else {
+                    for (const job of jobs)
+                        await queue.add(job.name, job.data, job.opts);
+                }
+            } catch (error) {
+                await this.compensateUnqueued(
+                    items.slice(i).map((item) => item.owner),
+                    queue,
+                );
+                throw error;
+            }
+        }
+        return [];
+    }
+
+    private async assertCurrentGames(owners: ReadonlyArray<PlayerSyncOwner>) {
+        if (owners.length === 0) return;
+        assertPlayerSyncActive();
+        const first = owners[0];
+        await this.source.transaction(async (manager) => {
+            const connection = await this.connection(
+                manager,
+                first.connectionId,
+                first.sourceUserId,
+            );
+            if (
+                connection.profileUserId !== first.userId ||
+                connection.type !== first.source
+            )
+                throw new PlayerSyncOwnershipLost();
+            const ids = owners
+                .map((owner) => owner.externalGameId!)
+                .sort((a, b) => a - b);
+            const rows = await manager
+                .getRepository(PlayerGameSync)
+                .createQueryBuilder("state")
+                .where("state.connectionId = :connectionId", {
+                    connectionId: first.connectionId,
+                })
+                .andWhere("state.externalGameId IN (:...ids)", { ids })
+                .orderBy("state.externalGameId", "ASC")
+                .setLock("pessimistic_write")
+                .getMany();
+            const byId = new Map(
+                rows.map((row) => [Number(row.externalGameId), row]),
+            );
+            const now = await this.now(manager);
+            for (const owner of owners) {
+                const state = byId.get(owner.externalGameId!);
+                if (
+                    !state ||
+                    state.sourceUserId !== owner.sourceUserId ||
+                    state.ownerToken !== owner.ownerToken ||
+                    !state.leaseExpiresAt ||
+                    state.leaseExpiresAt <= now ||
+                    (state.attemptStartedAt &&
+                        state.attemptStartedAt.getTime() +
+                            PLAYER_ATTEMPT_TIMEOUT_MS <=
+                            now.getTime())
+                )
+                    throw new PlayerSyncOwnershipLost();
+            }
+            assertPlayerSyncActive();
+        });
+    }
+
+    private async compensateUnqueued(
+        owners: ReadonlyArray<PlayerSyncOwner>,
+        queue: Pick<Queue, "getJob">,
+    ) {
+        if (owners.length === 0) return;
+        try {
+            const unqueued: PlayerSyncOwner[] = [];
+            for (const owner of owners) {
+                const jobId = `player-sync-${owner.ownerToken}`;
+                if (queue.getJob && (await queue.getJob(jobId))) continue;
+                unqueued.push(owner);
+            }
+            if (unqueued.length === 0) return;
+            const first = unqueued[0];
+            for (
+                let i = 0;
+                i < unqueued.length;
+                i += GAME_SYNC_WRITE_CHUNK_SIZE
+            ) {
+                const chunk = unqueued.slice(i, i + GAME_SYNC_WRITE_CHUNK_SIZE);
+                await this.source.transaction(async (manager) => {
+                    await this.connection(
+                        manager,
+                        first.connectionId,
+                        first.sourceUserId,
+                    );
+                    const ids = chunk
+                        .map((owner) => owner.externalGameId!)
+                        .sort((a, b) => a - b);
+                    const rows = await manager
+                        .getRepository(PlayerGameSync)
+                        .createQueryBuilder("state")
+                        .where("state.connectionId = :connectionId", {
+                            connectionId: first.connectionId,
+                        })
+                        .andWhere("state.externalGameId IN (:...ids)", { ids })
+                        .orderBy("state.externalGameId", "ASC")
+                        .setLock("pessimistic_write")
+                        .getMany();
+                    const byId = new Map(
+                        rows.map((row) => [Number(row.externalGameId), row]),
+                    );
+                    const now = await this.now(manager);
+                    const releaseIds: number[] = [];
+                    for (const owner of chunk) {
+                        const state = byId.get(owner.externalGameId!);
+                        if (
+                            !state ||
+                            state.attemptStartedAt ||
+                            state.sourceUserId !== owner.sourceUserId ||
+                            state.ownerToken !== owner.ownerToken ||
+                            !state.leaseExpiresAt ||
+                            state.leaseExpiresAt <= now
+                        )
+                            continue;
+                        releaseIds.push(owner.externalGameId!);
+                    }
+                    if (releaseIds.length > 0) {
+                        await manager
+                            .createQueryBuilder()
+                            .update(PlayerGameSync)
+                            .set({ ownerToken: null, leaseExpiresAt: null })
+                            .where("connectionId = :connectionId", {
+                                connectionId: first.connectionId,
+                            })
+                            .andWhere("externalGameId IN (:...releaseIds)", {
+                                releaseIds,
+                            })
+                            .andWhere("attemptStartedAt IS NULL")
+                            .execute();
+                    }
+                });
+            }
+        } catch {
+            // An uncertain enqueue or stale owner recovers through lease expiry.
+        }
     }
 
     private async lockedOwner(manager: EntityManager, owner: PlayerSyncOwner) {

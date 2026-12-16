@@ -193,7 +193,10 @@ describe("Steam first-import playtime estimates on disposable MySQL", () => {
             {} as any,
             {} as any,
             {} as any,
-            { addUserSyncJob: async () => undefined } as any,
+            {
+                addUserSyncJob: async () => undefined,
+                addUserSyncJobs: async () => undefined,
+            } as any,
             new ConnectionProviderRegistry(),
             {} as any,
             {} as any,

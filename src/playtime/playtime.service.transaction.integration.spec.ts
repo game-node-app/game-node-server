@@ -577,7 +577,10 @@ describe("playtime observation transaction on disposable MySQL", () => {
                             getBatchMinutesPlayed,
                         } as any,
                         { getGamePlatformsMap: async () => new Map() } as any,
-                        { addUserSyncJob: async () => undefined } as any,
+                        {
+                            addUserSyncJob: async () => undefined,
+                            addUserSyncJobs: async () => undefined,
+                        } as any,
                         new ConnectionProviderRegistry(),
                         {} as any,
                         {} as any,
