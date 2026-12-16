@@ -59,6 +59,10 @@ describe("DailyController on MySQL", () => {
             "INSERT INTO profile (userId, username) VALUES (?, ?)",
             [userId, `daily_${userId.slice(0, 8)}`],
         );
+        await dataSource.query(
+            "UPDATE game SET firstReleaseDate = ? WHERE id = ?",
+            ["2010-01-01 00:00:00", ANSWER_ID],
+        );
         session = { getUserId: () => userId } as SessionContainer;
         const service = new DailyService(
             dataSource.getRepository(DailyPuzzle),
