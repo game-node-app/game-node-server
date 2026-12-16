@@ -54,13 +54,13 @@ export class GogSyncService {
         url: string,
         params?: object,
         locale?: string,
+        preloadedAccessToken?: string,
     ) {
         if (!productId.safeParse(accountId).success)
             throw new ProviderSyncError("incomplete", "Invalid GOG account ID");
-        const accessToken = await this.authService.getAccessToken(
-            profileUserId,
-            accountId,
-        );
+        const accessToken =
+            preloadedAccessToken ??
+            (await this.authService.getAccessToken(profileUserId, accountId));
         return cancellableProviderCall(
             `gog:user:${accountId}`,
             async (signal) => {
@@ -185,6 +185,7 @@ export class GogSyncService {
         accountId: string,
         id: string,
         locale = "en-US",
+        preloadedAccessToken?: string,
     ): Promise<GogAchievement[]> {
         if (!productId.safeParse(id).success)
             throw new ProviderSyncError("incomplete", "Invalid GOG product ID");
@@ -195,6 +196,7 @@ export class GogSyncService {
                 `https://gameplay.gog.com/clients/${id}/users/${encodeURIComponent(accountId)}/achievements`,
                 undefined,
                 locale,
+                preloadedAccessToken,
             ),
         );
         if (!result.success)
@@ -218,11 +220,14 @@ export class GogSyncService {
     }
 
     public async getCatalogueAchievements(id: string) {
-        const connection = await this.authService.getCatalogueConnection();
+        const { connection, accessToken } =
+            await this.authService.getCatalogueAuth();
         return this.getAchievements(
             connection.profileUserId,
             connection.sourceUserId,
             id,
+            "en-US",
+            accessToken,
         );
     }
 

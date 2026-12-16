@@ -22,7 +22,10 @@ import zeroSessions from "./fixtures/sessions-zero.json";
 
 jest.mock("axios");
 const get = jest.mocked(axios.get);
-const auth = { getAccessToken: jest.fn(async () => "access") };
+const auth = {
+    getAccessToken: jest.fn(async () => "access"),
+    getCatalogueAuth: jest.fn(),
+};
 const service = new GogSyncService(auth as any);
 const release = (id: string, extra = {}) => ({
     platform_id: "gog",
@@ -220,6 +223,24 @@ it("shares catalogue/progress snapshots within one account/product/locale, isola
     expect(get).toHaveBeenCalledTimes(2);
     expect(get.mock.calls[0][1]?.headers).toMatchObject({
         "X-Gog-Lc": "en-US",
+    });
+});
+it("uses the catalogue account token once for catalogue achievements", async () => {
+    auth.getCatalogueAuth.mockResolvedValue({
+        connection: { profileUserId: "profile-1", sourceUserId: "123" },
+        accessToken: "catalogue-token",
+    });
+    get.mockResolvedValueOnce({
+        data: achievements([achievement("a")]),
+    });
+
+    await expect(service.getCatalogueAchievements("1")).resolves.toHaveLength(
+        1,
+    );
+
+    expect(auth.getAccessToken).not.toHaveBeenCalled();
+    expect(get.mock.calls[0][1]?.headers).toMatchObject({
+        Authorization: "Bearer catalogue-token",
     });
 });
 it("keeps hidden definitions in a complete snapshot", async () => {
