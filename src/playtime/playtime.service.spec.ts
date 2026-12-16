@@ -35,7 +35,7 @@ function makeService(existing?: any) {
                 playtime.lastPlayedDate == null
                     ? null
                     : new Date(
-                          Math.floor(playtime.lastPlayedDate.getTime() / 1000) *
+                          Math.round(playtime.lastPlayedDate.getTime() / 1000) *
                               1000,
                       ),
             firstPlayedDate: playtime.firstPlayedDate ?? null,
@@ -68,7 +68,7 @@ describe("playtime provider checksums", () => {
     afterEach(() => jest.useRealTimers());
 
     it.each([0, 13, 14, 60])(
-        "handles unchanged records aged %i days at the 14-day refresh boundary",
+        "skips no-op saves on unchanged records regardless of age (%i days)",
         async (ageInDays) => {
             const initial = makeService();
             const saved = await initial.service.save(observation());
@@ -80,23 +80,12 @@ describe("playtime provider checksums", () => {
 
             const result = await current.service.save(observation());
 
-            if (ageInDays < 14) {
-                expect(result).toBe(existing);
-                expect(current.history.save).not.toHaveBeenCalled();
-                expect(
-                    current.history.getTotalPlaytimeForPeriod,
-                ).toHaveBeenCalledTimes(1);
-                expect(current.repository.save).not.toHaveBeenCalled();
-            } else {
-                expect(current.history.save).not.toHaveBeenCalled();
-                expect(
-                    current.history.getTotalPlaytimeForPeriod,
-                ).toHaveBeenCalledTimes(1);
-                expect(current.repository.save).toHaveBeenCalledTimes(1);
-                expect(current.repository.save).toHaveBeenCalledWith(
-                    expect.objectContaining({ recentPlaytimeSeconds: 42 }),
-                );
-            }
+            expect(result).toBe(existing);
+            expect(current.history.save).not.toHaveBeenCalled();
+            expect(
+                current.history.getTotalPlaytimeForPeriod,
+            ).toHaveBeenCalledTimes(1);
+            expect(current.repository.save).not.toHaveBeenCalled();
         },
     );
 
@@ -113,7 +102,7 @@ describe("playtime provider checksums", () => {
         const equivalent = {
             ...observation(),
             totalPlaytimeSeconds: 3600.3,
-            lastPlayedDate: new Date("2026-10-01T10:20:30.000Z"),
+            lastPlayedDate: new Date("2026-10-01T10:20:31.000Z"),
             firstPlayedDate: null,
             totalPlayCount: 0,
         };

@@ -38,10 +38,11 @@ const PLAYTIME_ORDER_COLUMNS: string[] = [
     "totalPlaytimeSeconds",
 ];
 
+// Matches MySQL DATETIME(0) half-up rounding so sub-second provider timestamps don't mismatch on re-sync.
 const persistedDate = (date: Date | null | undefined) =>
     date == null
         ? null
-        : new Date(Math.floor(date.getTime() / 1000) * 1000).toISOString();
+        : new Date(Math.round(date.getTime() / 1000) * 1000).toISOString();
 const persistedInteger = (value: number | undefined) =>
     Math.round(Number(value ?? 0));
 
@@ -453,13 +454,9 @@ export class PlaytimeService {
                 playtime.recentPlaytimeSeconds ??
                 recentByWindow.get(key)!.get(playtime.gameId) ??
                 0;
-            const age = previous
-                ? dayjs(observedAt).diff(dayjs(previous.updatedAt), "day")
-                : Infinity;
             if (
                 previous &&
                 !changed &&
-                age < 14 &&
                 Number(previous.recentPlaytimeSeconds) ===
                     Number(recentPlaytimeSeconds)
             ) {

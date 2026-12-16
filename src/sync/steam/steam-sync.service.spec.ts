@@ -88,23 +88,37 @@ describe("Steam achievement outcomes", () => {
         } as any);
     });
     it("distinguishes unsupported schemas from complete empty catalogues", async () => {
-        schema.mockResolvedValueOnce({}).mockResolvedValueOnce({
-            availableGameStats: { achievements: [] },
-        });
+        schema
+            .mockResolvedValueOnce({})
+            .mockResolvedValueOnce({ availableGameStats: {} })
+            .mockResolvedValueOnce({
+                availableGameStats: { stats: [{ name: "kills" }] },
+            })
+            .mockResolvedValueOnce({
+                availableGameStats: { achievements: [] },
+            });
+        await expect(service.getAvailableAchievements(1)).rejects.toMatchObject(
+            { outcome: "unsupported" },
+        );
+        await expect(service.getAvailableAchievements(1)).rejects.toMatchObject(
+            { outcome: "unsupported" },
+        );
         await expect(service.getAvailableAchievements(1)).rejects.toMatchObject(
             { outcome: "unsupported" },
         );
         await expect(service.getAvailableAchievements(1)).resolves.toEqual([]);
     });
-    it.each([undefined, { availableGameStats: {} }])(
-        "rejects malformed schemas",
-        async (response) => {
-            schema.mockResolvedValue(response);
-            await expect(
-                service.getAvailableAchievements(1),
-            ).rejects.toMatchObject({ outcome: "incomplete" });
-        },
-    );
+    it.each([
+        undefined,
+        { availableGameStats: "malformed" },
+        { availableGameStats: [] },
+        { availableGameStats: { achievements: "malformed" } },
+    ])("rejects malformed schemas", async (response) => {
+        schema.mockResolvedValue(response);
+        await expect(service.getAvailableAchievements(1)).rejects.toMatchObject(
+            { outcome: "incomplete" },
+        );
+    });
     it("distinguishes complete empty obtained results from malformed ones", async () => {
         schema.mockResolvedValue({ availableGameStats: { achievements: [] } });
         obtained

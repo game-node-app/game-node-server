@@ -653,4 +653,85 @@ describe("playtime observation transaction on disposable MySQL", () => {
         await service.saveImported([dto], new Map());
         expect(await historyRepo.countBy({ profileUserId: userId })).toBe(1);
     });
+
+    it("skips no-op saves on unchanged rows older than 14 days and matches MySQL DATETIME rounding", async () => {
+        const userId = randomUUID();
+        const playtimeRepo = source.getRepository(UserPlaytime);
+        const historyRepo = source.getRepository(UserPlaytimeHistory);
+        const service = new PlaytimeService(
+            playtimeRepo,
+            new PlaytimeHistoryService(historyRepo, {} as any),
+        );
+
+        const entries = [
+            {
+                profileUserId: userId,
+                gameId: 101,
+                platformId: 6,
+                source: UserPlaytimeSource.STEAM,
+                totalPlaytimeSeconds: 3600,
+                recentPlaytimeSeconds: 0,
+                firstPlayedDate: null,
+                lastPlayedDate: null,
+                totalPlayCount: 0,
+            },
+            {
+                profileUserId: userId,
+                gameId: 102,
+                platformId: 48,
+                source: UserPlaytimeSource.PSN,
+                totalPlaytimeSeconds: 7200,
+                recentPlaytimeSeconds: undefined,
+                // Sub-second values above and below 500ms exercise MySQL DATETIME(0) half-up rounding.
+                firstPlayedDate: new Date("2025-10-01T12:00:00.250Z"),
+                lastPlayedDate: new Date("2026-10-04T19:36:08.750Z"),
+                totalPlayCount: 4,
+            },
+            {
+                profileUserId: userId,
+                gameId: 103,
+                platformId: 49,
+                source: UserPlaytimeSource.XBOX,
+                totalPlaytimeSeconds: 1800,
+                recentPlaytimeSeconds: undefined,
+                firstPlayedDate: null,
+                lastPlayedDate: new Date("2026-10-04T19:36:08.500Z"),
+                totalPlayCount: 0,
+            },
+        ];
+
+        for (const entry of entries) {
+            await service.saveImported([entry], new Map());
+        }
+        // Age all rows past 14 days so the old `age < 14` guard would have re-saved every row.
+        await source.query(
+            "UPDATE user_playtime SET updatedAt = DATE_SUB(NOW(), INTERVAL 30 DAY) WHERE profileUserId = ?",
+            [userId],
+        );
+
+        const log = jest.spyOn(source.logger, "logQuery");
+        try {
+            for (const entry of entries) {
+                const existing = await service.findForImport(
+                    userId,
+                    entry.source,
+                    [entry.gameId],
+                );
+                log.mockClear();
+                await service.saveImported([entry], existing);
+                const queries = log.mock.calls.map(([sql]) => sql);
+                expect(
+                    queries.filter((sql) => sql.includes("`user_playtime`")),
+                ).toHaveLength(0);
+                expect(
+                    queries.filter((sql) =>
+                        sql.startsWith("INSERT INTO `user_playtime_history`"),
+                    ),
+                ).toHaveLength(0);
+            }
+        } finally {
+            log.mockRestore();
+        }
+        expect(await historyRepo.countBy({ profileUserId: userId })).toBe(3);
+    });
 });
