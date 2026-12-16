@@ -1,4 +1,8 @@
-import { HttpException, HttpStatus } from "@nestjs/common";
+import {
+    BadRequestException,
+    HttpException,
+    HttpStatus,
+} from "@nestjs/common";
 import { DataSource } from "typeorm";
 import { LibraryAccessService } from "../libraries/library-access.service";
 import {
@@ -8,6 +12,7 @@ import {
 import { CommentSourceType } from "./comment.constants";
 import { CommentController } from "./comment.controller";
 import { CommentService } from "./comment.service";
+import { decodeCommentCursor } from "./comment-cursor";
 import { ActivityComment } from "./entity/activity-comment.entity";
 import { PostComment } from "./entity/post-comment.entity";
 import { ReviewComment } from "./entity/review-comment.entity";
@@ -45,21 +50,44 @@ function makeActivityRow(
     };
 }
 
+function makeQueryBuilder() {
+    const queryBuilder: Record<string, jest.Mock> = {};
+    for (const method of [
+        "leftJoinAndSelect",
+        "where",
+        "andWhere",
+        "addSelect",
+        "orderBy",
+        "addOrderBy",
+        "limit",
+    ]) {
+        queryBuilder[method] = jest.fn(() => queryBuilder);
+    }
+    queryBuilder.getRawAndEntities = jest.fn();
+    return queryBuilder;
+}
+
 function makeHarness() {
     const activityRepo = {
         findAndCount: jest.fn(),
         findOneBy: jest.fn(),
         find: jest.fn(),
+        count: jest.fn(),
+        createQueryBuilder: jest.fn(),
     };
     const postRepo = {
         findAndCount: jest.fn(),
         findOneBy: jest.fn(),
         find: jest.fn(),
+        count: jest.fn(),
+        createQueryBuilder: jest.fn(),
     };
     const reviewRepo = {
         findAndCount: jest.fn(),
         findOneBy: jest.fn(),
         find: jest.fn(),
+        count: jest.fn(),
+        createQueryBuilder: jest.fn(),
     };
     const query = jest.fn();
     const dataSource = {
@@ -438,6 +466,125 @@ describe("CommentService read visibility", () => {
             expect.stringContaining("p.deletedAt IS NULL"),
             [["c-live", "c-deleted"]],
         );
+    });
+});
+
+describe("CommentService cursor pagination", () => {
+    it("returns an empty cursor page without querying comments when the source is unreadable", async () => {
+        const { service, query, postRepo } = makeHarness();
+        query.mockResolvedValueOnce([]);
+
+        await expect(
+            service.findAllCursor(
+                {
+                    sourceType: CommentSourceType.POST,
+                    sourceId: "post-deleted",
+                },
+                undefined,
+            ),
+        ).resolves.toEqual({
+            data: [],
+            nextCursor: null,
+            hasNextPage: false,
+            totalItems: 0,
+        });
+        expect(postRepo.createQueryBuilder).not.toHaveBeenCalled();
+        expect(postRepo.count).not.toHaveBeenCalled();
+    });
+
+    it("queries top-level comments chronologically after the cursor and reports pagination metadata", async () => {
+        const { service, reviewRepo } = makeHarness();
+        const queryBuilder = makeQueryBuilder();
+        reviewRepo.createQueryBuilder.mockReturnValue(queryBuilder);
+        reviewRepo.count.mockResolvedValue(5);
+        const child = {
+            id: "reply-1",
+            childOfId: "comment-2",
+            createdAt: new Date("2026-12-15T12:00:30Z"),
+        };
+        reviewRepo.find.mockResolvedValue([child]);
+        const first = { id: "comment-2", createdAt: new Date("2026-12-15T12:00:00Z") };
+        const second = { id: "comment-3", createdAt: new Date("2026-12-15T12:01:00Z") };
+        const third = { id: "comment-4", createdAt: new Date("2026-12-15T12:02:00Z") };
+        queryBuilder.getRawAndEntities.mockResolvedValue({
+            entities: [first, second, third],
+            raw: [
+                { comment_id: "comment-2", comment_cursor_created_at: "2026-12-15 12:00:00.000000" },
+                { comment_id: "comment-3", comment_cursor_created_at: "2026-12-15 12:01:00.500000" },
+                { comment_id: "comment-4", comment_cursor_created_at: "2026-12-15 12:02:00.000000" },
+            ],
+        });
+
+        const result = await service.findAllCursor(
+            {
+                sourceType: CommentSourceType.REVIEW,
+                sourceId: "review-1",
+                cursor: Buffer.from("2026-12-15 12:00:00.000000|comment-1").toString(
+                    "base64url",
+                ),
+                limit: 2,
+            },
+            "viewer-1",
+        );
+
+        expect(result.data).toEqual([
+            { ...first, parentOf: [child] },
+            { ...second, parentOf: [] },
+        ]);
+        expect(result.hasNextPage).toBe(true);
+        expect(result.totalItems).toBe(5);
+        expect(result.nextCursor).not.toBeNull();
+        expect(decodeCommentCursor(result.nextCursor!)).toEqual({
+            createdAt: "2026-12-15 12:01:00.500000",
+            id: "comment-3",
+        });
+        expect(reviewRepo.createQueryBuilder).toHaveBeenCalledWith("comment");
+        expect(queryBuilder.leftJoinAndSelect).not.toHaveBeenCalled();
+        expect(reviewRepo.find).toHaveBeenCalledWith({
+            where: { childOfId: expect.anything() },
+            order: { createdAt: "ASC", id: "ASC" },
+        });
+        expect(queryBuilder.andWhere).toHaveBeenCalledWith(
+            "comment.childOfId IS NULL",
+        );
+        expect(queryBuilder.andWhere).toHaveBeenCalledWith(
+            "comment.createdAt >= :cursorCreatedAt AND (comment.createdAt > :cursorCreatedAt OR comment.id > :cursorId)",
+            {
+                cursorCreatedAt: "2026-12-15 12:00:00.000000",
+                cursorId: "comment-1",
+            },
+        );
+        expect(queryBuilder.orderBy).toHaveBeenCalledWith(
+            "comment.createdAt",
+            "ASC",
+        );
+        expect(queryBuilder.addOrderBy).toHaveBeenCalledWith(
+            "comment.id",
+            "ASC",
+        );
+        expect(queryBuilder.limit).toHaveBeenCalledWith(3);
+        expect(reviewRepo.count).toHaveBeenCalledWith({
+            where: { reviewId: "review-1", childOfId: expect.anything() },
+        });
+    });
+
+    it("throws BadRequestException for an invalid cursor before querying comments or checking readability", async () => {
+        const { service, reviewRepo, query } = makeHarness();
+        query.mockResolvedValueOnce([]);
+
+        await expect(
+            service.findAllCursor(
+                {
+                    sourceType: CommentSourceType.ACTIVITY,
+                    sourceId: "hidden-activity",
+                    cursor: Buffer.from("missing-separator").toString("base64url"),
+                },
+                undefined,
+            ),
+        ).rejects.toThrow(BadRequestException);
+        expect(query).not.toHaveBeenCalled();
+        expect(reviewRepo.createQueryBuilder).not.toHaveBeenCalled();
+        expect(reviewRepo.count).not.toHaveBeenCalled();
     });
 });
 

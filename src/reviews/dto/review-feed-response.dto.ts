@@ -1,6 +1,7 @@
 import { ApiProperty } from "@nestjs/swagger";
 import { CollectionEntryStatus } from "../../collections/collections-entries/collections-entries.constants";
 import { Profile } from "../../profile/entities/profile.entity";
+import { ReviewScoreResponseDto } from "./review-score-response.dto";
 
 export class ReviewFeedStatisticsDto {
     @ApiProperty()
@@ -240,6 +241,79 @@ export class ReviewFeedPaginatedResponseDto {
         nullable: true,
         type: () => ReviewFeedViewerDto,
         description: "Viewer-specific data shared by the page's focus panels",
+    })
+    viewer: ReviewFeedViewerDto | null;
+}
+
+export class GameReviewsFeedResponseDto {
+    @ApiProperty({ type: () => [ReviewFeedItemDto] })
+    data: ReviewFeedItemDto[];
+    @ApiProperty({
+        nullable: true,
+        type: String,
+        description:
+            "Opaque keyset cursor to pass as `cursor` for the next page; null for trending pages",
+    })
+    nextCursor: string | null;
+    @ApiProperty({
+        description: "Whether another page exists after this one",
+    })
+    hasNextPage: boolean;
+    @ApiProperty({
+        nullable: true,
+        type: () => ReviewScoreResponseDto,
+        description: "Game score summary on the first page",
+    })
+    score: ReviewScoreResponseDto | null;
+    @ApiProperty({
+        nullable: true,
+        type: () => ReviewFeedItemDto,
+        description:
+            "Viewer's own review for the game on the first page, when signed in",
+    })
+    ownReview: ReviewFeedItemDto | null;
+}
+
+export class ProfileReviewsSummaryDto {
+    @ApiProperty({
+        description: "Total number of reviews written by the profile",
+    })
+    total: number;
+    @ApiProperty({
+        nullable: true,
+        type: Number,
+        description:
+            "Median rating across positive reviews, or null when there are none",
+    })
+    median: number | null;
+    @ApiProperty({ type: () => [ReviewFeedSummaryBucketDto] })
+    buckets: ReviewFeedSummaryBucketDto[];
+}
+
+export class ProfileReviewsFeedResponseDto {
+    @ApiProperty({ type: () => [ReviewFeedItemDto] })
+    data: ReviewFeedItemDto[];
+    @ApiProperty({
+        nullable: true,
+        type: String,
+        description:
+            "Opaque keyset cursor to pass as `cursor` for the next page",
+    })
+    nextCursor: string | null;
+    @ApiProperty({
+        description: "Whether another page exists after this one",
+    })
+    hasNextPage: boolean;
+    @ApiProperty({
+        nullable: true,
+        type: () => ProfileReviewsSummaryDto,
+        description: "Profile rating summary on the first page",
+    })
+    summary: ProfileReviewsSummaryDto | null;
+    @ApiProperty({
+        nullable: true,
+        type: () => ReviewFeedViewerDto,
+        description: "Viewer-specific data for shelf actions on the first page",
     })
     viewer: ReviewFeedViewerDto | null;
 }
