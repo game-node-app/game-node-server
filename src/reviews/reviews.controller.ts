@@ -53,8 +53,14 @@ export class ReviewsController {
 
     @Post("all")
     @Public()
-    async findAllById(@Body() dto: FindAllReviewsByIdDto) {
-        return this.reviewsService.findAllByIdIn(dto.reviewsIds);
+    async findAllById(
+        @Session() session: SessionContainer | undefined,
+        @Body() dto: FindAllReviewsByIdDto,
+    ) {
+        return this.reviewsService.findAllByIdIn(
+            dto.reviewsIds,
+            session?.getUserId(),
+        );
     }
 
     @Get("/score")
@@ -126,10 +132,15 @@ export class ReviewsController {
     })
     @Public()
     async findAllByUserId(
+        @Session() session: SessionContainer | undefined,
         @Param("userId") userId: string,
         @Query() dto?: FindReviewDto,
     ) {
-        return await this.reviewsService.findAllByUserId(userId, dto);
+        return await this.reviewsService.findAllByUserId(
+            userId,
+            dto,
+            session?.getUserId(),
+        );
     }
 
     @Get("game/:id")
@@ -139,10 +150,15 @@ export class ReviewsController {
         type: FindReviewPaginatedDto,
     })
     async findAllByGameId(
+        @Session() session: SessionContainer | undefined,
         @Param("id") gameId: number,
         @Query() dto?: FindReviewDto,
     ) {
-        return this.reviewsService.findAllByGameId(gameId, dto);
+        return this.reviewsService.findAllByGameId(
+            gameId,
+            dto,
+            session?.getUserId(),
+        );
     }
 
     @Get()
@@ -151,19 +167,27 @@ export class ReviewsController {
         type: Review,
     })
     async findOneByUserIdAndGameId(
+        @Session() session: SessionContainer | undefined,
         @Query("id") userId: string,
         @Query("gameId") gameId: number,
     ) {
         return await this.reviewsService.findOneByUserIdAndGameId(
             userId,
             gameId,
+            session?.getUserId(),
         );
     }
 
     @Get(":id")
     @Public()
-    async findOneById(@Param("id") id: string) {
-        return this.reviewsService.findOneByIdOrFail(id);
+    async findOneById(
+        @Session() session: SessionContainer | undefined,
+        @Param("id") id: string,
+    ) {
+        return this.reviewsService.findOneByIdForViewer(
+            id,
+            session?.getUserId(),
+        );
     }
 
     @Delete(":id")

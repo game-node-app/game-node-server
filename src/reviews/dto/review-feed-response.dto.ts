@@ -1,6 +1,10 @@
-import { ApiProperty } from "@nestjs/swagger";
+import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { CollectionEntryStatus } from "../../collections/collections-entries/collections-entries.constants";
 import { Profile } from "../../profile/entities/profile.entity";
+import {
+    CaptureResponseDto,
+    ReviewCaptureStatusDto,
+} from "../../captures/dto/capture.dto";
 import { ReviewScoreResponseDto } from "./review-score-response.dto";
 
 export class ReviewFeedStatisticsDto {
@@ -172,6 +176,18 @@ export class ReviewFeedItemDto {
     statistics: ReviewFeedStatisticsDto;
     @ApiProperty({ type: () => ReviewFeedFocusDto })
     focus: ReviewFeedFocusDto;
+    @ApiPropertyOptional({
+        type: () => [CaptureResponseDto],
+        description:
+            "Public ready captures referenced in the review content, in content order",
+    })
+    captures?: CaptureResponseDto[];
+    @ApiPropertyOptional({
+        type: () => [ReviewCaptureStatusDto],
+        description:
+            "Public captures referenced in the review content whose processing is not ready yet",
+    })
+    captureStatuses?: ReviewCaptureStatusDto[];
 }
 
 export class ReviewFeedSummaryCoverDto {

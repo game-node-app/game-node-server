@@ -4,6 +4,8 @@ import { ReviewsController } from "./reviews.controller";
 import { TypeOrmModule } from "@nestjs/typeorm";
 import { Review } from "./entities/review.entity";
 import { ReviewHistory } from "./entities/review-history.entity";
+import { ReviewCapture } from "./entities/review-capture.entity";
+import { CapturesModule } from "../captures/captures.module";
 import { ProfileModule } from "../profile/profile.module";
 import { ActivitiesQueueModule } from "../activities/activities-queue/activities-queue.module";
 import { CollectionEntry } from "../collections/collections-entries/entities/collection-entry.entity";
@@ -19,7 +21,13 @@ import { StatisticsModule } from "../statistics/statistics.module";
 @Module({
     imports: [
         StatisticsModule,
-        TypeOrmModule.forFeature([Review, ReviewHistory, CollectionEntry]),
+        TypeOrmModule.forFeature([
+            Review,
+            ReviewHistory,
+            ReviewCapture,
+            CollectionEntry,
+        ]),
+        CapturesModule,
         ProfileModule,
         LibrariesModule,
         forwardRef(() => ActivitiesQueueModule),

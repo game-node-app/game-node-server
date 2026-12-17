@@ -9,6 +9,11 @@ describe("review feed hydration helpers", () => {
         expect(hasReviewHtmlContent("<p>&nbsp; </p>")).toBe(false);
         expect(hasReviewHtmlContent("<p><img src='x'></p>")).toBe(true);
         expect(hasReviewHtmlContent("<p>Curto</p>")).toBe(true);
+        expect(
+            hasReviewHtmlContent(
+                '<div data-review-captures="00000000-0000-4000-8000-000000000001"></div>',
+            ),
+        ).toBe(true);
     });
 
     test("picks the sharpest sharp-enough artwork at 1080p", () => {

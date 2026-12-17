@@ -1,4 +1,10 @@
-import { HttpException, HttpStatus, Logger, Optional } from "@nestjs/common";
+import {
+    BadRequestException,
+    HttpException,
+    HttpStatus,
+    Logger,
+    Optional,
+} from "@nestjs/common";
 import { minutes } from "@nestjs/throttler";
 import { CreateReviewDto } from "./dto/create-review.dto";
 import { InjectRepository } from "@nestjs/typeorm";
@@ -71,10 +77,7 @@ import {
     encodeReviewFeedCursor,
     encodeReviewRatingCursor,
 } from "./review-feed-cursor";
-import {
-    getReviewFeedFocusArtUrl,
-    hasReviewHtmlContent,
-} from "./review-feed-hydration";
+import { getReviewFeedFocusArtUrl } from "./review-feed-hydration";
 import { StatisticsRankingService } from "../statistics/statistics-ranking.service";
 import {
     StatisticsRankingMode,
@@ -82,6 +85,24 @@ import {
 } from "../statistics/dto/statistics-api.dto";
 import type { FindOptionsRelations } from "typeorm";
 import type { SelectQueryBuilder } from "typeorm";
+import { ReviewCapture } from "./entities/review-capture.entity";
+import { Capture } from "../captures/entities/capture.entity";
+import {
+    CaptureProcessingStatus,
+    CaptureVisibility,
+} from "../captures/captures.constants";
+import { CapturesService } from "../captures/captures.service";
+import type {
+    CaptureResponseDto,
+    ReviewCaptureStatusDto,
+} from "../captures/dto/capture.dto";
+import {
+    hasReviewCaptureMarkers,
+    mapOrderedReviewCaptures,
+    validateReviewCaptureBlocks,
+} from "./review-captures.util";
+import { isCaptureVisibleToViewer } from "../captures/captures-hydration.util";
+import { sanitizeReviewHtml } from "./review-html";
 
 export class ReviewsService {
     private readonly logger = new Logger(ReviewsService.name);
@@ -106,6 +127,8 @@ export class ReviewsService {
         private readonly libraryAccessService?: LibraryAccessService,
         @Optional()
         private readonly statisticsRankingService?: StatisticsRankingService,
+        @Optional()
+        private readonly capturesService?: CapturesService,
     ) {}
 
     /** Buckets shown by the rating ruler, in display order. Rating 0 is excluded. */
@@ -117,6 +140,7 @@ export class ReviewsService {
     private static readonly REVIEW_FEED_WITH_CONTENT_SQL = `(
         review.content IS NOT NULL AND (
             review.content REGEXP '<(img|iframe|video)([[:space:]]|>|/)'
+            OR review.content REGEXP 'data-review-captures[[:space:]]*='
             OR TRIM(REGEXP_REPLACE(REGEXP_REPLACE(REGEXP_REPLACE(review.content, '<[^>]*>', ''), '&nbsp;|&#160;', ' '), '[[:space:]]+', ' ')) <> ''
         )
     )`;
@@ -138,7 +162,211 @@ export class ReviewsService {
         return review;
     }
 
-    async findOneByUserIdAndGameId(userId: string, gameId: number) {
+    private async findRawByUserIdAndGameId(
+        userId: string,
+        gameId: number,
+    ): Promise<Review | null> {
+        return await this.reviewsRepository.findOne({
+            where: {
+                gameId,
+                profileUserId: userId,
+            },
+            select: {
+                id: true,
+                content: true,
+                rating: true,
+            },
+        });
+    }
+
+    /**
+     * Loads ordered capture links from `review_capture`. The write path stores
+     * links transactionally with content, so reads never parse stored HTML.
+     */
+    private async loadReviewCaptureIdsByReview(
+        reviews: readonly Pick<Review, "id" | "content">[],
+        manager: EntityManager = this.reviewsRepository.manager,
+    ): Promise<Map<string, string[]>> {
+        const idsByReview = new Map<string, string[]>();
+        const candidateIds: string[] = [];
+        for (const review of reviews) {
+            if (!review.content?.includes("data-review-captures")) continue;
+            idsByReview.set(review.id, []);
+            candidateIds.push(review.id);
+        }
+        if (candidateIds.length === 0 || !manager) return idsByReview;
+        const linkRepository = manager.getRepository?.(ReviewCapture);
+        if (!linkRepository?.find) return idsByReview;
+        const links = await linkRepository.find({
+            select: { reviewId: true, captureId: true, position: true },
+            where: { reviewId: In(candidateIds) },
+            order: { position: "ASC" },
+        });
+        for (const link of links) {
+            const ids = idsByReview.get(link.reviewId);
+            if (ids) ids.push(link.captureId);
+        }
+        return idsByReview;
+    }
+
+    /**
+     * Attaches ready captures linked to reviews plus the state of linked
+     * captures still processing (or failed), filtered by what `viewerUserId`
+     * may see (owners also get private/followers captures). Hydrated once for
+     * the whole batch so list reads stay constant in queries.
+     */
+    private async hydrateReviewCaptures(
+        reviews: Review[],
+        viewerUserId?: string,
+    ): Promise<void> {
+        if (reviews.length === 0) return;
+        const idsByReview = await this.loadReviewCaptureIdsByReview(reviews);
+        if (idsByReview.size === 0) return;
+        if (!this.capturesService) {
+            for (const review of reviews) {
+                if (idsByReview.has(review.id)) {
+                    review.captures = [];
+                    review.captureStatuses = [];
+                }
+            }
+            return;
+        }
+        const referencedIds = new Map<string, string>();
+        for (const ids of idsByReview.values()) {
+            for (const captureId of ids) {
+                const key = captureId.toLowerCase();
+                if (!referencedIds.has(key)) {
+                    referencedIds.set(key, captureId);
+                }
+            }
+        }
+        const captureRepository =
+            this.reviewsRepository.manager?.getRepository?.(Capture);
+        const captures: Capture[] =
+            captureRepository && referencedIds.size > 0
+                ? await captureRepository.find({
+                      where: { id: In([...referencedIds.values()]) },
+                  })
+                : [];
+        const captureById = new Map<string, Capture>();
+        for (const capture of captures) {
+            captureById.set(capture.id.toLowerCase(), capture);
+        }
+
+        // Only fetch follows in one batch when a visible followers-only capture exists.
+        const followerAuthorIds = new Set<string>();
+        for (const review of reviews) {
+            const ids = idsByReview.get(review.id);
+            if (!ids || ids.length === 0) continue;
+            const isOwner = Boolean(
+                viewerUserId && viewerUserId === review.profileUserId,
+            );
+            if (isOwner) continue;
+            for (const captureId of ids) {
+                const capture = captureById.get(captureId.toLowerCase());
+                if (!capture) continue;
+                if (capture.profileUserId !== review.profileUserId) continue;
+                if (capture.visibility === CaptureVisibility.FOLLOWERS) {
+                    followerAuthorIds.add(review.profileUserId);
+                }
+            }
+        }
+        const followedUserIds =
+            viewerUserId && followerAuthorIds.size > 0
+                ? await this.capturesService.findFollowedUserIds(viewerUserId, [
+                      ...followerAuthorIds,
+                  ])
+                : new Set<string>();
+
+        const eligibleByReview = new Map<string, Capture[]>();
+        const eligibleById = new Map<string, Capture>();
+        const statusesByReview = new Map<string, ReviewCaptureStatusDto[]>();
+        for (const review of reviews) {
+            const ids = idsByReview.get(review.id);
+            if (!ids) continue;
+            const isOwner = Boolean(
+                viewerUserId && viewerUserId === review.profileUserId,
+            );
+            const isFollower =
+                !isOwner && followedUserIds.has(review.profileUserId);
+            const allowedById = new Map<string, Capture>();
+            const statuses: ReviewCaptureStatusDto[] = [];
+            for (const captureId of ids) {
+                const capture = captureById.get(captureId.toLowerCase());
+                if (!capture) continue;
+                if (capture.profileUserId !== review.profileUserId) continue;
+                if (
+                    !isOwner &&
+                    !isCaptureVisibleToViewer(capture, viewerUserId, isFollower)
+                ) {
+                    continue;
+                }
+                if (
+                    capture.processingStatus === CaptureProcessingStatus.READY
+                ) {
+                    allowedById.set(capture.id.toLowerCase(), capture);
+                    eligibleById.set(capture.id.toLowerCase(), capture);
+                } else if (
+                    capture.processingStatus ===
+                        CaptureProcessingStatus.PROCESSING ||
+                    capture.processingStatus === CaptureProcessingStatus.FAILED
+                ) {
+                    statuses.push({
+                        id: capture.id,
+                        processingStatus:
+                            capture.processingStatus ===
+                            CaptureProcessingStatus.PROCESSING
+                                ? "processing"
+                                : "failed",
+                    });
+                }
+            }
+            eligibleByReview.set(
+                review.id,
+                mapOrderedReviewCaptures(ids, allowedById),
+            );
+            statusesByReview.set(review.id, statuses);
+        }
+        if (eligibleById.size === 0) {
+            for (const review of reviews) {
+                if (idsByReview.has(review.id)) {
+                    review.captures = [];
+                    review.captureStatuses =
+                        statusesByReview.get(review.id) ?? [];
+                }
+            }
+            return;
+        }
+        const hydrated = await this.capturesService.hydrateCaptures(
+            [...eligibleById.values()],
+            viewerUserId,
+        );
+        const hydratedById = new Map(
+            hydrated.map((capture) => [capture.id.toLowerCase(), capture]),
+        );
+        for (const review of reviews) {
+            if (!idsByReview.has(review.id)) continue;
+            const eligible = eligibleByReview.get(review.id) ?? [];
+            review.captures = eligible
+                .map((capture) => hydratedById.get(capture.id.toLowerCase()))
+                .filter((capture): capture is CaptureResponseDto =>
+                    Boolean(capture),
+                );
+            review.captureStatuses = statusesByReview.get(review.id) ?? [];
+        }
+    }
+
+    /**
+     * Single review read. `viewerUserId` is the authenticated caller (if any):
+     * the author gets the editor shape (all ready own captures, owner metadata),
+     * everyone else only sees captures visible to their relationship (public
+     * always, followers when following, private never) hydrated as that viewer.
+     */
+    async findOneByUserIdAndGameId(
+        userId: string,
+        gameId: number,
+        viewerUserId?: string,
+    ) {
         const review = await this.reviewsRepository.findOne({
             where: {
                 game: {
@@ -150,12 +378,28 @@ export class ReviewsService {
             },
             relations: this.relations,
         });
+        if (!review) return review;
+        await this.hydrateReviewCaptures([review], viewerUserId);
         return review;
     }
 
-    async findAllByUserId(userId: string, dto?: FindReviewDto) {
+    /** Public single review read with viewer-filtered captures. */
+    async findOneByIdForViewer(id: string, viewerUserId?: string) {
+        const review = await this.findOneById(id);
+        if (!review) {
+            throw new HttpException("", HttpStatus.NOT_FOUND);
+        }
+        await this.hydrateReviewCaptures([review], viewerUserId);
+        return review;
+    }
+
+    async findAllByUserId(
+        userId: string,
+        dto?: FindReviewDto,
+        viewerUserId?: string,
+    ) {
         const findOptions = buildBaseFindOptions(dto);
-        return await this.reviewsRepository.findAndCount({
+        const result = await this.reviewsRepository.findAndCount({
             ...findOptions,
             where: {
                 profile: {
@@ -164,6 +408,8 @@ export class ReviewsService {
             },
             relations: this.relations,
         });
+        await this.hydrateReviewCaptures(result[0], viewerUserId);
+        return result;
     }
 
     async countCreatedAfter(userId: string, sinceDate: Date): Promise<number> {
@@ -175,9 +421,13 @@ export class ReviewsService {
         });
     }
 
-    async findAllByGameId(gameId: number, dto?: FindReviewDto) {
+    async findAllByGameId(
+        gameId: number,
+        dto?: FindReviewDto,
+        viewerUserId?: string,
+    ) {
         const findOptions = buildBaseFindOptions(dto);
-        return await this.reviewsRepository.findAndCount({
+        const result = await this.reviewsRepository.findAndCount({
             ...findOptions,
             where: {
                 game: {
@@ -186,6 +436,8 @@ export class ReviewsService {
             },
             relations: this.relations,
         });
+        await this.hydrateReviewCaptures(result[0], viewerUserId);
+        return result;
     }
 
     async findAllByUserIdAndGameIds(userId: string, gameIds: number[]) {
@@ -198,13 +450,15 @@ export class ReviewsService {
         });
     }
 
-    async findAllByIdIn(ids: string[]) {
-        return await this.reviewsRepository.find({
+    async findAllByIdIn(ids: string[], viewerUserId?: string) {
+        const reviews = await this.reviewsRepository.find({
             where: {
                 id: In(ids),
             },
             relations: this.relations,
         });
+        await this.hydrateReviewCaptures(reviews, viewerUserId);
+        return reviews;
     }
 
     private getReviewsScoreDistribution(
@@ -263,23 +517,66 @@ export class ReviewsService {
     }
 
     async createOrUpdate(userId: string, createReviewDto: CreateReviewDto) {
+        const captureIds = validateReviewCaptureBlocks(createReviewDto.content);
+        const content = sanitizeReviewHtml(createReviewDto.content);
+        const sanitizedCaptureIds = validateReviewCaptureBlocks(content);
+        const markersPreserved =
+            captureIds.length === sanitizedCaptureIds.length &&
+            captureIds.every(
+                (captureId, index) =>
+                    captureId.toLowerCase() ===
+                    sanitizedCaptureIds[index].toLowerCase(),
+            );
+        if (!markersPreserved) {
+            throw new BadRequestException(
+                "Review capture markers could not be safely preserved.",
+            );
+        }
         const collectionEntry =
             await this.collectionsEntriesService.findOneByUserIdAndGameIdOrFail(
                 userId,
                 createReviewDto.gameId,
             );
 
-        const possibleExistingReview = await this.findOneByUserIdAndGameId(
+        const possibleExistingReview = await this.findRawByUserIdAndGameId(
             userId,
             createReviewDto.gameId,
         );
 
         if (possibleExistingReview) {
-            // Only user-editable columns; a loaded relation would break .update().
-            await this.reviewsRepository.update(possibleExistingReview.id, {
-                content: createReviewDto.content,
-                rating: createReviewDto.rating,
-            });
+            const previousHadMarkers = hasReviewCaptureMarkers(
+                possibleExistingReview.content,
+            );
+            if (captureIds.length > 0 || previousHadMarkers) {
+                await this.reviewsRepository.manager.transaction(
+                    async (manager) => {
+                        const linkedCaptures =
+                            await this.resolveReviewCapturesForSave(
+                                manager,
+                                userId,
+                                captureIds,
+                            );
+                        // Only user-editable columns; a loaded relation would break .update().
+                        await manager
+                            .getRepository(Review)
+                            .update(possibleExistingReview.id, {
+                                content,
+                                rating: createReviewDto.rating,
+                            });
+                        await this.applyReviewCaptureLinks(
+                            manager,
+                            possibleExistingReview.id,
+                            linkedCaptures,
+                        );
+                    },
+                );
+            } else {
+                // Only user-editable columns; a loaded relation would break .update().
+                await this.reviewsRepository.update(possibleExistingReview.id, {
+                    content,
+                    rating: createReviewDto.rating,
+                });
+            }
             void this.contentTranslationQueue.enqueue(
                 ContentTranslationSourceType.REVIEW,
                 possibleExistingReview.id,
@@ -291,7 +588,7 @@ export class ReviewsService {
 
         // Explicit fields: the DTO keeps unknown body keys (e.g. another review's id) that save() would honor.
         const reviewEntity = this.reviewsRepository.create({
-            content: createReviewDto.content,
+            content,
             rating: createReviewDto.rating,
             gameId: createReviewDto.gameId,
             game: {
@@ -305,6 +602,14 @@ export class ReviewsService {
 
         const insertedEntry = await this.reviewsRepository.manager.transaction(
             async (manager) => {
+                const linkedCaptures =
+                    captureIds.length > 0
+                        ? await this.resolveReviewCapturesForSave(
+                              manager,
+                              userId,
+                              captureIds,
+                          )
+                        : [];
                 reviewEntity.statisticsTargetId = await createStatisticsTarget(
                     manager,
                     StatisticsSourceType.REVIEW,
@@ -312,6 +617,13 @@ export class ReviewsService {
                 const review = await manager
                     .getRepository(Review)
                     .save(reviewEntity);
+                if (captureIds.length > 0) {
+                    await this.applyReviewCaptureLinks(
+                        manager,
+                        review.id,
+                        linkedCaptures,
+                    );
+                }
                 const history = await manager
                     .createQueryBuilder()
                     .insert()
@@ -352,6 +664,63 @@ export class ReviewsService {
             userId,
             metric: "reviews_written",
         });
+    }
+
+    private async resolveReviewCapturesForSave(
+        manager: EntityManager,
+        userId: string,
+        captureIds: string[],
+    ): Promise<Capture[]> {
+        if (captureIds.length === 0) return [];
+        const captures = await manager.getRepository(Capture).find({
+            where: { id: In(captureIds) },
+        });
+        const eligibleById = new Map<string, Capture>();
+        for (const capture of captures) {
+            if (capture.profileUserId !== userId) {
+                throw new BadRequestException(
+                    "Review captures must belong to the review author.",
+                );
+            }
+            if (
+                capture.processingStatus !== CaptureProcessingStatus.READY &&
+                capture.processingStatus !== CaptureProcessingStatus.PROCESSING
+            ) {
+                continue;
+            }
+            eligibleById.set(capture.id.toLowerCase(), capture);
+        }
+        return mapOrderedReviewCaptures(captureIds, eligibleById);
+    }
+
+    private async applyReviewCaptureLinks(
+        manager: EntityManager,
+        reviewId: string,
+        linkedCaptures: Capture[],
+    ): Promise<void> {
+        const reviewCaptureRepository = manager.getRepository(ReviewCapture);
+        await reviewCaptureRepository.delete({ reviewId });
+        if (linkedCaptures.length > 0) {
+            const rows = linkedCaptures.map((capture, position) =>
+                reviewCaptureRepository.create({
+                    reviewId,
+                    captureId: capture.id,
+                    position,
+                }),
+            );
+            await reviewCaptureRepository.save(rows);
+        }
+        const toPromote = linkedCaptures.filter(
+            (capture) => capture.visibility !== CaptureVisibility.PUBLIC,
+        );
+        if (toPromote.length > 0) {
+            await manager
+                .getRepository(Capture)
+                .update(
+                    { id: In(toPromote.map((capture) => capture.id)) },
+                    { visibility: CaptureVisibility.PUBLIC },
+                );
+        }
     }
 
     private mapFeedGame(
@@ -643,6 +1012,118 @@ export class ReviewsService {
         return { commentsByReviewId, totalsByTargetId, statesByTargetId };
     }
 
+    private async hydrateFeedReviewCaptures(
+        reviews: Review[],
+        viewerUserId: string | undefined,
+        manager: EntityManager,
+    ): Promise<
+        Map<
+            string,
+            {
+                captures: CaptureResponseDto[];
+                captureStatuses: ReviewCaptureStatusDto[];
+            }
+        >
+    > {
+        const capturesByReview = new Map<
+            string,
+            {
+                captures: CaptureResponseDto[];
+                captureStatuses: ReviewCaptureStatusDto[];
+            }
+        >();
+        if (!this.capturesService || reviews.length === 0) {
+            return capturesByReview;
+        }
+        const captureIdsByReview = await this.loadReviewCaptureIdsByReview(
+            reviews,
+            manager,
+        );
+        if (captureIdsByReview.size === 0) return capturesByReview;
+        const referencedCaptureIds = new Map<string, string>();
+        for (const ids of captureIdsByReview.values()) {
+            for (const captureId of ids) {
+                const key = captureId.toLowerCase();
+                if (!referencedCaptureIds.has(key)) {
+                    referencedCaptureIds.set(key, captureId);
+                }
+            }
+        }
+        if (referencedCaptureIds.size === 0) return capturesByReview;
+        const captureRepository = manager.getRepository(Capture);
+        const captures = await captureRepository.find({
+            where: { id: In([...referencedCaptureIds.values()]) },
+        });
+        const captureById = new Map<string, Capture>();
+        for (const capture of captures) {
+            captureById.set(capture.id.toLowerCase(), capture);
+        }
+        const eligibleByReview = new Map<string, Capture[]>();
+        const eligibleById = new Map<string, Capture>();
+        const statusesByReview = new Map<string, ReviewCaptureStatusDto[]>();
+        for (const review of reviews) {
+            const ids = captureIdsByReview.get(review.id);
+            if (!ids) continue;
+            const allowedById = new Map<string, Capture>();
+            const statuses: ReviewCaptureStatusDto[] = [];
+            for (const captureId of ids) {
+                const capture = captureById.get(captureId.toLowerCase());
+                if (!capture) continue;
+                if (capture.profileUserId !== review.profileUserId) continue;
+                if (capture.visibility !== CaptureVisibility.PUBLIC) continue;
+                if (
+                    capture.processingStatus === CaptureProcessingStatus.READY
+                ) {
+                    allowedById.set(capture.id.toLowerCase(), capture);
+                    eligibleById.set(capture.id.toLowerCase(), capture);
+                } else if (
+                    capture.processingStatus ===
+                        CaptureProcessingStatus.PROCESSING ||
+                    capture.processingStatus === CaptureProcessingStatus.FAILED
+                ) {
+                    statuses.push({
+                        id: capture.id,
+                        processingStatus:
+                            capture.processingStatus ===
+                            CaptureProcessingStatus.PROCESSING
+                                ? "processing"
+                                : "failed",
+                    });
+                }
+            }
+            eligibleByReview.set(
+                review.id,
+                mapOrderedReviewCaptures(ids, allowedById),
+            );
+            statusesByReview.set(review.id, statuses);
+        }
+        const hydratedById = new Map<string, CaptureResponseDto>();
+        if (eligibleById.size > 0) {
+            const hydrated = await this.capturesService.hydrateCaptures(
+                [...eligibleById.values()],
+                viewerUserId,
+            );
+            for (const capture of hydrated) {
+                hydratedById.set(capture.id.toLowerCase(), capture);
+            }
+        }
+        for (const review of reviews) {
+            if (!captureIdsByReview.has(review.id)) continue;
+            const eligible = eligibleByReview.get(review.id) ?? [];
+            capturesByReview.set(review.id, {
+                captures: eligible
+                    .map((capture) =>
+                        hydratedById.get(capture.id.toLowerCase()),
+                    )
+                    .filter((capture): capture is CaptureResponseDto =>
+                        Boolean(capture),
+                    ),
+                captureStatuses: statusesByReview.get(review.id) ?? [],
+            });
+        }
+        return capturesByReview;
+    }
+
     private async hydrateFeedItems(
         reviews: Review[],
         viewerUserId?: string,
@@ -691,6 +1172,7 @@ export class ReviewsService {
             viewerEntryPlatformRows,
             viewerEntryCollectionRows,
             ownReviewRows,
+            capturesByReview,
         ] = await Promise.all([
             this.resolveFeedAuthorContexts(reviews, viewerUserId),
             this.loadFeedStatistics(reviewIds, targetIds, viewerUserId),
@@ -865,6 +1347,7 @@ export class ReviewsService {
                       [viewerUserId, gameIds],
                   )
                 : Promise.resolve([]),
+            this.hydrateFeedReviewCaptures(reviews, viewerUserId, manager),
         ]);
 
         const gameMetaById = new Map<number, ReviewFeedFocusDto["game"]>();
@@ -1124,6 +1607,9 @@ export class ReviewsService {
                         : null,
                 statistics: statisticsDto,
                 focus,
+                captures: capturesByReview.get(review.id)?.captures ?? [],
+                captureStatuses:
+                    capturesByReview.get(review.id)?.captureStatuses ?? [],
             };
         });
     }
