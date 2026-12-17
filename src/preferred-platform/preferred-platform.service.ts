@@ -13,7 +13,7 @@ const toDto = (entity: PreferredPlatform): PreferredPlatformDto => {
     return {
         ...entity,
         iconName: getIconNameForPlatformAbbreviation(
-            entity.platform.abbreviation,
+            entity.platform.abbreviation || entity.platform.name,
         ),
     };
 };

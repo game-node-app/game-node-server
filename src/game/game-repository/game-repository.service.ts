@@ -587,7 +587,7 @@ export class GameRepositoryService {
         });
         if (platforms.length === 0) return [];
         const platformAbbreviations = platforms.map(
-            (platform) => platform.abbreviation,
+            (platform) => platform.abbreviation || platform.name,
         );
         return getIconNamesForPlatformAbbreviations(platformAbbreviations);
     }

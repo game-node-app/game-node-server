@@ -230,7 +230,7 @@ export function transformRecapPlatforms(entity: Partial<YearRecapDto>) {
             pg.platform = {
                 ...pg.platform,
                 iconName: getIconNameForPlatformAbbreviation(
-                    pg.platform.abbreviation,
+                    pg.platform.abbreviation || pg.platform.name,
                 ),
             };
         });

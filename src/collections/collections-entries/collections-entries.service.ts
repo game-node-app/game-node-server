@@ -1391,7 +1391,7 @@ export class CollectionsEntriesService {
         const ownedPlatforms = entry.ownedPlatforms;
         if (ownedPlatforms.length === 0) return [];
         const abbreviations = ownedPlatforms.map(
-            (platform) => platform.abbreviation,
+            (platform) => platform.abbreviation || platform.name,
         );
         return getIconNamesForPlatformAbbreviations(abbreviations);
     }
