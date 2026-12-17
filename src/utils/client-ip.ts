@@ -1,14 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import { BlockList, isIP } from "node:net";
 
-/** Our own servers (the web app's SSR), which call the API on behalf of every visitor from one IP. */
-const TRUSTED_FORWARDER_IPS = new Set(
-    (process.env.TRUSTED_FORWARDER_IPS ?? "")
-        .split(",")
-        .map((ip) => ip.trim())
-        .filter(Boolean),
-);
-
 /** How many clients' worth of limits a trusted forwarder gets. */
 export const TRUSTED_FORWARDER_MULTIPLIER = 10;
 
@@ -37,15 +29,35 @@ const CLOUDFLARE_RANGES = [
     "2a06:98c0::/29",
     "2c0f:f248::/32",
 ];
-const CLOUDFLARE = new BlockList();
-for (const range of CLOUDFLARE_RANGES) {
-    const [network, prefix] = range.split("/");
-    CLOUDFLARE.addSubnet(
-        network,
-        Number(prefix),
-        isIP(network) === 6 ? "ipv6" : "ipv4",
-    );
+/** Accepts exact IPs and CIDR ranges; malformed entries are ignored. */
+export function parseIpList(entries: string[]): BlockList {
+    const list = new BlockList();
+    for (const entry of entries) {
+        const [address, prefix] = entry.trim().split("/");
+        const version = isIP(address);
+        if (!version) continue;
+        const family = version === 6 ? "ipv6" : "ipv4";
+        if (prefix === undefined) {
+            list.addAddress(address, family);
+            continue;
+        }
+        const length = Number(prefix);
+        if (
+            Number.isInteger(length) &&
+            length >= 0 &&
+            length <= (version === 6 ? 128 : 32)
+        )
+            list.addSubnet(address, length, family);
+    }
+    return list;
 }
+
+const CLOUDFLARE = parseIpList(CLOUDFLARE_RANGES);
+
+/** Our own servers (the web app's SSR), which call the API on behalf of every visitor from one IP. */
+const TRUSTED_FORWARDERS = parseIpList(
+    (process.env.TRUSTED_FORWARDER_IPS ?? "").split(","),
+);
 
 /** Who opened the connection to Traefik, which sets x-real-ip and overwrites any value the client sent. */
 function peerIp(req: Request): string | undefined {
@@ -85,5 +97,10 @@ export function clientIp(req: Request): string {
 }
 
 export function isTrustedForwarder(req: Request): boolean {
-    return TRUSTED_FORWARDER_IPS.has(clientIp(req));
+    const ip = clientIp(req);
+    const version = isIP(ip);
+    return (
+        version !== 0 &&
+        TRUSTED_FORWARDERS.check(ip, version === 6 ? "ipv6" : "ipv4")
+    );
 }
