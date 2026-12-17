@@ -1123,15 +1123,30 @@ describe("ProfileService", () => {
                 expect(profileRepository.exists).not.toHaveBeenCalled();
             });
 
+            it("accepts a three-character username", async () => {
+                const { service } = fixtureFor({});
+
+                await expect(
+                    service.checkSlugAvailability("user-1", "abc"),
+                ).resolves.toEqual({
+                    available: true,
+                    slug: "abc",
+                    reason: null,
+                });
+            });
+
             it("counts a surrogate pair as one character like the update DTO", async () => {
                 const { service } = fixtureFor({});
 
                 await expect(
-                    service.checkSlugAvailability("user-1", "ab😀"),
+                    service.checkSlugAvailability("user-1", "a😀"),
                 ).resolves.toMatchObject({
                     available: false,
                     reason: "invalid",
                 });
+                await expect(
+                    service.checkSlugAvailability("user-1", "ab😀"),
+                ).resolves.toMatchObject({ available: true, reason: null });
                 await expect(
                     service.checkSlugAvailability(
                         "user-1",
