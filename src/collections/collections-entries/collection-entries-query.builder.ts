@@ -89,7 +89,8 @@ export function buildCollectionEntriesQuery(
     addSearch(query, dto.search);
 
     // Default content types always narrow, even in `match=any` mode (spec: Filters).
-    if (isDefaultGameFilter(dto.gameFilters)) {
+    // Favorites list every favorited game, including DLCs and other add-ons.
+    if (scope.type !== "favorites" && isDefaultGameFilter(dto.gameFilters)) {
         query.andWhere("g.category IN (:...defaultGameCategories)", {
             defaultGameCategories: DEFAULT_GAME_FILTER_CATEGORIES,
         });
@@ -256,7 +257,11 @@ export function buildCollectionEntriesQuery(
         addGroup(`(${addedParts.join(" AND ")})`, addedParams);
     }
 
-    if (dto.gameFilters && !isDefaultGameFilter(dto.gameFilters)) {
+    if (
+        scope.type !== "favorites" &&
+        dto.gameFilters &&
+        !isDefaultGameFilter(dto.gameFilters)
+    ) {
         const gameParts: string[] = [];
         const gameParams: ObjectLiteral = {};
         // A bracket filter like gameFilters[category]=1 arrives as a scalar.
