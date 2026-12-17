@@ -7,11 +7,14 @@ import {
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { Game } from "./entities/game.entity";
-import { DataSource, In, Repository } from "typeorm";
+import { DataSource, EntityNotFoundError, In, Repository } from "typeorm";
+import { GameArtwork } from "./entities/game-artwork.entity";
 import { GameGenre } from "./entities/game-genre.entity";
+import { GameInvolvedCompany } from "./entities/game-involved-company.entity";
 import { GameMode } from "./entities/game-mode.entity";
 import { GamePlatform } from "./entities/game-platform.entity";
 import { GamePlayerPerspective } from "./entities/game-player-perspective.entity";
+import { GameScreenshot } from "./entities/game-screenshot.entity";
 import { GameTheme } from "./entities/game-theme.entity";
 import { GameRepositoryFindAllDto } from "./dto/game-repository-find-all.dto";
 import { buildBaseFindOptions } from "../../utils/buildBaseFindOptions";
@@ -58,6 +61,97 @@ const PUBLIC_GAME_RESOURCES = {
 } as const;
 
 export type GamePublicResource = keyof typeof PUBLIC_GAME_RESOURCES;
+
+const STATIC_RESOURCE_TTL_MS = minutes(15);
+
+// Join tables for the tiny IGDB lookup tables (~276 rows total); each branch uses a covering index on gameId.
+const STATIC_GAME_RELATION_TABLES: Record<
+    GamePublicResource,
+    readonly [table: string, targetCol: string]
+> = {
+    genres: ["game_genres_game_genre", "gameGenreId"],
+    gameModes: ["game_game_modes_game_mode", "gameModeId"],
+    themes: ["game_themes_game_theme", "gameThemeId"],
+    platforms: ["game_platform_games_game", "gamePlatformId"],
+    playerPerspectives: [
+        "game_player_perspectives_game_player_perspective",
+        "gamePlayerPerspectiveId",
+    ],
+};
+
+type FastRelationsPlan = {
+    cover: boolean;
+    screenshots: boolean;
+    artworks: boolean;
+    staticRelations: GamePublicResource[];
+    involvedCompanies: boolean;
+    involvedCompaniesCompany: boolean;
+};
+
+/**
+ * Matches relation shapes we can hydrate in 1-5 indexed queries instead of TypeORM's
+ * 2-queries-per-relation `query` strategy; anything else falls back to TypeORM.
+ */
+function parseFastRelations(
+    relations?: FindOptionsRelations<Game>,
+): FastRelationsPlan | null {
+    if (relations == undefined) {
+        return {
+            cover: false,
+            screenshots: false,
+            artworks: false,
+            staticRelations: [],
+            involvedCompanies: false,
+            involvedCompaniesCompany: false,
+        };
+    }
+    if (typeof relations !== "object" || Array.isArray(relations)) return null;
+
+    const plan: FastRelationsPlan = {
+        cover: false,
+        screenshots: false,
+        artworks: false,
+        staticRelations: [],
+        involvedCompanies: false,
+        involvedCompaniesCompany: false,
+    };
+
+    for (const [key, value] of Object.entries(relations)) {
+        if (value === false || value === undefined) continue;
+        if (key === "cover" || key === "screenshots" || key === "artworks") {
+            if (value !== true) return null;
+            plan[key] = true;
+        } else if (Object.hasOwn(STATIC_GAME_RELATION_TABLES, key)) {
+            if (value !== true) return null;
+            plan.staticRelations.push(key as GamePublicResource);
+        } else if (key === "involvedCompanies") {
+            if (value === true) {
+                plan.involvedCompanies = true;
+            } else if (
+                typeof value === "object" &&
+                value !== null &&
+                !Array.isArray(value)
+            ) {
+                plan.involvedCompanies = true;
+                for (const [nestedKey, nestedValue] of Object.entries(value)) {
+                    if (nestedValue === false || nestedValue === undefined)
+                        continue;
+                    if (nestedKey === "company" && nestedValue === true) {
+                        plan.involvedCompaniesCompany = true;
+                    } else {
+                        return null;
+                    }
+                }
+            } else {
+                return null;
+            }
+        } else {
+            return null;
+        }
+    }
+
+    return plan;
+}
 
 const RELEASE_COLLECTION_CATEGORIES = [
     EGameCategory.Main,
@@ -142,6 +236,14 @@ const COLLECTION_PLATFORM_FIELDS = ["id", "name", "abbreviation"].map(
 @Injectable()
 export class GameRepositoryService {
     private readonly logger = new Logger(GameRepositoryService.name);
+    private readonly staticResourceCache = new Map<
+        GamePublicResource,
+        { byId: Map<number, any>; expiresAt: number }
+    >();
+    private readonly staticResourceLoads = new Map<
+        GamePublicResource,
+        Promise<Map<number, any>>
+    >();
 
     /**
      * @param dataSource
@@ -168,13 +270,19 @@ export class GameRepositoryService {
         // The copy keeps callers from mutating an object still referenced by an in-memory cache.
         if (cached[0]) return { ...cached[0] };
 
-        const game = await this.gameRepository.findOneOrFail({
-            where: {
-                id,
-            },
-            relations: dto?.relations,
-            relationLoadStrategy: getRelationLoadStrategy(dto?.relations),
-        });
+        const fastPlan = parseFastRelations(dto?.relations);
+        const game = fastPlan
+            ? (await this.loadGamesByIdsFast([id], fastPlan))[0]
+            : await this.gameRepository.findOneOrFail({
+                  where: {
+                      id,
+                  },
+                  relations: dto?.relations,
+                  relationLoadStrategy: getRelationLoadStrategy(dto?.relations),
+              });
+        if (!game) {
+            throw new EntityNotFoundError(Game, { where: { id } });
+        }
         this.writeCachedGames([game], dto?.relations);
         return game;
     }
@@ -252,13 +360,18 @@ export class GameRepositoryService {
         });
 
         if (missedIds.length > 0) {
-            const missedGames = await this.gameRepository.find({
-                where: {
-                    id: In(missedIds),
-                },
-                relations: dto.relations,
-                relationLoadStrategy: getRelationLoadStrategy(dto.relations),
-            });
+            const fastPlan = parseFastRelations(dto.relations);
+            const missedGames = fastPlan
+                ? await this.loadGamesByIdsFast(missedIds, fastPlan)
+                : await this.gameRepository.find({
+                      where: {
+                          id: In(missedIds),
+                      },
+                      relations: dto.relations,
+                      relationLoadStrategy: getRelationLoadStrategy(
+                          dto.relations,
+                      ),
+                  });
 
             for (const game of missedGames) {
                 gamesById.set(game.id, game);
@@ -274,6 +387,261 @@ export class GameRepositoryService {
         }
 
         return this.reOrderByIds(gameIds, Array.from(gamesById.values()));
+    }
+
+    /**
+     * Loads games and their common detail-page relations in one parallel round-trip:
+     * 1 query for game (+ 1:1 cover), 1 UNION ALL over covering join indexes for static
+     * lookup tables, and 1 query each for screenshots, artworks, and involvedCompanies.
+     */
+    private async loadGamesByIdsFast(
+        ids: number[],
+        plan: FastRelationsPlan,
+    ): Promise<Game[]> {
+        if (ids.length === 0) return [];
+        const single = ids.length === 1;
+        const prefix = this.dataSource?.options?.entityPrefix ?? "";
+
+        const gameQuery = this.gameRepository.createQueryBuilder("game");
+        if (plan.cover) {
+            gameQuery.leftJoinAndSelect("game.cover", "cover");
+        }
+        if (single) {
+            gameQuery.where("game.id = :id", { id: ids[0] });
+        } else {
+            gameQuery.where("game.id IN (:...ids)", { ids });
+        }
+
+        const [
+            games,
+            staticEdges,
+            initialStaticMaps,
+            screenshotsByGame,
+            artworksByGame,
+            involvedByGame,
+        ] = await Promise.all([
+            gameQuery.getMany(),
+            plan.staticRelations.length > 0
+                ? this.loadStaticRelationEdges(
+                      ids,
+                      plan.staticRelations,
+                      prefix,
+                  )
+                : null,
+            plan.staticRelations.length > 0
+                ? Promise.all(
+                      plan.staticRelations.map(
+                          async (relation) =>
+                              [
+                                  relation,
+                                  await this.getStaticResourceMap(relation),
+                              ] as const,
+                      ),
+                  )
+                : null,
+            plan.screenshots
+                ? this.loadGameImagesByGameIds(GameScreenshot, ids)
+                : null,
+            plan.artworks
+                ? this.loadGameImagesByGameIds(GameArtwork, ids)
+                : null,
+            plan.involvedCompanies
+                ? this.loadInvolvedCompaniesByGameIds(
+                      ids,
+                      plan.involvedCompaniesCompany,
+                      prefix,
+                  )
+                : null,
+        ]);
+
+        if (games.length === 0) return [];
+
+        let staticBuckets: Map<GamePublicResource, Map<number, any[]>> | null =
+            null;
+        if (staticEdges && initialStaticMaps) {
+            const maps = new Map<GamePublicResource, Map<number, any>>(
+                initialStaticMaps,
+            );
+            // Reload a lookup table once if IGDB sync just added a new id since the last cache fill.
+            const stale = new Set<GamePublicResource>();
+            for (const edge of staticEdges) {
+                if (!maps.get(edge.relation)?.has(Number(edge.targetId))) {
+                    stale.add(edge.relation);
+                }
+            }
+            if (stale.size > 0) {
+                await Promise.all(
+                    [...stale].map(async (relation) => {
+                        maps.set(
+                            relation,
+                            await this.getStaticResourceMap(relation, true),
+                        );
+                    }),
+                );
+            }
+
+            staticBuckets = new Map();
+            for (const edge of staticEdges) {
+                const entity = maps
+                    .get(edge.relation)
+                    ?.get(Number(edge.targetId));
+                if (!entity) continue;
+                let byGame = staticBuckets.get(edge.relation);
+                if (!byGame) {
+                    byGame = new Map();
+                    staticBuckets.set(edge.relation, byGame);
+                }
+                const gameId = Number(edge.gameId);
+                const list = byGame.get(gameId);
+                if (list) list.push(entity);
+                else byGame.set(gameId, [entity]);
+            }
+        }
+
+        for (const game of games) {
+            const gameId = Number(game.id);
+            if (plan.screenshots) {
+                game.screenshots = screenshotsByGame!.get(gameId) ?? [];
+            }
+            if (plan.artworks) {
+                game.artworks = artworksByGame!.get(gameId) ?? [];
+            }
+            if (plan.involvedCompanies) {
+                game.involvedCompanies = involvedByGame!.get(gameId) ?? [];
+            }
+            if (staticBuckets) {
+                for (const relation of plan.staticRelations) {
+                    (game as Record<string, any>)[relation] =
+                        staticBuckets.get(relation)?.get(gameId) ?? [];
+                }
+            }
+        }
+
+        return games;
+    }
+
+    private async loadStaticRelationEdges(
+        ids: number[],
+        relations: GamePublicResource[],
+        prefix: string,
+    ): Promise<
+        Array<{
+            relation: GamePublicResource;
+            gameId: number | string;
+            targetId: number | string;
+        }>
+    > {
+        const placeholders = ids.map(() => "?").join(", ");
+        const sql = relations
+            .map((relation) => {
+                const [table, targetCol] =
+                    STATIC_GAME_RELATION_TABLES[relation];
+                return `SELECT '${relation}' AS relation, gameId, ${targetCol} AS targetId FROM ${prefix}${table} WHERE gameId IN (${placeholders})`;
+            })
+            .join(" UNION ALL ");
+        const params = relations.flatMap(() => ids);
+        return this.dataSource.query(sql, params);
+    }
+
+    private async getStaticResourceMap(
+        resource: GamePublicResource,
+        forceRefresh = false,
+    ): Promise<Map<number, any>> {
+        const now = Date.now();
+        if (!forceRefresh) {
+            const cached = this.staticResourceCache.get(resource);
+            if (cached && cached.expiresAt > now) return cached.byId;
+            const inFlight = this.staticResourceLoads.get(resource);
+            if (inFlight) return inFlight;
+        }
+
+        const load = this.dataSource
+            .getRepository(PUBLIC_GAME_RESOURCES[resource])
+            .find()
+            .then((rows: Array<{ id: number | string }>) => {
+                const byId = new Map<number, any>(
+                    rows.map((row) => [Number(row.id), row]),
+                );
+                this.staticResourceCache.set(resource, {
+                    byId,
+                    expiresAt: Date.now() + STATIC_RESOURCE_TTL_MS,
+                });
+                return byId;
+            })
+            .finally(() => {
+                if (this.staticResourceLoads.get(resource) === load) {
+                    this.staticResourceLoads.delete(resource);
+                }
+            });
+
+        this.staticResourceLoads.set(resource, load);
+        return load;
+    }
+
+    private async loadGameImagesByGameIds<
+        T extends GameScreenshot | GameArtwork,
+    >(entity: new () => T, ids: number[]): Promise<Map<number, T[]>> {
+        const qb = this.dataSource
+            .getRepository(entity)
+            .createQueryBuilder("img");
+        if (ids.length === 1) {
+            const items = await qb
+                .where("img.gameId = :id", { id: ids[0] })
+                .getMany();
+            return new Map([[Number(ids[0]), items]]);
+        }
+        const { entities, raw } = await qb
+            .addSelect("img.gameId", "img_gameId")
+            .where("img.gameId IN (:...ids)", { ids })
+            .getRawAndEntities();
+        const byGameId = new Map<number, T[]>();
+        for (let i = 0; i < entities.length; i++) {
+            const gameId = Number(raw[i].img_gameId);
+            const list = byGameId.get(gameId);
+            if (list) list.push(entities[i]);
+            else byGameId.set(gameId, [entities[i]]);
+        }
+        return byGameId;
+    }
+
+    private async loadInvolvedCompaniesByGameIds(
+        ids: number[],
+        includeCompany: boolean,
+        prefix: string,
+    ): Promise<Map<number, GameInvolvedCompany[]>> {
+        const qb = this.dataSource
+            .getRepository(GameInvolvedCompany)
+            .createQueryBuilder("ic")
+            .innerJoin(
+                `${prefix}game_involved_companies_game_involved_company`,
+                "map",
+                "map.gameInvolvedCompanyId = ic.id",
+            );
+        if (includeCompany) {
+            qb.leftJoinAndSelect("ic.company", "company");
+        }
+        if (ids.length === 1) {
+            const items = await qb
+                .where("map.gameId = :id", { id: ids[0] })
+                .getMany();
+            return new Map([[Number(ids[0]), items]]);
+        }
+
+        const { entities, raw } = await qb
+            .addSelect("map.gameId", "map_gameId")
+            .where("map.gameId IN (:...ids)", { ids })
+            .getRawAndEntities();
+        const entityById = new Map(entities.map((ic) => [Number(ic.id), ic]));
+        const byGameId = new Map<number, GameInvolvedCompany[]>();
+        for (const row of raw) {
+            const ic = entityById.get(Number(row.ic_id));
+            if (!ic) continue;
+            const gameId = Number(row.map_gameId);
+            const list = byGameId.get(gameId);
+            if (list) list.push(ic);
+            else byGameId.set(gameId, [ic]);
+        }
+        return byGameId;
     }
 
     /**

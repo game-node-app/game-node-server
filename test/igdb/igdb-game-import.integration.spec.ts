@@ -1,7 +1,7 @@
 import { GameVideo } from "../../src/game/game-repository/entities/game-video.entity";
 import { GameRepositoryService } from "../../src/game/game-repository/game-repository.service";
 import { GameScreenshot } from "../../src/game/game-repository/entities/game-screenshot.entity";
-import { DataSource } from "typeorm";
+import { DataSource, In } from "typeorm";
 import { ConfigService } from "@nestjs/config";
 import { Logger } from "@nestjs/common";
 import { testEnvironment } from "./helpers/test-environment";
@@ -798,5 +798,137 @@ describe("transactional game import on isolated MySQL", () => {
         expect(
             await source.getRepository(Game).findOneByOrFail({ id: 18501 }),
         ).toMatchObject({ totalRating: null, totalRatingCount: null });
+    });
+
+    it("fast-loads detail relations with the same shape as TypeORM in 5 queries instead of 18", async () => {
+        await source.transaction((manager) =>
+            service.createOrUpdate(
+                normalizeIgdbGame({
+                    ...expandedGame(18601),
+                    screenshots: [
+                        { id: 18620, image_id: "sc1", url: "//img/sc1.jpg" },
+                        { id: 18621, image_id: "sc2", url: "//img/sc2.jpg" },
+                    ],
+                    artworks: [
+                        { id: 18630, image_id: "aw1", url: "//img/aw1.jpg" },
+                    ],
+                    genres: [{ id: 18640, name: "RPG", slug: "rpg" }],
+                    game_modes: [
+                        { id: 18641, name: "Single player", slug: "sp" },
+                    ],
+                    themes: [{ id: 18642, name: "Fantasy", slug: "fantasy" }],
+                    platforms: [{ id: 18643, name: "PC", abbreviation: "PC" }],
+                    player_perspectives: [
+                        { id: 18644, name: "Third person", slug: "tp" },
+                    ],
+                }),
+                context(manager),
+            ),
+        );
+        await source.transaction((manager) =>
+            service.createOrUpdate(
+                normalizeIgdbGame({
+                    id: 18602,
+                    name: "Bare game",
+                    slug: "bare-game",
+                    checksum: "bare",
+                }),
+                context(manager),
+            ),
+        );
+
+        const relations = {
+            artworks: true,
+            cover: true,
+            gameModes: true,
+            genres: true,
+            involvedCompanies: { company: true },
+            platforms: true,
+            playerPerspectives: true,
+            screenshots: true,
+            themes: true,
+        } as const;
+
+        const repository = new GameRepositoryService(
+            source,
+            null as any,
+            null as any,
+            source.getRepository(Game),
+            { mget: async () => [], mset: async () => {} } as any,
+        );
+
+        const normalize = (g: Game) => {
+            const plain = JSON.parse(JSON.stringify(g));
+            for (const key of [
+                "artworks",
+                "screenshots",
+                "genres",
+                "gameModes",
+                "themes",
+                "platforms",
+                "playerPerspectives",
+                "involvedCompanies",
+            ]) {
+                plain[key]?.sort(
+                    (a: { id: number }, b: { id: number }) => a.id - b.id,
+                );
+            }
+            return plain;
+        };
+
+        const countQueries = async <T>(fn: () => Promise<T>) => {
+            const queries: string[] = [];
+            const logSpy = jest
+                .spyOn(source.logger, "logQuery")
+                .mockImplementation((query: string) => {
+                    queries.push(query);
+                });
+            try {
+                const value = await fn();
+                return { value, count: queries.length };
+            } finally {
+                logSpy.mockRestore();
+            }
+        };
+
+        // Warm the in-memory static lookup maps first, matching steady-state production reads.
+        await repository.findOneByIdOrFail(18601, { relations });
+
+        const fastOne = await countQueries(() =>
+            repository.findOneByIdOrFail(18601, { relations }),
+        );
+        const typeormOne = await countQueries(() =>
+            source.getRepository(Game).findOneOrFail({
+                where: { id: 18601 },
+                relations,
+                relationLoadStrategy: "query",
+            }),
+        );
+
+        expect(normalize(fastOne.value)).toEqual(normalize(typeormOne.value));
+        expect(fastOne.count).toBe(5);
+        expect(typeormOne.count).toBeGreaterThanOrEqual(18);
+
+        const fastCoverOnly = await countQueries(() =>
+            repository.findOneByIdOrFail(18601, {
+                relations: { cover: true },
+            }),
+        );
+        expect(fastCoverOnly.count).toBe(1);
+        expect(fastCoverOnly.value.cover).toEqual(typeormOne.value.cover);
+
+        const fastBatch = await repository.findAllByIds({
+            gameIds: [18601, 18602],
+            relations,
+        });
+        const typeormBatch = await source.getRepository(Game).find({
+            where: { id: In([18601, 18602]) },
+            relations,
+            relationLoadStrategy: "query",
+        });
+        const byId = new Map(typeormBatch.map((g) => [g.id, g]));
+        expect(fastBatch.map(normalize)).toEqual(
+            [18601, 18602].map((id) => normalize(byId.get(id)!)),
+        );
     });
 });

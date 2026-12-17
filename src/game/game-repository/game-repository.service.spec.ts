@@ -1,15 +1,19 @@
 import { BadRequestException, HttpException } from "@nestjs/common";
 import { minutes } from "@nestjs/throttler";
+import { EntityNotFoundError } from "typeorm";
 import { GameRepositoryService } from "./game-repository.service";
 import {
     FindGamesByCollectionTypeRequestDto,
     GameRepositoryCollectionType,
 } from "./dto/game-repository-collection.dto";
 import { Game } from "./entities/game.entity";
+import { GameArtwork } from "./entities/game-artwork.entity";
 import { GameGenre } from "./entities/game-genre.entity";
+import { GameInvolvedCompany } from "./entities/game-involved-company.entity";
 import { GameMode } from "./entities/game-mode.entity";
 import { GamePlatform } from "./entities/game-platform.entity";
 import { GamePlayerPerspective } from "./entities/game-player-perspective.entity";
+import { GameScreenshot } from "./entities/game-screenshot.entity";
 import { GameTheme } from "./entities/game-theme.entity";
 import { MATURE_THEME_ID } from "../game-filter/game-filter.constants";
 import { setCacheManager } from "../../utils/cacheable";
@@ -33,14 +37,42 @@ function cacheStub(): CacheStub {
     };
 }
 
-function createService(gameRepository: object, cache: object) {
+function createService(
+    gameRepository: object,
+    cache: object,
+    dataSource: object = {},
+) {
     return new GameRepositoryService(
-        {} as never,
+        dataSource as never,
         {} as never,
         {} as never,
         gameRepository as never,
         cache as never,
     );
+}
+
+function fastGameRepoStub(
+    rows: Game[] | (() => Promise<Game[]>),
+    extra: Record<string, unknown> = {},
+) {
+    const getMany = jest.fn(
+        typeof rows === "function" ? rows : async () => rows,
+    );
+    const qb: Record<string, jest.Mock> = {};
+    for (const method of ["leftJoinAndSelect", "where"]) {
+        qb[method] = jest.fn(() => qb);
+    }
+    qb.getMany = getMany;
+    return {
+        qb,
+        getMany,
+        repo: {
+            createQueryBuilder: jest.fn(() => qb),
+            find: jest.fn(async () => []),
+            findOneOrFail: jest.fn(),
+            ...extra,
+        },
+    };
 }
 
 function fixture(rawRows: unknown[]) {
@@ -406,7 +438,8 @@ describe("GameRepositoryService.findGamesByCollectionType", () => {
 describe("GameRepositoryService.findAllByIds", () => {
     it("rejects an empty gameIds list without reading the cache", async () => {
         const cache = cacheStub();
-        const service = createService({ find: jest.fn() }, cache);
+        const { repo } = fastGameRepoStub([]);
+        const service = createService(repo, cache);
 
         await expect(
             service.findAllByIds({ gameIds: [] }),
@@ -416,9 +449,9 @@ describe("GameRepositoryService.findAllByIds", () => {
 
     it("queries only missed ids and preserves the requested order", async () => {
         const cache = cacheStub();
-        const find = jest.fn(async () => [game(3)]);
+        const { repo, qb } = fastGameRepoStub([game(3)]);
         cache.mget.mockResolvedValueOnce([game(1), null]);
-        const service = createService({ find }, cache);
+        const service = createService(repo, cache);
 
         const result = await service.findAllByIds({
             gameIds: [1, 2, 3],
@@ -430,9 +463,13 @@ describe("GameRepositoryService.findAllByIds", () => {
             'game-repo:v1:2:{"cover":true}',
             'game-repo:v1:3:{"cover":true}',
         ]);
-        expect(find).toHaveBeenCalledWith(
-            expect.objectContaining({ where: { id: expect.anything() } }),
+        expect(qb.leftJoinAndSelect).toHaveBeenCalledWith(
+            "game.cover",
+            "cover",
         );
+        expect(qb.where).toHaveBeenCalledWith("game.id IN (:...ids)", {
+            ids: [2, 3],
+        });
         expect(result.map((item) => item.id)).toEqual([1, 3]);
         expect(cache.mset).toHaveBeenCalledWith([
             expect.objectContaining({ key: 'game-repo:v1:3:{"cover":true}' }),
@@ -442,7 +479,8 @@ describe("GameRepositoryService.findAllByIds", () => {
     it("throws 404 when neither cache nor database has a requested game", async () => {
         const cache = cacheStub();
         cache.mget.mockResolvedValueOnce([null]);
-        const service = createService({ find: jest.fn(async () => []) }, cache);
+        const { repo } = fastGameRepoStub([]);
+        const service = createService(repo, cache);
 
         await expect(
             service.findAllByIds({ gameIds: [9] }),
@@ -452,22 +490,24 @@ describe("GameRepositoryService.findAllByIds", () => {
     it("treats cache read failures as misses", async () => {
         const cache = cacheStub();
         cache.mget.mockRejectedValueOnce(new Error("redis down"));
-        const find = jest.fn(async () => [game(4)]);
-        const service = createService({ find }, cache);
+        const { repo, getMany } = fastGameRepoStub([game(4)]);
+        const service = createService(repo, cache);
 
         const result = await service.findAllByIds({ gameIds: [4] });
 
         expect(result.map((item) => item.id)).toEqual([4]);
-        expect(find).toHaveBeenCalledTimes(1);
+        expect(getMany).toHaveBeenCalledTimes(1);
     });
 
     it("shares cache keys for equivalent relation objects in any key order", async () => {
         const cache = cacheStub();
         cache.mget.mockResolvedValue([]);
-        const service = createService(
-            { find: jest.fn(async () => [game(1)]) },
-            cache,
-        );
+        const { repo } = fastGameRepoStub([game(1)]);
+        const dataSource = {
+            query: jest.fn(async () => []),
+            getRepository: jest.fn(() => ({ find: jest.fn(async () => []) })),
+        };
+        const service = createService(repo, cache, dataSource);
 
         await service.findAllByIds({
             gameIds: [1],
@@ -481,6 +521,268 @@ describe("GameRepositoryService.findAllByIds", () => {
         expect(cache.mget.mock.calls[0][0]).toEqual(
             cache.mget.mock.calls[1][0],
         );
+    });
+});
+
+describe("GameRepositoryService fast relation loader", () => {
+    function fastRelationFixture(options: {
+        games: Game[];
+        staticEdges?: Array<{
+            relation: string;
+            gameId: number | string;
+            targetId: number | string;
+        }>;
+        staticTables?: Map<unknown, Array<{ id: number; name: string }>>;
+        screenshots?: { entities: GameScreenshot[]; raw?: any[] };
+        artworks?: { entities: GameArtwork[]; raw?: any[] };
+        involvedCompanies?: { entities: GameInvolvedCompany[]; raw?: any[] };
+        entityPrefix?: string;
+    }) {
+        const cache = cacheStub();
+        const { repo, qb } = fastGameRepoStub(options.games);
+        const query = jest.fn(
+            async (_sql: string, _params?: unknown[]) =>
+                options.staticEdges ?? [],
+        );
+        const staticFindCalls = new Map<unknown, jest.Mock>();
+
+        const makeRelationQb = (bundle?: { entities: any[]; raw?: any[] }) => {
+            const rqb: Record<string, jest.Mock> = {};
+            for (const method of [
+                "where",
+                "addSelect",
+                "innerJoin",
+                "leftJoinAndSelect",
+            ]) {
+                rqb[method] = jest.fn(() => rqb);
+            }
+            rqb.getMany = jest.fn(async () => bundle?.entities ?? []);
+            rqb.getRawAndEntities = jest.fn(async () => ({
+                entities: bundle?.entities ?? [],
+                raw: bundle?.raw ?? [],
+            }));
+            return rqb;
+        };
+
+        const screenshotQb = makeRelationQb(options.screenshots);
+        const artworkQb = makeRelationQb(options.artworks);
+        const involvedQb = makeRelationQb(options.involvedCompanies);
+
+        const getRepository = jest.fn((entity: unknown) => {
+            if (entity === GameScreenshot)
+                return { createQueryBuilder: jest.fn(() => screenshotQb) };
+            if (entity === GameArtwork)
+                return { createQueryBuilder: jest.fn(() => artworkQb) };
+            if (entity === GameInvolvedCompany)
+                return { createQueryBuilder: jest.fn(() => involvedQb) };
+            let find = staticFindCalls.get(entity);
+            if (!find) {
+                find = jest.fn(
+                    async () => options.staticTables?.get(entity) ?? [],
+                );
+                staticFindCalls.set(entity, find);
+            }
+            return { find };
+        });
+
+        const dataSource = {
+            options: options.entityPrefix
+                ? { entityPrefix: options.entityPrefix }
+                : {},
+            query,
+            getRepository,
+        };
+
+        const service = createService(repo, cache, dataSource);
+        return {
+            service,
+            repo,
+            qb,
+            query,
+            getRepository,
+            staticFindCalls,
+            screenshotQb,
+            artworkQb,
+            involvedQb,
+        };
+    }
+
+    it("hydrates the full game-detail relation set in 5 queries and reuses cached static lookup maps", async () => {
+        const genre = { id: 12, name: "RPG" };
+        const mode = { id: 1, name: "Single player" };
+        const theme = { id: 17, name: "Fantasy" };
+        const platform = { id: 6, name: "PC" };
+        const screenshot = { id: 101, imageId: "sc1" } as GameScreenshot;
+        const artwork = { id: 201, imageId: "aw1" } as GameArtwork;
+        const involved = {
+            id: 301,
+            companyId: 70,
+            developer: true,
+            company: { id: 70, name: "Nintendo" },
+        } as unknown as GameInvolvedCompany;
+
+        const fx = fastRelationFixture({
+            games: [game(1942, { cover: { id: 55 } as never })],
+            staticEdges: [
+                { relation: "genres", gameId: "1942", targetId: "12" },
+                { relation: "gameModes", gameId: "1942", targetId: "1" },
+                { relation: "themes", gameId: "1942", targetId: "17" },
+                { relation: "platforms", gameId: "1942", targetId: "6" },
+            ],
+            staticTables: new Map<unknown, Array<{ id: number; name: string }>>(
+                [
+                    [GameGenre, [genre]],
+                    [GameMode, [mode]],
+                    [GameTheme, [theme]],
+                    [GamePlatform, [platform]],
+                ],
+            ),
+            screenshots: { entities: [screenshot] },
+            artworks: { entities: [artwork] },
+            involvedCompanies: { entities: [involved] },
+            entityPrefix: "gi_",
+        });
+
+        const relations = {
+            artworks: true,
+            cover: true,
+            gameModes: true,
+            genres: true,
+            involvedCompanies: { company: true },
+            platforms: true,
+            screenshots: true,
+            themes: true,
+        };
+
+        const first = await fx.service.findOneByIdOrFail(1942, { relations });
+
+        expect(fx.repo.findOneOrFail).not.toHaveBeenCalled();
+        expect(fx.qb.leftJoinAndSelect).toHaveBeenCalledWith(
+            "game.cover",
+            "cover",
+        );
+        expect(fx.qb.where).toHaveBeenCalledWith("game.id = :id", { id: 1942 });
+        expect(fx.query).toHaveBeenCalledTimes(1);
+        expect(fx.query.mock.calls[0][0]).toContain(
+            "gi_game_genres_game_genre",
+        );
+        expect(fx.query.mock.calls[0][0]).toContain("UNION ALL");
+        expect(fx.involvedQb.innerJoin).toHaveBeenCalledWith(
+            "gi_game_involved_companies_game_involved_company",
+            "map",
+            "map.gameInvolvedCompanyId = ic.id",
+        );
+        expect(fx.involvedQb.leftJoinAndSelect).toHaveBeenCalledWith(
+            "ic.company",
+            "company",
+        );
+        expect(first.genres).toEqual([genre]);
+        expect(first.gameModes).toEqual([mode]);
+        expect(first.themes).toEqual([theme]);
+        expect(first.platforms).toEqual([platform]);
+        expect(first.screenshots).toEqual([screenshot]);
+        expect(first.artworks).toEqual([artwork]);
+        expect(first.involvedCompanies).toEqual([involved]);
+
+        // Second miss reuses the in-memory lookup tables without re-querying them.
+        await fx.service.findOneByIdOrFail(1942, { relations });
+        expect(fx.staticFindCalls.get(GameGenre)).toHaveBeenCalledTimes(1);
+        expect(fx.staticFindCalls.get(GamePlatform)).toHaveBeenCalledTimes(1);
+    });
+
+    it("refreshes a cached static lookup table once when an edge references a new id", async () => {
+        const genres = [{ id: 12, name: "RPG" }];
+        const fx = fastRelationFixture({
+            games: [game(1)],
+            staticEdges: [{ relation: "genres", gameId: 1, targetId: 12 }],
+            staticTables: new Map<unknown, Array<{ id: number; name: string }>>(
+                [[GameGenre, genres]],
+            ),
+        });
+
+        await fx.service.findOneByIdOrFail(1, { relations: { genres: true } });
+
+        // Simulate IGDB sync adding a new genre after the in-memory map was cached.
+        genres.push({ id: 99, name: "Roguelike" });
+        fx.query.mockResolvedValueOnce([
+            { relation: "genres", gameId: 1, targetId: 99 },
+        ]);
+        const updated = await fx.service.findOneByIdOrFail(1, {
+            relations: { genres: true },
+        });
+
+        expect(fx.staticFindCalls.get(GameGenre)).toHaveBeenCalledTimes(2);
+        expect(updated.genres).toEqual([{ id: 99, name: "Roguelike" }]);
+    });
+
+    it("groups multi-game relations accurately in findAllByIds including shared involvedCompanies", async () => {
+        const sharedIc = { id: 500, companyId: 70 } as GameInvolvedCompany;
+        const sc1 = { id: 10 } as GameScreenshot;
+        const fx = fastRelationFixture({
+            games: [game(1), game(2)],
+            staticEdges: [{ relation: "genres", gameId: 2, targetId: 12 }],
+            staticTables: new Map<unknown, Array<{ id: number; name: string }>>(
+                [[GameGenre, [{ id: 12, name: "RPG" }]]],
+            ),
+            screenshots: {
+                entities: [sc1],
+                raw: [{ img_gameId: "1" }],
+            },
+            involvedCompanies: {
+                entities: [sharedIc],
+                raw: [
+                    { ic_id: "500", map_gameId: "1" },
+                    { ic_id: "500", map_gameId: "2" },
+                ],
+            },
+        });
+
+        const result = await fx.service.findAllByIds({
+            gameIds: [1, 2],
+            relations: {
+                genres: true,
+                screenshots: true,
+                involvedCompanies: true,
+            },
+        });
+
+        expect(result[0].genres).toEqual([]);
+        expect(result[0].screenshots).toEqual([sc1]);
+        expect(result[0].involvedCompanies).toEqual([sharedIc]);
+        expect(result[1].genres).toEqual([{ id: 12, name: "RPG" }]);
+        expect(result[1].screenshots).toEqual([]);
+        expect(result[1].involvedCompanies).toEqual([sharedIc]);
+    });
+
+    it("throws EntityNotFoundError from findOneByIdOrFail when no game matches", async () => {
+        const fx = fastRelationFixture({ games: [] });
+
+        await expect(
+            fx.service.findOneByIdOrFail(999_999, {
+                relations: { cover: true },
+            }),
+        ).rejects.toBeInstanceOf(EntityNotFoundError);
+    });
+
+    it("falls back to TypeORM findOneOrFail and find for relations outside the fast path", async () => {
+        const cache = cacheStub();
+        const findOneOrFail = jest.fn(async () => game(7));
+        const find = jest.fn(async () => [game(7)]);
+        const { repo } = fastGameRepoStub([], { findOneOrFail, find });
+        const service = createService(repo, cache);
+
+        await service.findOneByIdOrFail(7, { relations: { videos: true } });
+        await service.findOneByIdOrFail(7, {
+            relations: { involvedCompanies: { company: { logo: true } } },
+        });
+        await service.findAllByIds({
+            gameIds: [7],
+            relations: { dlcs: true },
+        });
+
+        expect(repo.createQueryBuilder).not.toHaveBeenCalled();
+        expect(findOneOrFail).toHaveBeenCalledTimes(2);
+        expect(find).toHaveBeenCalledTimes(1);
     });
 });
 
@@ -511,9 +813,8 @@ describe("GameRepositoryService per-game cache", () => {
     it("warms batch reads from a single lookup with the same key", async () => {
         const cache = memoryCache();
         const repoGame = game(7, { cover: { id: 1 } as never });
-        const findOneOrFail = jest.fn(async () => repoGame);
-        const find = jest.fn(async () => []);
-        const service = createService({ findOneOrFail, find }, cache);
+        const { repo, getMany } = fastGameRepoStub([repoGame]);
+        const service = createService(repo, cache);
 
         await service.findOneByIdOrFail(7, { relations: { cover: true } });
         const batch = await service.findAllByIds({
@@ -528,30 +829,27 @@ describe("GameRepositoryService per-game cache", () => {
                 ttl: minutes(5),
             }),
         ]);
-        expect(find).not.toHaveBeenCalled();
+        expect(getMany).toHaveBeenCalledTimes(1);
         expect(batch.map((item) => item.id)).toEqual([7]);
     });
 
     it("warms single lookups from a batch read", async () => {
         const cache = memoryCache();
-        const find = jest.fn(async () => [game(8)]);
-        const findOneOrFail = jest.fn();
-        const service = createService({ find, findOneOrFail }, cache);
+        const { repo, getMany } = fastGameRepoStub([game(8)]);
+        const service = createService(repo, cache);
 
         await service.findAllByIds({ gameIds: [8] });
         const single = await service.findOneByIdOrFail(8);
 
-        expect(findOneOrFail).not.toHaveBeenCalled();
+        expect(getMany).toHaveBeenCalledTimes(1);
         expect(single.id).toBe(8);
     });
 
     it("does not let callers mutate the shared cached game", async () => {
         const cache = memoryCache();
         const repoGame = game(5, { cover: { id: 1 } as never });
-        const service = createService(
-            { findOneOrFail: jest.fn(async () => repoGame), find: jest.fn() },
-            cache,
-        );
+        const { repo } = fastGameRepoStub([repoGame]);
+        const service = createService(repo, cache);
 
         const first = await service.findOneByIdOrFail(5, {
             relations: { cover: true },
@@ -566,10 +864,8 @@ describe("GameRepositoryService per-game cache", () => {
 
     it("caches single lookups for 5 minutes", async () => {
         const cache = cacheStub();
-        const service = createService(
-            { findOneOrFail: jest.fn(async () => game(3)), find: jest.fn() },
-            cache,
-        );
+        const { repo } = fastGameRepoStub([game(3)]);
+        const service = createService(repo, cache);
 
         await service.findOneByIdOrFail(3);
 
