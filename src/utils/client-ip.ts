@@ -1,3 +1,4 @@
+import { trace } from "@opentelemetry/api";
 import type { NextFunction, Request, Response } from "express";
 import { BlockList, isIP } from "node:net";
 
@@ -72,6 +73,8 @@ export function dropSpoofedClientIp(
     next: NextFunction,
 ) {
     if (!isCloudflare(peerIp(req))) delete req.headers["cf-connecting-ip"];
+    // OTel reads x-forwarded-for, which Traefik fills with the Cloudflare edge IP.
+    trace.getActiveSpan()?.setAttribute("client.address", clientIp(req));
     next();
 }
 
