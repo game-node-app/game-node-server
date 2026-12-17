@@ -25,6 +25,27 @@ const isLeapYear = (year: number) =>
 
 const daysInYear = (year: number) => (isLeapYear(year) ? 366 : 365);
 
+/**
+ * Buckets per-game daily playtime rows into a year-long UTC day array.
+ * Rows outside `year` are ignored.
+ */
+export function buildRecapDailyPlaytimeSeconds(
+    rows: readonly { day: string; seconds: number }[],
+    year: number,
+): number[] {
+    const daily = Array.from({ length: daysInYear(year) }, () => 0);
+    const yearStart = Date.UTC(year, 0, 1);
+    for (const row of rows) {
+        const [rowYear, month, day] = row.day.split("-").map(Number);
+        const index = Math.round(
+            (Date.UTC(rowYear, month - 1, day) - yearStart) / 86_400_000,
+        );
+        if (index < 0 || index >= daily.length) continue;
+        daily[index] += row.seconds;
+    }
+    return daily;
+}
+
 const utcDayOfYear = (year: number, day: number) =>
     new Date(Date.UTC(year, 0, day + 1));
 

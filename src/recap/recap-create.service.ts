@@ -21,7 +21,7 @@ import { ReviewsService } from "../reviews/reviews.service";
 import { FollowService } from "../follow/follow.service";
 import { appendNotificationIntent } from "../notifications/notifications-outbox.service";
 import { SUPPORTED_EVENT_VERSION } from "../notifications/notifications.types";
-import { recapCacheId } from "./recap.utils";
+import { buildRecapDailyPlaytimeSeconds, recapCacheId } from "./recap.utils";
 import type { DeepPartial } from "typeorm";
 import type {
     RecapCommunityHighlight,
@@ -507,18 +507,7 @@ export class RecapCreateService {
         rows: DailyPlaytime[],
         period: RecapPeriod,
     ): number[] {
-        const daily = Array.from(
-            { length: period.endDate.diff(period.startDate, "day") + 1 },
-            () => 0,
-        );
-
-        for (const row of rows) {
-            const index = dayjs.utc(row.day).diff(period.startDate, "day");
-            if (index < 0 || index >= daily.length) continue;
-            daily[index] += row.seconds;
-        }
-
-        return daily;
+        return buildRecapDailyPlaytimeSeconds(rows, period.startDate.year());
     }
 
     private async getLikesPerformedInPeriod(
