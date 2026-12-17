@@ -1,5 +1,5 @@
 /** Username rule shared by profile creation and the live availability check. */
-export const PROFILE_USERNAME_MIN_LENGTH = 4;
+export const PROFILE_USERNAME_MIN_LENGTH = 3;
 export const PROFILE_USERNAME_MAX_LENGTH = 20;
 
 /**

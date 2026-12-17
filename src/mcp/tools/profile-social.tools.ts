@@ -19,6 +19,10 @@ import { PostsService } from "../../posts/posts.service";
 import type { Post } from "../../posts/entity/post.entity";
 import type { Profile } from "../../profile/entities/profile.entity";
 import { ProfileService } from "../../profile/profile.service";
+import {
+    PROFILE_USERNAME_MAX_LENGTH,
+    PROFILE_USERNAME_MIN_LENGTH,
+} from "../../profile/profile-slug";
 import { CreateReportRequestDto } from "../../report/dto/create-report-request.dto";
 import {
     ReportCategory,
@@ -117,7 +121,11 @@ export class ProfileSocialTools implements McpToolsProvider {
                     "Update the acting user's username, plain-text bio, library visibility or custom cover mode. Usernames are unique and can only change once every 30 days.",
                 kind: "write",
                 input: {
-                    username: z.string().min(4).max(20).optional(),
+                    username: z
+                        .string()
+                        .min(PROFILE_USERNAME_MIN_LENGTH)
+                        .max(PROFILE_USERNAME_MAX_LENGTH)
+                        .optional(),
                     bio: z
                         .string()
                         .min(1)
