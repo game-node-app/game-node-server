@@ -1170,6 +1170,22 @@ describe("library listing visibility", () => {
         });
     });
 
+    test("favorites keep DLCs and other categories regardless of game filters", async () => {
+        const { service, queryBuilder } = fixture();
+        const dto = plainToInstance(FindCollectionEntriesDto, {
+            gameFilters: { category: [0] },
+        });
+
+        await service.findFavoritesByUserId("viewer", "owner", dto);
+
+        expect(
+            conditionsWith(queryBuilder, "defaultGameCategories"),
+        ).toHaveLength(0);
+        expect(
+            conditionsWith(queryBuilder, "filterGameCategories"),
+        ).toHaveLength(0);
+    });
+
     test("favorites follow the same visibility rule", async () => {
         const { service, repository, queryBuilder } = fixture(
             undefined,
