@@ -10,6 +10,7 @@ import {
     CAPTURE_COMMUNITY_SPOILER_FLAG_THRESHOLD,
     CaptureVisibility,
 } from "./captures.constants";
+import { loadCaptureReviewUsages } from "./capture-review-usage.util";
 import type { CaptureCropDto, CaptureResponseDto } from "./dto/capture.dto";
 import { CaptureLike } from "./entities/capture-like.entity";
 import { CaptureSave } from "./entities/capture-save.entity";
@@ -217,77 +218,86 @@ export class CapturesHydrationHelper {
         ];
         const viewerUserId = options.viewerUserId;
 
-        const [profiles, supporterIds, games, likes, saves, votes, playtimes] =
-            await Promise.all([
-                authorIds.length > 0
-                    ? this.dataSource.getRepository(Profile).find({
-                          select: {
-                              userId: true,
-                              username: true,
-                              avatar: {
-                                  id: true,
-                                  filename: true,
-                                  extension: true,
-                              },
-                          },
-                          where: { userId: In(authorIds) },
-                          relations: { avatar: true },
-                      })
-                    : Promise.resolve([]),
-                options.supporterUserIds
-                    ? Promise.resolve(options.supporterUserIds)
-                    : this.billingService.findSupporterUserIdsIn(authorIds),
-                gameIds.length > 0
-                    ? this.dataSource.getRepository(Game).find({
-                          select: {
+        const [
+            profiles,
+            supporterIds,
+            games,
+            likes,
+            saves,
+            votes,
+            playtimes,
+            reviewUsagesByCapture,
+        ] = await Promise.all([
+            authorIds.length > 0
+                ? this.dataSource.getRepository(Profile).find({
+                      select: {
+                          userId: true,
+                          username: true,
+                          avatar: {
                               id: true,
-                              name: true,
-                              cover: { id: true, url: true },
+                              filename: true,
+                              extension: true,
                           },
-                          where: { id: In(gameIds) },
-                          relations: { cover: true },
-                      })
-                    : Promise.resolve([]),
-                viewerUserId
-                    ? this.dataSource.getRepository(CaptureLike).find({
-                          where: {
-                              profileUserId: viewerUserId,
-                              captureId: In(captureIds),
-                          },
-                          select: { captureId: true },
-                      })
-                    : Promise.resolve([]),
-                viewerUserId
-                    ? this.dataSource.getRepository(CaptureSave).find({
-                          where: {
-                              profileUserId: viewerUserId,
-                              captureId: In(captureIds),
-                          },
-                          select: { captureId: true },
-                      })
-                    : Promise.resolve([]),
-                viewerUserId
-                    ? this.dataSource.getRepository(CaptureSpoilerVote).find({
-                          where: {
-                              profileUserId: viewerUserId,
-                              captureId: In(captureIds),
-                          },
-                          select: { captureId: true },
-                      })
-                    : Promise.resolve([]),
-                viewerUserId && gameIds.length > 0
-                    ? this.dataSource.getRepository(UserPlaytime).find({
-                          where: {
-                              profileUserId: viewerUserId,
-                              gameId: In(gameIds),
-                          },
-                          select: {
-                              gameId: true,
-                              totalPlaytimeSeconds: true,
-                          },
-                      })
-                    : Promise.resolve([]),
-            ]);
+                      },
+                      where: { userId: In(authorIds) },
+                      relations: { avatar: true },
+                  })
+                : Promise.resolve([]),
+            options.supporterUserIds
+                ? Promise.resolve(options.supporterUserIds)
+                : this.billingService.findSupporterUserIdsIn(authorIds),
+            gameIds.length > 0
+                ? this.dataSource.getRepository(Game).find({
+                      select: {
+                          id: true,
+                          name: true,
+                          cover: { id: true, url: true },
+                      },
+                      where: { id: In(gameIds) },
+                      relations: { cover: true },
+                  })
+                : Promise.resolve([]),
+            viewerUserId
+                ? this.dataSource.getRepository(CaptureLike).find({
+                      where: {
+                          profileUserId: viewerUserId,
+                          captureId: In(captureIds),
+                      },
+                      select: { captureId: true },
+                  })
+                : Promise.resolve([]),
+            viewerUserId
+                ? this.dataSource.getRepository(CaptureSave).find({
+                      where: {
+                          profileUserId: viewerUserId,
+                          captureId: In(captureIds),
+                      },
+                      select: { captureId: true },
+                  })
+                : Promise.resolve([]),
+            viewerUserId
+                ? this.dataSource.getRepository(CaptureSpoilerVote).find({
+                      where: {
+                          profileUserId: viewerUserId,
+                          captureId: In(captureIds),
+                      },
+                      select: { captureId: true },
+                  })
+                : Promise.resolve([]),
+            viewerUserId && gameIds.length > 0
+                ? this.dataSource.getRepository(UserPlaytime).find({
+                      where: {
+                          profileUserId: viewerUserId,
+                          gameId: In(gameIds),
+                      },
+                      select: {
+                          gameId: true,
+                          totalPlaytimeSeconds: true,
+                      },
+                  })
+                : Promise.resolve([]),
+            loadCaptureReviewUsages(this.dataSource, captures, viewerUserId),
+        ]);
 
         const profileById = new Map(
             profiles.map((profile) => [profile.userId, profile]),
@@ -397,6 +407,14 @@ export class CapturesHydrationHelper {
                 ),
                 viewerPlaytimeMinutes,
                 hasViewerFlaggedSpoiler: votedIds.has(capture.id),
+                ...(viewerUserId === capture.profileUserId
+                    ? {
+                          reviewUsages:
+                              reviewUsagesByCapture.get(
+                                  capture.id.toLowerCase(),
+                              ) ?? [],
+                      }
+                    : {}),
             });
         }
 

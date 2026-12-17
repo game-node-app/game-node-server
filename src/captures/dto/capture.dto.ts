@@ -152,6 +152,26 @@ export class CaptureAuthorSummaryDto {
     isSupporter: boolean;
 }
 
+export class ReviewCaptureUsageDto {
+    @ApiProperty()
+    reviewId: string;
+
+    @ApiProperty({ example: 1029 })
+    gameId: number;
+
+    @ApiProperty({ example: "Hollow Knight" })
+    gameName: string;
+}
+
+/** State of a capture linked to a review that has no renderable image yet. */
+export class ReviewCaptureStatusDto {
+    @ApiProperty()
+    id: string;
+
+    @ApiProperty({ enum: ["processing", "failed"] })
+    processingStatus: "processing" | "failed";
+}
+
 export class CaptureResponseDto {
     @ApiProperty()
     id: string;
@@ -318,6 +338,13 @@ export class CaptureResponseDto {
 
     @ApiProperty()
     hasViewerFlaggedSpoiler: boolean;
+
+    @ApiPropertyOptional({
+        type: () => [ReviewCaptureUsageDto],
+        description:
+            "Owner-only reviews that reference this capture, latest review first",
+    })
+    reviewUsages?: ReviewCaptureUsageDto[];
 }
 
 export class CaptureUploadAcceptedDto {

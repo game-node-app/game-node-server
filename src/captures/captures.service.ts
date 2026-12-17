@@ -76,6 +76,7 @@ import {
     CapturesImageService,
 } from "./captures-image.service";
 import { isCaptureVisibleToViewer } from "./captures-hydration.util";
+import { loadCaptureReviewUsages } from "./capture-review-usage.util";
 import {
     BulkCaptureActionDto,
     BulkCaptureActionResponseDto,
@@ -463,6 +464,7 @@ export class CapturesService {
             spoilerVotes,
             showcases,
             playtimeByGame,
+            reviewUsagesByCapture,
         ] = await Promise.all([
             this.profileRepository.find({
                 select: {
@@ -525,6 +527,7 @@ export class CapturesService {
                 : viewerUserId && gameIds.length > 0
                   ? this.loadViewerPlaytimeMinutes(viewerUserId, gameIds)
                   : Promise.resolve(new Map<number, number>()),
+            loadCaptureReviewUsages(this.dataSource, captures, viewerUserId),
         ]);
 
         const profileById = new Map(
@@ -620,6 +623,14 @@ export class CapturesService {
                 viewerShouldBlur,
                 viewerPlaytimeMinutes,
                 hasViewerFlaggedSpoiler: flaggedIds.has(capture.id),
+                ...(viewerUserId === capture.profileUserId
+                    ? {
+                          reviewUsages:
+                              reviewUsagesByCapture.get(
+                                  capture.id.toLowerCase(),
+                              ) ?? [],
+                      }
+                    : {}),
             };
         });
     }
@@ -3162,6 +3173,26 @@ export class CapturesService {
             return [CaptureVisibility.PUBLIC, CaptureVisibility.FOLLOWERS];
         }
         return [CaptureVisibility.PUBLIC];
+    }
+
+    /** Read-time follow lookup shared with public review reads (one query per batch). */
+    async findFollowedUserIds(
+        followerUserId: string | undefined,
+        followedUserIds: readonly string[],
+    ): Promise<Set<string>> {
+        if (!followerUserId) return new Set();
+        const ids = [...new Set(followedUserIds)].filter(
+            (id) => id && id !== followerUserId,
+        );
+        if (ids.length === 0) return new Set();
+        const follows = await this.followRepository.find({
+            where: {
+                followerUserId,
+                followedUserId: In(ids),
+            },
+            select: { followedUserId: true },
+        });
+        return new Set(follows.map((follow) => follow.followedUserId));
     }
 
     private async isFollowing(

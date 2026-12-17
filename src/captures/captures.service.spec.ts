@@ -239,6 +239,7 @@ describe("CapturesService", () => {
     };
     const dataSource = {
         manager,
+        query: jest.fn(async () => []),
         createQueryRunner: jest.fn(() => queryRunner),
         transaction: jest.fn(
             async (

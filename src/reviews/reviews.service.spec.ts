@@ -1,5 +1,11 @@
-import { ValidationPipe } from "@nestjs/common";
+import { BadRequestException, ValidationPipe } from "@nestjs/common";
 import { ReviewsService } from "./reviews.service";
+import { Capture } from "../captures/entities/capture.entity";
+import {
+    CaptureProcessingStatus,
+    CaptureVisibility,
+} from "../captures/captures.constants";
+import { hasReviewHtmlContent } from "./review-feed-hydration";
 import { CreateReviewDto } from "./dto/create-review.dto";
 import { ContentTranslationSourceType } from "../translation/translation.registry";
 import {
@@ -567,9 +573,7 @@ describe("findGameFeed", () => {
 
     test("loads first-page extras with rating sort as well", async () => {
         const { service } = feedFixture({
-            entities: [
-                { id: "r1", rating: 4, gameId: 10, profileUserId: "a" },
-            ],
+            entities: [{ id: "r1", rating: 4, gameId: 10, profileUserId: "a" }],
             raw: [rawRow("r1", "2026-12-15 07:00:00.000000")],
             ownReviewEntity: {
                 id: "own",
@@ -685,9 +689,17 @@ describe("findGameFeed", () => {
 
         const qbSequence = [
             [],
-            [{ id: "r-recent-match", rating: 4, gameId: 10, profileUserId: "a" }],
+            [
+                {
+                    id: "r-recent-match",
+                    rating: 4,
+                    gameId: 10,
+                    profileUserId: "a",
+                },
+            ],
         ];
-        const origCreate = (service as any).reviewsRepository.createQueryBuilder;
+        const origCreate = (service as any).reviewsRepository
+            .createQueryBuilder;
         let idx = 0;
         (service as any).reviewsRepository.createQueryBuilder = jest.fn(() => {
             const qb = origCreate();
@@ -935,9 +947,8 @@ describe("getProfileReviewsSummary", () => {
             where: { profileUserId: "author" },
             select: { rating: true },
         });
-        const [sql, params] = (
-            repository.manager.query as jest.Mock
-        ).mock.calls[0] as [string, unknown[]];
+        const [sql, params] = (repository.manager.query as jest.Mock).mock
+            .calls[0] as [string, unknown[]];
         expect(sql).toContain("r.profileUserId = ?");
         expect(sql).toContain("r.rating > 0");
         expect(sql).toContain("ROW_NUMBER() OVER");
@@ -1008,5 +1019,954 @@ describe("getProfileReviewsSummary", () => {
         expect(
             summary.buckets.every((bucket) => bucket.covers.length === 0),
         ).toBe(true);
+    });
+});
+
+describe("review capture blocks", () => {
+    const capId = (n: number) =>
+        `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    const marker = (...ids: string[]) =>
+        `<div data-review-captures="${ids.join(",")}"></div>`;
+    const contentWith = (...blocks: string[][]) =>
+        `<p>Review</p>${blocks.map((ids) => marker(...ids)).join("")}`;
+
+    function capture(overrides: Record<string, unknown> = {}) {
+        return {
+            id: capId(1),
+            profileUserId: "user",
+            processingStatus: CaptureProcessingStatus.READY,
+            visibility: CaptureVisibility.PUBLIC,
+            ...overrides,
+        };
+    }
+
+    function captureTransactionFixture(
+        options: {
+            existing?: any;
+            captures?: any[];
+            reviewedBefore?: boolean;
+            withCapturesService?: boolean;
+        } = {},
+    ) {
+        const events: string[] = [];
+        const captures = options.captures ?? [];
+        const reviewSaves: any[] = [];
+        const reviewUpdates: Array<{ id: string; patch: any }> = [];
+        const reviewCaptureDeletes: any[] = [];
+        const reviewCaptureSaves: any[] = [];
+        const captureUpdates: Array<{ criteria: any; patch: any }> = [];
+        const captureFind = jest.fn(async () => captures);
+        const captureRepository = {
+            find: captureFind,
+            update: jest.fn(async (criteria: any, patch: any) => {
+                captureUpdates.push({ criteria, patch });
+                events.push("captureUpdated");
+                return { affected: 1 };
+            }),
+        };
+        const reviewCaptureRepository = {
+            delete: jest.fn(async (criteria: any) => {
+                reviewCaptureDeletes.push(criteria);
+                events.push("captureLinksCleared");
+                return { affected: 1 };
+            }),
+            create: jest.fn((value: any) => value),
+            save: jest.fn(async (rows: any) => {
+                reviewCaptureSaves.push(
+                    ...(Array.isArray(rows) ? rows : [rows]),
+                );
+                events.push("captureLinksSaved");
+                return rows;
+            }),
+        };
+        const reviewRepository = {
+            save: jest.fn(async (review: any) => {
+                reviewSaves.push(review);
+                events.push("inserted");
+                return { ...review, id: "review" };
+            }),
+            update: jest.fn(async (id: string, patch: any) => {
+                reviewUpdates.push({ id, patch });
+                events.push("updated");
+                return { affected: 1 };
+            }),
+        };
+        const historyInsert: any = {
+            insert: () => historyInsert,
+            into: () => historyInsert,
+            values: () => historyInsert,
+            orIgnore: () => historyInsert,
+            updateEntity: () => historyInsert,
+            execute: async () => ({
+                raw: { affectedRows: options.reviewedBefore ? 0 : 1 },
+            }),
+        };
+        const manager = {
+            queryRunner: { isTransactionActive: true },
+            connection: { options: {} },
+            query: async () => ({ insertId: 1 }),
+            createQueryBuilder: () => historyInsert,
+            getRepository: jest.fn((entity: unknown) => {
+                if (entity === Capture) return captureRepository;
+                if (
+                    (entity as { name?: string } | undefined)?.name ===
+                    "ReviewCapture"
+                ) {
+                    return reviewCaptureRepository;
+                }
+                return reviewRepository;
+            }),
+        };
+        const repository = {
+            findOne: jest.fn().mockResolvedValue(options.existing ?? null),
+            merge: jest.fn((review, input) => Object.assign(review, input)),
+            update: jest.fn(async (id: string, patch: any) => {
+                events.push("updated");
+                reviewUpdates.push({ id, patch });
+            }),
+            create: jest.fn((review) => review),
+            manager: {
+                transaction: jest.fn(
+                    async (action: (manager: any) => Promise<any>) => {
+                        const result = await action(manager);
+                        events.push("committed");
+                        return result;
+                    },
+                ),
+            },
+        };
+        const levels = { registerLevelExpIncreaseActivity: jest.fn() };
+        const guildQueue = {
+            enqueueEvaluation: jest.fn(() => {
+                events.push("enqueued");
+                return Promise.resolve();
+            }),
+        };
+        const contentTranslation = { enqueue: jest.fn(async () => undefined) };
+        const capturesService = options.withCapturesService
+            ? {
+                  hydrateCaptures: jest.fn(async (entities: any[]) =>
+                      entities.map((entity) => ({
+                          id: entity.id,
+                          profileUserId: entity.profileUserId,
+                          visibility: entity.visibility,
+                          processingStatus: entity.processingStatus,
+                      })),
+                  ),
+              }
+            : undefined;
+        const service = new ReviewsService(
+            repository as any,
+            { register: jest.fn() } as any,
+            {
+                findOneByUserIdAndGameIdOrFail: async () => ({ id: "entry" }),
+            } as any,
+            { addTrackingJob: jest.fn() } as any,
+            levels as any,
+            contentTranslation as any,
+            undefined,
+            guildQueue as any,
+            undefined,
+            undefined,
+            capturesService as any,
+        );
+        return {
+            service,
+            repository,
+            manager,
+            capturesService,
+            captureRepository,
+            reviewCaptureRepository,
+            reviewRepository,
+            events,
+            captureFind,
+            reviewSaves,
+            reviewUpdates,
+            reviewCaptureDeletes,
+            reviewCaptureSaves,
+            captureUpdates,
+            guildQueue,
+            contentTranslation,
+            levels,
+        };
+    }
+
+    test("creates a review and links owned ready/processing captures in content order inside the transaction", async () => {
+        const ready = capture({
+            id: capId(1),
+            visibility: CaptureVisibility.PUBLIC,
+        });
+        const processing = capture({
+            id: capId(2),
+            processingStatus: CaptureProcessingStatus.PROCESSING,
+            visibility: CaptureVisibility.PRIVATE,
+        });
+        const failed = capture({
+            id: capId(3),
+            processingStatus: CaptureProcessingStatus.FAILED,
+            visibility: CaptureVisibility.PRIVATE,
+        });
+        const fixture = captureTransactionFixture({
+            captures: [failed, processing, ready],
+        });
+
+        await fixture.service.createOrUpdate("user", {
+            gameId: 1,
+            rating: 5,
+            content: contentWith([capId(3), capId(2), capId(1)], [capId(99)]),
+        } as any);
+
+        expect(fixture.events).toEqual([
+            "inserted",
+            "captureLinksCleared",
+            "captureLinksSaved",
+            "captureUpdated",
+            "committed",
+            "enqueued",
+        ]);
+        expect(fixture.reviewCaptureDeletes).toEqual([{ reviewId: "review" }]);
+        expect(fixture.reviewCaptureSaves).toEqual([
+            { reviewId: "review", captureId: capId(2), position: 0 },
+            { reviewId: "review", captureId: capId(1), position: 1 },
+        ]);
+        expect(fixture.captureUpdates).toHaveLength(1);
+        expect(fixture.captureUpdates[0].patch).toEqual({
+            visibility: CaptureVisibility.PUBLIC,
+        });
+        expect(fixture.contentTranslation.enqueue).toHaveBeenCalled();
+    });
+
+    test("rejects another user's capture with 400 before saving or promoting anything", async () => {
+        const foreign = capture({
+            id: capId(1),
+            profileUserId: "someone-else",
+            visibility: CaptureVisibility.PRIVATE,
+        });
+        const fixture = captureTransactionFixture({ captures: [foreign] });
+
+        await expect(
+            fixture.service.createOrUpdate("user", {
+                gameId: 1,
+                rating: 5,
+                content: contentWith([capId(1)]),
+            } as any),
+        ).rejects.toBeInstanceOf(BadRequestException);
+
+        expect(fixture.reviewSaves).toHaveLength(0);
+        expect(fixture.captureUpdates).toHaveLength(0);
+        expect(fixture.events).not.toContain("committed");
+    });
+
+    test("rejects malformed markers before touching the database", async () => {
+        const fixture = captureTransactionFixture();
+        const cases = [
+            `<div data-review-captures=""></div>`,
+            marker(capId(1), capId(2), capId(3), capId(4)),
+        ];
+        for (const content of cases) {
+            await expect(
+                fixture.service.createOrUpdate("user", {
+                    gameId: 1,
+                    rating: 5,
+                    content,
+                } as any),
+            ).rejects.toBeInstanceOf(BadRequestException);
+        }
+        const duplicate = contentWith([capId(1), capId(2)], [capId(2)]);
+        await expect(
+            fixture.service.createOrUpdate("user", {
+                gameId: 1,
+                rating: 5,
+                content: duplicate,
+            } as any),
+        ).rejects.toBeInstanceOf(BadRequestException);
+        expect(fixture.repository.manager.transaction).not.toHaveBeenCalled();
+    });
+
+    test("sanitizes stored HTML on write while preserving capture markers", async () => {
+        const fixture = captureTransactionFixture({
+            captures: [capture({ id: capId(1) })],
+        });
+        const raw = `<p>Hi</p><script>alert(1)</script><a href="javascript:alert(1)" onclick="evil()">bad</a><img src="x" onerror="alert(1)"><div data-review-captures="${capId(1)}"></div><div onclick="evil()">plain</div>`;
+
+        await fixture.service.createOrUpdate("user", {
+            gameId: 1,
+            rating: 5,
+            content: raw,
+        } as any);
+
+        const savedContent = fixture.reviewSaves[0]?.content as string;
+        expect(savedContent).toContain(
+            `<div data-review-captures="${capId(1)}"></div>`,
+        );
+        expect(savedContent).not.toContain("script");
+        expect(savedContent).not.toContain("onerror");
+        expect(savedContent).not.toContain("onclick");
+        expect(savedContent).not.toContain("javascript:");
+        expect(savedContent).not.toContain("<img");
+        expect(savedContent).toContain("<p>Hi</p>");
+        expect(savedContent).toContain("<a>bad</a>");
+        expect(savedContent).toContain("<div>plain</div>");
+        expect(fixture.reviewCaptureSaves).toEqual([
+            { reviewId: "review", captureId: capId(1), position: 0 },
+        ]);
+    });
+
+    test("rejects more than ten total capture references", async () => {
+        const fixture = captureTransactionFixture();
+        const ids = Array.from({ length: 11 }, (_, index) => capId(index + 1));
+        const content = [
+            marker(ids[0], ids[1], ids[2]),
+            marker(ids[3], ids[4], ids[5]),
+            marker(ids[6], ids[7], ids[8]),
+            marker(ids[9], ids[10]),
+        ].join("");
+
+        await expect(
+            fixture.service.createOrUpdate("user", {
+                gameId: 1,
+                rating: 5,
+                content,
+            } as any),
+        ).rejects.toBeInstanceOf(BadRequestException);
+        expect(fixture.repository.manager.transaction).not.toHaveBeenCalled();
+    });
+
+    test("updates an existing review with markers inside a transaction, replacing links and promoting visibility", async () => {
+        const existing = {
+            id: "review",
+            rating: 3,
+            content: "<p>old</p>",
+            profileUserId: "user",
+        };
+        const privateReady = capture({
+            id: capId(1),
+            visibility: CaptureVisibility.FOLLOWERS,
+        });
+        const ready = capture({ id: capId(2) });
+        const fixture = captureTransactionFixture({
+            existing,
+            captures: [ready, privateReady],
+        });
+
+        await fixture.service.createOrUpdate("user", {
+            gameId: 1,
+            rating: 5,
+            content: contentWith([capId(2), capId(1)]),
+        } as any);
+
+        expect(fixture.events).toEqual([
+            "updated",
+            "captureLinksCleared",
+            "captureLinksSaved",
+            "captureUpdated",
+            "committed",
+            "enqueued",
+        ]);
+        expect(fixture.repository.update).not.toHaveBeenCalled();
+        expect(fixture.reviewUpdates).toEqual([
+            {
+                id: "review",
+                patch: {
+                    content: contentWith([capId(2), capId(1)]),
+                    rating: 5,
+                },
+            },
+        ]);
+        expect(fixture.reviewCaptureDeletes).toEqual([{ reviewId: "review" }]);
+        expect(fixture.reviewCaptureSaves).toEqual([
+            { reviewId: "review", captureId: capId(2), position: 0 },
+            { reviewId: "review", captureId: capId(1), position: 1 },
+        ]);
+        expect(fixture.captureUpdates[0].patch).toEqual({
+            visibility: CaptureVisibility.PUBLIC,
+        });
+    });
+
+    test("clears old links when an update removes all capture markers", async () => {
+        const existing = {
+            id: "review",
+            rating: 3,
+            content: contentWith([capId(1)]),
+            profileUserId: "user",
+        };
+        const fixture = captureTransactionFixture({ existing });
+
+        await fixture.service.createOrUpdate("user", {
+            gameId: 1,
+            rating: 4,
+            content: "<p>no captures now</p>",
+        } as any);
+
+        expect(fixture.events).toEqual([
+            "updated",
+            "captureLinksCleared",
+            "committed",
+            "enqueued",
+        ]);
+        expect(fixture.reviewCaptureDeletes).toEqual([{ reviewId: "review" }]);
+        expect(fixture.reviewCaptureSaves).toEqual([]);
+        expect(fixture.captureUpdates).toEqual([]);
+    });
+
+    test("loads the existing review with a lightweight select during save", async () => {
+        const existing = {
+            id: "review",
+            rating: 3,
+            content: "<p>old</p>",
+            profileUserId: "user",
+        };
+        const fixture = captureTransactionFixture({ existing });
+
+        await fixture.service.createOrUpdate("user", {
+            gameId: 1,
+            rating: 4,
+            content: "<p>new</p>",
+        } as any);
+
+        expect(fixture.repository.findOne).toHaveBeenCalledWith({
+            where: { profileUserId: "user", gameId: 1 },
+            select: { id: true, content: true, rating: true },
+        });
+        expect(fixture.captureFind).not.toHaveBeenCalled();
+    });
+
+    test("keeps the fast update path for content without markers", async () => {
+        const existing = {
+            id: "review",
+            rating: 3,
+            content: "<p>old</p>",
+            profileUserId: "user",
+        };
+        const fixture = captureTransactionFixture({ existing });
+
+        await fixture.service.createOrUpdate("user", {
+            gameId: 1,
+            rating: 4,
+            content: "<p>plain</p>",
+        } as any);
+
+        expect(fixture.events).toEqual(["updated", "enqueued"]);
+        expect(fixture.repository.manager.transaction).not.toHaveBeenCalled();
+    });
+
+    test("tolerates missing and failed own captures on write", async () => {
+        const failed = capture({
+            id: capId(2),
+            processingStatus: CaptureProcessingStatus.FAILED,
+        });
+        const ready = capture({ id: capId(1) });
+        const fixture = captureTransactionFixture({
+            captures: [failed, ready],
+        });
+
+        await fixture.service.createOrUpdate("user", {
+            gameId: 1,
+            rating: 5,
+            content: contentWith([capId(1), capId(2), capId(3)]),
+        } as any);
+
+        expect(fixture.reviewCaptureSaves).toEqual([
+            { reviewId: "review", captureId: capId(1), position: 0 },
+        ]);
+        expect(fixture.events).toContain("committed");
+    });
+
+    test("counts capture markers as review content", () => {
+        expect(hasReviewHtmlContent(contentWith([capId(1)]))).toBe(true);
+        expect(
+            hasReviewHtmlContent('<p data-test="data-review-captures"></p>'),
+        ).toBe(false);
+        expect((ReviewsService as any).REVIEW_FEED_WITH_CONTENT_SQL).toContain(
+            "data-review-captures[[:space:]]*=",
+        );
+    });
+
+    test("hydrates feed captures ready, public, author-owned and in content order", async () => {
+        const authorCapB = capture({ id: capId(2), profileUserId: "author-1" });
+        const authorCapA = capture({ id: capId(1), profileUserId: "author-1" });
+        const privateCap = capture({
+            id: capId(3),
+            profileUserId: "author-1",
+            visibility: CaptureVisibility.PRIVATE,
+        });
+        const followersCap = capture({
+            id: capId(4),
+            profileUserId: "author-1",
+            visibility: CaptureVisibility.FOLLOWERS,
+        });
+        const processingCap = capture({
+            id: capId(5),
+            profileUserId: "author-1",
+            processingStatus: CaptureProcessingStatus.PROCESSING,
+        });
+        const otherAuthorCap = capture({
+            id: capId(6),
+            profileUserId: "author-2",
+        });
+        const captures = [
+            authorCapA,
+            authorCapB,
+            privateCap,
+            followersCap,
+            processingCap,
+            otherAuthorCap,
+        ];
+        const captureFind = jest.fn(async () => captures);
+        const linkFind = jest.fn(async () => [
+            { reviewId: "review-1", captureId: capId(2), position: 0 },
+            { reviewId: "review-1", captureId: capId(1), position: 1 },
+            { reviewId: "review-1", captureId: capId(3), position: 2 },
+            { reviewId: "review-1", captureId: capId(4), position: 3 },
+            { reviewId: "review-1", captureId: capId(5), position: 4 },
+            { reviewId: "review-1", captureId: capId(6), position: 5 },
+        ]);
+        const repository = {
+            findOne: jest.fn(async () => null),
+            find: jest.fn(async () => []),
+            createQueryBuilder: jest.fn(),
+            manager: {
+                query: jest.fn(async () => []),
+                createQueryBuilder: jest.fn(),
+                getRepository: jest.fn((entity: unknown) => {
+                    if (entity === Capture) return { find: captureFind };
+                    if ((entity as { name?: string })?.name === "ReviewCapture")
+                        return { find: linkFind };
+                    return { find: jest.fn(async () => []) };
+                }),
+            },
+        };
+        const capturesService = {
+            hydrateCaptures: jest.fn(async (entities: any[]) =>
+                entities.map((entity) => ({
+                    id: entity.id,
+                    profileUserId: entity.profileUserId,
+                })),
+            ),
+        };
+        const service = new ReviewsService(
+            repository as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            { enqueue: jest.fn() } as any,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            capturesService as any,
+        );
+        const review = {
+            id: "review-1",
+            content: contentWith(
+                [capId(2), capId(1), capId(3)],
+                [capId(4), capId(5), capId(6)],
+            ),
+            rating: 4,
+            gameId: 10,
+            profileUserId: "author-1",
+            profile: { userId: "author-1", username: "rook", avatar: null },
+            game: { id: 10, name: "Game", slug: "game", cover: null },
+            createdAt: new Date("2026-01-01T00:00:00Z"),
+            updatedAt: new Date("2026-01-01T00:00:00Z"),
+        };
+        const plainReview = {
+            ...review,
+            id: "review-2",
+            content: "<p>text only</p>",
+        };
+
+        const items = await (service as any).hydrateFeedItems(
+            [review, plainReview],
+            "viewer-1",
+        );
+
+        expect(linkFind).toHaveBeenCalled();
+        expect(captureFind).toHaveBeenCalled();
+        expect(capturesService.hydrateCaptures).toHaveBeenCalledWith(
+            expect.arrayContaining([authorCapA, authorCapB]),
+            "viewer-1",
+        );
+        const hydratedArgs = capturesService.hydrateCaptures.mock
+            .calls[0][0] as any[];
+        expect(hydratedArgs).toHaveLength(2);
+        expect(
+            hydratedArgs.every(
+                (entry) =>
+                    entry.profileUserId === "author-1" &&
+                    entry.processingStatus === CaptureProcessingStatus.READY &&
+                    entry.visibility === CaptureVisibility.PUBLIC,
+            ),
+        ).toBe(true);
+        expect(items[0].captures.map((entry: any) => entry.id)).toEqual([
+            capId(2),
+            capId(1),
+        ]);
+        expect(items[0].captureStatuses).toEqual([
+            { id: capId(5), processingStatus: "processing" },
+        ]);
+        expect(items[1].captures).toEqual([]);
+        expect(items[1].captureStatuses).toEqual([]);
+    });
+
+    test("hydrates own ready captures plus processing states in the editor", async () => {
+        const publicCap = capture({
+            id: capId(1),
+            profileUserId: "author-1",
+        });
+        const privateCap = capture({
+            id: capId(2),
+            profileUserId: "author-1",
+            visibility: CaptureVisibility.PRIVATE,
+        });
+        const followersCap = capture({
+            id: capId(3),
+            profileUserId: "author-1",
+            visibility: CaptureVisibility.FOLLOWERS,
+        });
+        const processingCap = capture({
+            id: capId(4),
+            profileUserId: "author-1",
+            processingStatus: CaptureProcessingStatus.PROCESSING,
+        });
+        const failedCap = capture({
+            id: capId(5),
+            profileUserId: "author-1",
+            processingStatus: CaptureProcessingStatus.FAILED,
+        });
+        const otherCap = capture({
+            id: capId(6),
+            profileUserId: "author-2",
+        });
+        const captures = [
+            otherCap,
+            failedCap,
+            processingCap,
+            followersCap,
+            privateCap,
+            publicCap,
+        ];
+        const captureFind = jest.fn(async () => captures);
+        const linkFind = jest.fn(async () => [
+            { reviewId: "review-1", captureId: capId(2), position: 0 },
+            { reviewId: "review-1", captureId: capId(1), position: 1 },
+            { reviewId: "review-1", captureId: capId(3), position: 2 },
+            { reviewId: "review-1", captureId: capId(4), position: 3 },
+            { reviewId: "review-1", captureId: capId(5), position: 4 },
+            { reviewId: "review-1", captureId: capId(6), position: 5 },
+        ]);
+        const repository = {
+            findOne: jest.fn(async () => ({
+                id: "review-1",
+                content: contentWith(
+                    [capId(2), capId(1), capId(3)],
+                    [capId(4), capId(5), capId(6)],
+                ),
+                rating: 4,
+                gameId: 10,
+                profileUserId: "author-1",
+            })),
+            manager: {
+                getRepository: jest.fn((entity: unknown) => {
+                    if (entity === Capture) return { find: captureFind };
+                    if ((entity as { name?: string })?.name === "ReviewCapture")
+                        return { find: linkFind };
+                    return { find: jest.fn(async () => []) };
+                }),
+            },
+        };
+        const capturesService = {
+            hydrateCaptures: jest.fn(async (entities: any[]) =>
+                entities.map((entity) => ({
+                    id: entity.id,
+                    visibility: entity.visibility,
+                })),
+            ),
+            findFollowedUserIds: jest.fn(async () => new Set<string>()),
+        };
+        const service = new ReviewsService(
+            repository as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            { enqueue: jest.fn() } as any,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            capturesService as any,
+        );
+
+        const review = await service.findOneByUserIdAndGameId(
+            "author-1",
+            10,
+            "author-1",
+        );
+
+        expect(review?.captures?.map((entry) => entry.id)).toEqual([
+            capId(2),
+            capId(1),
+            capId(3),
+        ]);
+        expect(review?.captureStatuses).toEqual([
+            { id: capId(4), processingStatus: "processing" },
+            { id: capId(5), processingStatus: "failed" },
+        ]);
+        expect(capturesService.hydrateCaptures).toHaveBeenCalledWith(
+            expect.arrayContaining([publicCap, privateCap, followersCap]),
+            "author-1",
+        );
+        expect(capturesService.findFollowedUserIds).not.toHaveBeenCalled();
+    });
+
+    test("public single review only exposes captures visible to the actual viewer", async () => {
+        const publicCap = capture({
+            id: capId(1),
+            profileUserId: "author-1",
+            visibility: CaptureVisibility.PUBLIC,
+        });
+        const privateCap = capture({
+            id: capId(2),
+            profileUserId: "author-1",
+            visibility: CaptureVisibility.PRIVATE,
+        });
+        const followersCap = capture({
+            id: capId(3),
+            profileUserId: "author-1",
+            visibility: CaptureVisibility.FOLLOWERS,
+        });
+        const content = contentWith([capId(1), capId(2), capId(3)], []);
+        function buildService(isFollower: boolean) {
+            const repository = {
+                findOne: jest.fn(async () => ({
+                    id: "review-1",
+                    content,
+                    rating: 4,
+                    gameId: 10,
+                    profileUserId: "author-1",
+                })),
+                manager: {
+                    getRepository: jest.fn((entity: unknown) => {
+                        if (entity === Capture) {
+                            return {
+                                find: jest.fn(async () => [
+                                    publicCap,
+                                    privateCap,
+                                    followersCap,
+                                ]),
+                            };
+                        }
+                        if (
+                            (entity as { name?: string })?.name ===
+                            "ReviewCapture"
+                        ) {
+                            return {
+                                find: jest.fn(async () => [
+                                    {
+                                        reviewId: "review-1",
+                                        captureId: capId(1),
+                                        position: 0,
+                                    },
+                                    {
+                                        reviewId: "review-1",
+                                        captureId: capId(2),
+                                        position: 1,
+                                    },
+                                    {
+                                        reviewId: "review-1",
+                                        captureId: capId(3),
+                                        position: 2,
+                                    },
+                                ]),
+                            };
+                        }
+                        return { find: jest.fn(async () => []) };
+                    }),
+                },
+            };
+            const capturesService = {
+                hydrateCaptures: jest.fn(async (entities: any[]) =>
+                    entities.map((entity) => ({
+                        id: entity.id,
+                        visibility: entity.visibility,
+                    })),
+                ),
+                findFollowedUserIds: jest.fn(
+                    async () => new Set<string>(isFollower ? ["author-1"] : []),
+                ),
+            };
+            const service = new ReviewsService(
+                repository as any,
+                {} as any,
+                {} as any,
+                {} as any,
+                {} as any,
+                { enqueue: jest.fn() } as any,
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                capturesService as any,
+            );
+            return { service, capturesService };
+        }
+
+        const anonymous = buildService(false);
+        const anonymousReview =
+            await anonymous.service.findOneByUserIdAndGameId("author-1", 10);
+        expect(anonymousReview?.captures?.map((entry) => entry.id)).toEqual([
+            capId(1),
+        ]);
+        expect(anonymous.capturesService.hydrateCaptures).toHaveBeenCalledWith(
+            [publicCap],
+            undefined,
+        );
+        expect(
+            anonymous.capturesService.findFollowedUserIds,
+        ).not.toHaveBeenCalled();
+
+        const nonFollower = buildService(false);
+        const nonFollowerReview =
+            await nonFollower.service.findOneByUserIdAndGameId(
+                "author-1",
+                10,
+                "viewer-2",
+            );
+        expect(nonFollowerReview?.captures?.map((entry) => entry.id)).toEqual([
+            capId(1),
+        ]);
+        expect(
+            nonFollower.capturesService.findFollowedUserIds,
+        ).toHaveBeenCalledWith("viewer-2", ["author-1"]);
+        expect(
+            nonFollower.capturesService.hydrateCaptures,
+        ).toHaveBeenCalledWith([publicCap], "viewer-2");
+
+        const follower = buildService(true);
+        const followerReview = await follower.service.findOneByUserIdAndGameId(
+            "author-1",
+            10,
+            "viewer-3",
+        );
+        expect(followerReview?.captures?.map((entry) => entry.id)).toEqual([
+            capId(1),
+            capId(3),
+        ]);
+        expect(follower.capturesService.hydrateCaptures).toHaveBeenCalledWith(
+            [publicCap, followersCap],
+            "viewer-3",
+        );
+        expect(
+            follower.capturesService.findFollowedUserIds,
+        ).toHaveBeenCalledWith("viewer-3", ["author-1"]);
+    });
+
+    test("does not query follows for public-only captures", async () => {
+        const publicCap = capture({
+            id: capId(1),
+            profileUserId: "author-1",
+            visibility: CaptureVisibility.PUBLIC,
+        });
+        const repository = {
+            findOne: jest.fn(async () => ({
+                id: "review-1",
+                content: contentWith([capId(1)]),
+                rating: 4,
+                gameId: 10,
+                profileUserId: "author-1",
+            })),
+            manager: {
+                getRepository: jest.fn((entity: unknown) => {
+                    if (entity === Capture) {
+                        return { find: jest.fn(async () => [publicCap]) };
+                    }
+                    if (
+                        (entity as { name?: string })?.name === "ReviewCapture"
+                    ) {
+                        return {
+                            find: jest.fn(async () => [
+                                {
+                                    reviewId: "review-1",
+                                    captureId: capId(1),
+                                    position: 0,
+                                },
+                            ]),
+                        };
+                    }
+                    return { find: jest.fn(async () => []) };
+                }),
+            },
+        };
+        const capturesService = {
+            hydrateCaptures: jest.fn(async (entities: any[]) =>
+                entities.map((entity) => ({ id: entity.id })),
+            ),
+            findFollowedUserIds: jest.fn(async () => new Set<string>()),
+        };
+        const service = new ReviewsService(
+            repository as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            { enqueue: jest.fn() } as any,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            capturesService as any,
+        );
+
+        const review = await service.findOneByUserIdAndGameId(
+            "author-1",
+            10,
+            "viewer-2",
+        );
+
+        expect(review?.captures?.map((entry) => entry.id)).toEqual([capId(1)]);
+        expect(capturesService.findFollowedUserIds).not.toHaveBeenCalled();
+    });
+
+    test("does not scan or query links for marker-free HTML on read", async () => {
+        const repository = {
+            findOne: jest.fn(async () => ({
+                id: "review-1",
+                content: "<div ".repeat(4000),
+                rating: 4,
+                gameId: 10,
+                profileUserId: "author-1",
+            })),
+            manager: {
+                getRepository: jest.fn(),
+            },
+        };
+        const capturesService = {
+            hydrateCaptures: jest.fn(async () => []),
+        };
+        const service = new ReviewsService(
+            repository as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            {} as any,
+            { enqueue: jest.fn() } as any,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            capturesService as any,
+        );
+
+        const review = await service.findOneByUserIdAndGameId(
+            "author-1",
+            10,
+            "author-1",
+        );
+
+        expect(review?.captures).toBeUndefined();
+        expect(capturesService.hydrateCaptures).not.toHaveBeenCalled();
+        expect(repository.manager.getRepository).not.toHaveBeenCalled();
     });
 });

@@ -157,7 +157,10 @@ export class CapturesAlbumsService {
         const coverCaptures =
             coverCaptureIds.length > 0
                 ? await this.captureRepository.find({
-                      where: { id: In(coverCaptureIds) },
+                      where: {
+                          id: In(coverCaptureIds),
+                          processingStatus: CaptureProcessingStatus.READY,
+                      },
                   })
                 : [];
         const hydratedCovers = await this.hydrationHelper.hydrateMany(

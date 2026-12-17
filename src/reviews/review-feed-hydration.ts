@@ -55,6 +55,7 @@ export function getReviewFeedFocusArtUrl(
 export function hasReviewHtmlContent(content: string | null | undefined) {
     if (!content) return false;
     if (/<(img|iframe|video)\b/i.test(content)) return true;
+    if (/\bdata-review-captures\s*=/i.test(content)) return true;
     const text = content
         .replace(/<[^>]*>/g, "")
         .replace(/&nbsp;|&#160;/gi, " ")
