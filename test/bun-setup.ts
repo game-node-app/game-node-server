@@ -28,3 +28,28 @@ compat.replaceProperty = (object: object, key: PropertyKey, value: unknown) => {
  * is only exposed by `bun:test`.
  */
 (globalThis as unknown as { jest: typeof jest }).jest = jest;
+
+/**
+ * `jest.mock("axios")` only intercepts module imports, not `require("axios")` inside
+ * CommonJS packages, so replace the real client's request methods in unit tests.
+ * Integration runs opt out: they exercise real HTTP.
+ */
+if (process.env.BUN_TEST_REAL_HTTP !== "1") {
+    const axiosModule = require("axios") as Record<string, unknown>;
+    const instance = (axiosModule.default ?? axiosModule) as Record<
+        string,
+        unknown
+    >;
+    for (const method of [
+        "get",
+        "post",
+        "put",
+        "patch",
+        "delete",
+        "head",
+        "options",
+        "request",
+    ]) {
+        instance[method] = jest.fn();
+    }
+}
