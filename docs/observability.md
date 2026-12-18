@@ -79,9 +79,9 @@ Local dev and tests leave the endpoint unset, so the SDK and BullMQ telemetry st
   and sampling decisions travel with jobs, connecting requests to background processing and its
   MySQL/HTTP calls. Runs of a repeating job all join the trace that scheduled it.
   Job failures appear as `job failed` events on processing spans.
-- **Bun:** the production runtime needs two workarounds in `src/tracing.ts`. `https` has to load before `http`,
-  or incoming requests get no span; and native `fetch` (used by psn-api, Better Auth and Stripe) is wrapped by
-  hand, because it does not emit the events the OTel instrumentation reads. `src/tracing.spec.ts` covers both.
+- **Bun:** native `fetch` emits the `undici:*` diagnostics channels since Bun 1.5, so the standard
+  `@opentelemetry/instrumentation-undici` creates the outgoing client spans; `tracing.ts` only strips query
+  strings from its attributes. `src/tracing.spec.ts` covers request-route naming and fetch span linkage.
 - **MySQL:** query duration, database/server identity, and query text with literals masked;
   covers TypeORM and Better Auth's `mysql2/promise` pool. Bound values are not interpolated into
   captured query text, and result rows are not collected. SQL comments carrying trace context are

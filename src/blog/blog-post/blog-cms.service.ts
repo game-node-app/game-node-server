@@ -224,7 +224,11 @@ export class BlogCmsService {
         description: string,
     ): Promise<{ id: string }> {
         const form = new FormData();
-        form.append("file", new Blob([data], { type }), filename);
+        form.append(
+            "file",
+            new Blob([new Uint8Array(data)], { type }),
+            filename,
+        );
         form.append("title", title);
         form.append("description", description);
         return this.write<{ id: string }>("POST", "/files", form);
