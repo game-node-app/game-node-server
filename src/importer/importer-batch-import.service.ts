@@ -195,6 +195,9 @@ export class ImporterBatchImportService {
                 libraryUserId: userId,
                 entryIds: created.map((entry) => entry.id),
                 collectionIds,
+                // App clock matches recover()'s comparison; DB CURRENT_TIMESTAMP(6)
+                // can land microseconds ahead of the same millisecond in new Date().
+                nextAttemptAt: new Date(),
             });
             runOnTransactionCommit(() => {
                 this.effects

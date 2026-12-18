@@ -9,7 +9,7 @@ import { sha256Hex } from "./translation.text";
 import { DETECT_MODEL, runWorkersAi, TRANSLATE_MODEL } from "./workers-ai";
 import type { WorkersAiResult } from "./workers-ai";
 
-// Model ids come from an unmocked module; Bun has no jest.requireActual for the rest.
+// Model ids come from an unmocked module; the rest of workers-ai is mocked.
 jest.mock("./workers-ai", () => ({
     ...require("./workers-ai.models"),
     runWorkersAi: jest.fn(),

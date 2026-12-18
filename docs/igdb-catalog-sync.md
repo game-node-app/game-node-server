@@ -2,7 +2,7 @@
 
 ## Local verification
 
-Use Bun 1.4.5+ (`bun install`), Docker Engine and Docker Compose.
+Use Bun 1.5.0+ (`bun install`), Docker Engine and Docker Compose.
 The disposable harness runs only MySQL 8 and Redis 8, without application `.env`,
 external authentication or live IGDB credentials.
 

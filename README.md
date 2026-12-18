@@ -125,7 +125,7 @@ $ bun install --frozen-lockfile
 ```
 
 The whole toolchain runs on Bun: install, build (`tsc` executed by Bun), tests and
-runtime. Use Bun 1.4.5 or newer; the version is pinned in `package.json`.
+runtime. Use Bun 1.5.0 or newer; the version is pinned in `package.json`.
 
 For each Git worktree, run `bun install --frozen-lockfile` in its directory. Do not
 copy `node_modules` from another checkout.

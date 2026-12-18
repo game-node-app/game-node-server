@@ -8,7 +8,6 @@ import { json } from "node:stream/consumers";
 const APP = `
 require("./src/tracing");
 const express = require("express");
-require("axios"); // loads https, which used to strip the http server patch on Bun
 const app = express();
 app.get("/hello/:id", async (req, res) => {
     await fetch("http://127.0.0.1:" + server.address().port + "/inner?token=secret");

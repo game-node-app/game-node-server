@@ -1,10 +1,8 @@
 /**
  * No-op `typeorm-transactional` for unit tests.
  *
- * This module must be imported *before* anything that decorates a class with
- * `@Transactional`: Bun registers `jest.mock` where it is written (it does not hoist it
- * above imports the way Jest does), and decorators run at class-definition time, so a
- * mock declared in the spec body arrives too late.
+ * Imported before modules that decorate classes with `@Transactional`, so the
+ * decorator is replaced before class-definition time.
  */
 const callbacks: Array<() => void> = [];
 

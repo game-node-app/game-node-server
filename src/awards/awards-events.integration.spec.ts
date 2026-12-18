@@ -1,4 +1,4 @@
-// Registered before the app modules load: Bun does not hoist jest.mock above imports.
+// Mock typeorm-transactional before the app modules load.
 import "../../test/mocks/typeorm-transactional";
 
 import "reflect-metadata";
