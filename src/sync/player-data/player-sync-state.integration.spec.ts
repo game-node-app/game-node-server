@@ -1,5 +1,6 @@
 import { testEnvironment } from "../../../test/igdb/helpers/test-environment";
 import { createBaselineTables } from "../../../test/baseline-schema";
+import { AddPlaytimeStreamState1800500000000 } from "../../migrations/1800500000000-AddPlaytimeStreamState";
 import { ConnectionProviderRegistry } from "../../connection/connection-provider.registry";
 import { EConnectionAuthMode } from "../../connection/connections.constants";
 import { UserPlaytime } from "../../playtime/entity/user-playtime.entity";
@@ -107,6 +108,12 @@ describe("player synchronization state on disposable MySQL", () => {
             "user_playtime",
             "user_playtime_history",
         ]);
+        const runner = source.createQueryRunner();
+        try {
+            await new AddPlaytimeStreamState1800500000000().up(runner);
+        } finally {
+            await runner.release();
+        }
         // Fixtures insert minimal connection rows; this suite does not exercise those constraints.
         await source.query(
             "ALTER TABLE user_connection ALTER type SET DEFAULT 'steam', ALTER profileUserId SET DEFAULT 'fixture', ALTER sourceUsername SET DEFAULT '', DROP INDEX IDX_dcf89a993cff5c9c49d6dc070b",

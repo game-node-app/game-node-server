@@ -25,7 +25,6 @@ import { EGameExternalGameCategory } from "../../game/game-repository/game-repos
 import { PlaytimeService } from "../playtime.service";
 import { UserPlaytimeSource } from "../playtime.constants";
 import dayjs from "dayjs";
-import { CreateUserPlaytimeDto } from "../dto/create-user-playtime.dto";
 import { XboxSyncService } from "../../sync/xbox/xbox-sync.service";
 import { EpicSyncService } from "../../sync/epic/epic-sync.service";
 import { NintendoSyncService } from "../../sync/nintendo/nintendo-sync.service";
@@ -49,6 +48,12 @@ import type {
     PlaytimeWatchJob,
     PlaytimeWatchJobProgress,
 } from "./playtime-watch.constants";
+import {
+    resolvePlaytimeStreams,
+    type ImportedUserPlaytime,
+    type PlaytimeStreamObservation,
+    type RawPlaytimeStreamEntry,
+} from "../playtime-streams";
 
 // shortcut: 150 playtime calls per run keeps a sync within the attempt deadline; raise when larger libraries need one refresh.
 const MAX_RETROACHIEVEMENTS_PLAYTIME_CALLS = 150;
@@ -246,7 +251,7 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
             UserPlaytimeSource.STEAM,
             [...groupedByGameId.keys()],
         );
-        const playtimes: CreateUserPlaytimeDto[] = [];
+        const playtimes: ImportedUserPlaytime[] = [];
         const achievementJobs: Array<{
             externalGameId: number;
             activityFingerprint: string;
@@ -268,6 +273,20 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
                     return acc + item.minutes * 60;
                 },
                 0,
+            );
+            const rawStreams: RawPlaytimeStreamEntry[] = items.flatMap((item) =>
+                (userGamesByApp.get(item.uid) ?? []).map((userGame) => ({
+                    streamKey: item.uid,
+                    aliasKey: item.uid,
+                    gameId,
+                    platformId: PC_PLATFORM_ID,
+                    totalPlaytimeSeconds: (userGame.minutes ?? 0) * 60,
+                    recentPlaytimeSeconds: (userGame.recentMinutes ?? 0) * 60,
+                })),
+            );
+            const streams = resolvePlaytimeStreams(
+                UserPlaytimeSource.STEAM,
+                rawStreams,
             );
 
             const existingPlaytimeInfo = existing.get(
@@ -319,7 +338,7 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
                 });
             }
 
-            const playtime: CreateUserPlaytimeDto = {
+            const playtime: ImportedUserPlaytime = {
                 totalPlayCount: 0,
                 ...existingPlaytimeInfo,
                 gameId: gameId,
@@ -330,6 +349,7 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
                 firstPlayedDate: undefined,
                 source: UserPlaytimeSource.STEAM,
                 platformId: PC_PLATFORM_ID,
+                streams,
             };
 
             // We infer the game was played 'today'.
@@ -442,7 +462,18 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
             UserPlaytimeSource.PSN,
             externalGames.map((game) => game.gameId),
         );
-        const playtimes: CreateUserPlaytimeDto[] = [];
+        const rawStreamsByGame = new Map<number, RawPlaytimeStreamEntry[]>();
+        const localGroups = new Map<
+            string,
+            {
+                gameId: number;
+                platformId: number;
+                totalPlaytimeSeconds: number;
+                firstPlayedDate: Date | null;
+                lastPlayedDate: Date | null;
+                totalPlayCount: number;
+            }
+        >();
         const achievementJobs: Array<{
             externalGameId: number;
             activityFingerprint: string;
@@ -480,36 +511,86 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
                 });
             }
             for (const title of titles) {
+                const titleId =
+                    (title as { titleId?: string }).titleId ??
+                    `${conceptId}:${title.category}`;
                 const targetPlatform = match(title.category)
                     .with("ps5_native_game", () => platformsMap.get("PS5")!)
                     .with("ps4_game", () => platformsMap.get("PS4")!)
                     .with("pspc_game", () => platformsMap.get("PSP")!)
                     .otherwise(() => platformsMap.get("PS3")!);
-                const existingPlaytimeInfo = existing.get(
-                    `${relatedExternalGame.gameId}:${targetPlatform.id}`,
-                );
-                const playtime: CreateUserPlaytimeDto = {
-                    ...existingPlaytimeInfo,
-                    gameId: relatedExternalGame.gameId,
-                    firstPlayedDate: new Date(title.firstPlayedDateTime),
-                    lastPlayedDate: new Date(title.lastPlayedDateTime),
-                    profileUserId: userId,
-                    totalPlaytimeSeconds: dayjs
-                        .duration(title.playDuration)
-                        .asSeconds(),
-                    recentPlaytimeSeconds: undefined,
+                const gameId = relatedExternalGame.gameId;
+                const platformId = Number(targetPlatform.id);
+                const totalPlaytimeSeconds = dayjs
+                    .duration(title.playDuration)
+                    .asSeconds();
+                const firstPlayedDate = new Date(title.firstPlayedDateTime);
+                const lastPlayedDate = new Date(title.lastPlayedDateTime);
+                const gameStreams = rawStreamsByGame.get(gameId) ?? [];
+                gameStreams.push({
+                    streamKey: titleId,
+                    aliasKey: `${titleId}:${platformId}`,
+                    gameId,
+                    platformId,
+                    totalPlaytimeSeconds,
+                    firstPlayedDate,
+                    lastPlayedDate,
                     totalPlayCount: title.playCount,
-                    source: UserPlaytimeSource.PSN,
-                    platformId: targetPlatform.id,
+                });
+                rawStreamsByGame.set(gameId, gameStreams);
+
+                const key = `${gameId}:${platformId}`;
+                const group = localGroups.get(key) ?? {
+                    gameId,
+                    platformId,
+                    totalPlaytimeSeconds: 0,
+                    firstPlayedDate: null,
+                    lastPlayedDate: null,
+                    totalPlayCount: 0,
                 };
+                group.totalPlaytimeSeconds += totalPlaytimeSeconds;
+                if (
+                    !group.firstPlayedDate ||
+                    firstPlayedDate < group.firstPlayedDate
+                )
+                    group.firstPlayedDate = firstPlayedDate;
+                if (
+                    !group.lastPlayedDate ||
+                    lastPlayedDate > group.lastPlayedDate
+                )
+                    group.lastPlayedDate = lastPlayedDate;
+                group.totalPlayCount += title.playCount;
+                localGroups.set(key, group);
                 job.updateProgress({
                     gameName: relatedExternalGame.name,
                     platform: targetPlatform.abbreviation,
-                    totalPlaytimeSeconds: playtime.totalPlaytimeSeconds,
+                    totalPlaytimeSeconds,
                 } satisfies PlaytimeWatchJobProgress);
                 assertPlayerSyncActive();
-                playtimes.push(playtime);
             }
+        }
+        const resolvedByGame = new Map<number, PlaytimeStreamObservation[]>();
+        for (const [gameId, entries] of rawStreamsByGame)
+            resolvedByGame.set(
+                gameId,
+                resolvePlaytimeStreams(UserPlaytimeSource.PSN, entries),
+            );
+        const playtimes: ImportedUserPlaytime[] = [];
+        for (const [key, group] of localGroups) {
+            const existingPlaytimeInfo = existing.get(key);
+            playtimes.push({
+                ...existingPlaytimeInfo,
+                gameId: group.gameId,
+                firstPlayedDate: group.firstPlayedDate ?? undefined,
+                lastPlayedDate: group.lastPlayedDate ?? undefined,
+                profileUserId: userId,
+                totalPlaytimeSeconds: group.totalPlaytimeSeconds,
+                recentPlaytimeSeconds: undefined,
+                totalPlayCount: group.totalPlayCount,
+                source: UserPlaytimeSource.PSN,
+                platformId: group.platformId,
+                streams: resolvedByGame.get(group.gameId) ?? [],
+            });
         }
 
         if (achievementJobs.length > 0) {
@@ -620,21 +701,39 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
             externalGames.map((game) => game.gameId),
         );
         // Missing MinutesPlayed must not prevent known recent increments from expiring.
-        const playtimes: CreateUserPlaytimeDto[] = [...existing.values()].map(
-            (playtime) => ({ ...playtime, recentPlaytimeSeconds: undefined }),
-        );
+        const localPlaytimes = new Map<string, ImportedUserPlaytime>();
+        for (const playtime of existing.values()) {
+            const key = `${Number(playtime.gameId)}:${Number(playtime.platformId)}`;
+            localPlaytimes.set(key, {
+                ...playtime,
+                recentPlaytimeSeconds: undefined,
+                noStreamObservation: true,
+            });
+        }
         const gamesByTitle = new Map(
             [...Map.groupBy(allGames, (game) => game.titleId)].map(
                 ([id, games]) => [id, games[0]],
             ),
         );
+        const rawStreamsByGame = new Map<number, RawPlaytimeStreamEntry[]>();
+        const statsGroups = new Map<
+            string,
+            {
+                gameId: number;
+                platformId: number;
+                totalPlaytimeSeconds: number;
+                lastPlayedDate: Date | null;
+            }
+        >();
         for (const stats of playtimeStats) {
             if (stats.value == undefined) continue;
 
-            const relevantGame = gamesByTitle.get(stats.titleid)!;
+            const relevantGame = gamesByTitle.get(stats.titleid);
+            if (!relevantGame) continue;
             const relevantExternalGame = externalByProduct.get(
                 relevantGame.productId,
-            )!;
+            );
+            if (!relevantExternalGame) continue;
 
             const deviceTitles = relevantGame.devices.flat(1);
 
@@ -643,29 +742,76 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
             const preferredPlatform = platformsMap.get(
                 preferredPlatformAbbreviation,
             )!;
-
+            const gameId = Number(relevantExternalGame.gameId);
+            const platformId = Number(preferredPlatform.id);
+            const totalPlaytimeSeconds = Number.parseInt(stats.value) * 60;
+            const playedAt = relevantGame.titleHistory?.lastTimePlayed
+                ? new Date(relevantGame.titleHistory.lastTimePlayed)
+                : null;
             const existingPlaytimeInfo = existing.get(
-                `${relevantExternalGame.gameId}:${preferredPlatform.id}`,
+                `${gameId}:${platformId}`,
             );
+            const gameStreams = rawStreamsByGame.get(gameId) ?? [];
+            gameStreams.push({
+                streamKey: relevantGame.titleId,
+                aliasKey: relevantGame.titleId,
+                gameId,
+                platformId,
+                totalPlaytimeSeconds,
+                firstPlayedDate: undefined,
+                lastPlayedDate: playedAt,
+                totalPlayCount: existingPlaytimeInfo?.totalPlayCount ?? 0,
+            });
+            rawStreamsByGame.set(gameId, gameStreams);
+            const key = `${gameId}:${platformId}`;
+            const group = statsGroups.get(key) ?? {
+                gameId,
+                platformId,
+                totalPlaytimeSeconds: 0,
+                lastPlayedDate: null,
+            };
+            group.totalPlaytimeSeconds += totalPlaytimeSeconds;
+            if (
+                playedAt &&
+                (!group.lastPlayedDate || playedAt > group.lastPlayedDate)
+            )
+                group.lastPlayedDate = playedAt;
+            statsGroups.set(key, group);
 
-            const playtime: CreateUserPlaytimeDto = {
+            assertPlayerSyncActive();
+        }
+        const resolvedByGame = new Map<number, PlaytimeStreamObservation[]>();
+        for (const [gameId, entries] of rawStreamsByGame)
+            resolvedByGame.set(
+                gameId,
+                resolvePlaytimeStreams(UserPlaytimeSource.XBOX, entries),
+            );
+        const playtimes: ImportedUserPlaytime[] = [];
+        for (const [key, group] of statsGroups) {
+            const existingPlaytimeInfo = existing.get(key);
+            const previousLastPlayed = existingPlaytimeInfo?.lastPlayedDate;
+            const lastPlayedDate =
+                group.lastPlayedDate &&
+                (!previousLastPlayed ||
+                    group.lastPlayedDate > previousLastPlayed)
+                    ? group.lastPlayedDate
+                    : (previousLastPlayed ?? null);
+            localPlaytimes.set(key, {
                 ...existingPlaytimeInfo,
-                gameId: relevantExternalGame.gameId,
+                gameId: group.gameId,
                 profileUserId: userId,
-                lastPlayedDate: relevantGame.titleHistory?.lastTimePlayed
-                    ? new Date(relevantGame.titleHistory?.lastTimePlayed)
-                    : null,
+                lastPlayedDate,
                 recentPlaytimeSeconds: undefined,
-                totalPlaytimeSeconds: Number.parseInt(stats.value) * 60,
+                totalPlaytimeSeconds: group.totalPlaytimeSeconds,
                 totalPlayCount: existingPlaytimeInfo?.totalPlayCount ?? 0,
                 firstPlayedDate: undefined,
                 source: UserPlaytimeSource.XBOX,
-                platformId: preferredPlatform.id,
-            };
-
-            assertPlayerSyncActive();
-            playtimes.push(playtime);
+                platformId: group.platformId,
+                streams: resolvedByGame.get(group.gameId) ?? [],
+            });
         }
+        for (const playtime of localPlaytimes.values())
+            playtimes.push(playtime);
         await this.playtimeService.saveImported(playtimes, existing);
     }
 
@@ -718,6 +864,8 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
             libraryItems.map((item) => [item.appName, item.namespace]),
         );
         const secondsByGame = new Map<number, number>();
+        const PC_PLATFORM_ID = 6;
+        const rawStreamsByGame = new Map<number, RawPlaytimeStreamEntry[]>();
         for (const entry of playtimeEntries) {
             const namespace = namespaceByApp.get(entry.artifactId);
             const gameId =
@@ -729,20 +877,35 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
                 gameId,
                 (secondsByGame.get(gameId) ?? 0) + entry.totalTime,
             );
+            const streamKey = `${namespace}:${entry.artifactId}`;
+            const streams = rawStreamsByGame.get(gameId) ?? [];
+            streams.push({
+                streamKey,
+                aliasKey: streamKey,
+                gameId,
+                platformId: PC_PLATFORM_ID,
+                totalPlaytimeSeconds: entry.totalTime,
+            });
+            rawStreamsByGame.set(gameId, streams);
         }
+        const resolvedByGame = new Map<number, PlaytimeStreamObservation[]>();
+        for (const [gameId, entries] of rawStreamsByGame)
+            resolvedByGame.set(
+                gameId,
+                resolvePlaytimeStreams(UserPlaytimeSource.EPICGAMES, entries),
+            );
 
-        const PC_PLATFORM_ID = 6;
         const existing = await this.playtimeService.findForImport(
             userId,
             UserPlaytimeSource.EPICGAMES,
             [...secondsByGame.keys()],
         );
-        const playtimes: CreateUserPlaytimeDto[] = [];
+        const playtimes: ImportedUserPlaytime[] = [];
         for (const [gameId, totalPlaytimeSeconds] of secondsByGame) {
             const existingPlaytimeInfo = existing.get(
                 `${gameId}:${PC_PLATFORM_ID}`,
             );
-            const playtime: CreateUserPlaytimeDto = {
+            const playtime: ImportedUserPlaytime = {
                 totalPlayCount: 0,
                 ...existingPlaytimeInfo,
                 gameId,
@@ -753,6 +916,7 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
                 firstPlayedDate: undefined,
                 source: UserPlaytimeSource.EPICGAMES,
                 platformId: PC_PLATFORM_ID,
+                streams: resolvedByGame.get(gameId) ?? [],
             };
             // shortcut: Epic exposes no last played date, so it is only accurate to the sync interval; replace it if Epic exposes per-session data.
             if (
@@ -813,9 +977,20 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
             UserPlaytimeSource.GOG,
             [...byGame.keys()],
         );
-        const playtimes: CreateUserPlaytimeDto[] = [];
+        const playtimes: ImportedUserPlaytime[] = [];
         for (const [gameId, mappings] of byGame) {
             const previous = existing.get(`${gameId}:6`);
+            const uniqueIds = [...new Set(mappings.map((game) => game.uid))];
+            const streams = resolvePlaytimeStreams(
+                UserPlaytimeSource.GOG,
+                uniqueIds.map((id) => ({
+                    streamKey: id,
+                    aliasKey: id,
+                    gameId,
+                    platformId: 6,
+                    totalPlaytimeSeconds: seconds.get(id) ?? 0,
+                })),
+            );
             playtimes.push({
                 totalPlayCount: 0,
                 firstPlayedDate: undefined,
@@ -825,10 +1000,12 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
                 gameId,
                 platformId: 6,
                 source: UserPlaytimeSource.GOG,
-                totalPlaytimeSeconds: [
-                    ...new Set(mappings.map((game) => game.uid)),
-                ].reduce((total, id) => total + seconds.get(id)!, 0),
+                totalPlaytimeSeconds: uniqueIds.reduce(
+                    (total, id) => total + seconds.get(id)!,
+                    0,
+                ),
                 recentPlaytimeSeconds: undefined,
+                streams,
             });
         }
         assertPlayerSyncActive();
@@ -918,6 +1095,7 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
                 lastPlayedDate?: Date;
             }
         >();
+        const rawStreamsByGame = new Map<number, RawPlaytimeStreamEntry[]>();
         for (const entry of entries) {
             const gameId = gameIdByTitle.get(entry.titleId);
             if (gameId == undefined) continue;
@@ -942,14 +1120,31 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
             )
                 item.lastPlayedDate = entry.lastPlayedAt;
             combined.set(key, item);
+            const gameStreams = rawStreamsByGame.get(gameId) ?? [];
+            gameStreams.push({
+                streamKey: entry.titleId,
+                aliasKey: `${entry.titleId}:${platformId}`,
+                gameId,
+                platformId,
+                totalPlaytimeSeconds: entry.minutes * 60,
+                firstPlayedDate: entry.firstPlayedAt ?? null,
+                lastPlayedDate: entry.lastPlayedAt ?? null,
+            });
+            rawStreamsByGame.set(gameId, gameStreams);
         }
+        const resolvedByGame = new Map<number, PlaytimeStreamObservation[]>();
+        for (const [gameId, rawEntries] of rawStreamsByGame)
+            resolvedByGame.set(
+                gameId,
+                resolvePlaytimeStreams(UserPlaytimeSource.NSWITCH, rawEntries),
+            );
 
         const existing = await this.playtimeService.findForImport(
             userId,
             UserPlaytimeSource.NSWITCH,
             [...new Set([...combined.values()].map((item) => item.gameId))],
         );
-        const playtimes: CreateUserPlaytimeDto[] = [];
+        const playtimes: ImportedUserPlaytime[] = [];
         for (const [key, item] of combined) {
             const existingPlaytimeInfo = existing.get(key);
             assertPlayerSyncActive();
@@ -964,6 +1159,7 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
                 recentPlaytimeSeconds: undefined,
                 source: UserPlaytimeSource.NSWITCH,
                 platformId: item.platformId,
+                streams: resolvedByGame.get(item.gameId) ?? [],
             });
         }
         await this.playtimeService.saveImported(playtimes, existing);
@@ -1112,7 +1308,7 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
                     (b.activity?.getTime() ?? 0) - (a.activity?.getTime() ?? 0),
             );
 
-        const playtimes: CreateUserPlaytimeDto[] = [];
+        const playtimes: ImportedUserPlaytime[] = [];
         let apiCalls = 0;
         try {
             for (const group of selected) {
@@ -1123,6 +1319,7 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
                 )
                     break;
                 let totalPlaytimeSeconds = 0;
+                const rawStreams: RawPlaytimeStreamEntry[] = [];
                 for (const entry of group.groupEntries) {
                     assertPlayerSyncActive();
                     const progress =
@@ -1132,6 +1329,18 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
                         );
                     apiCalls++;
                     totalPlaytimeSeconds += progress.playtimeSeconds;
+                    const streamKey = `${entry.gameId}:${entry.consoleId}`;
+                    rawStreams.push({
+                        streamKey,
+                        aliasKey: streamKey,
+                        gameId: group.gameId,
+                        platformId: group.platformId,
+                        totalPlaytimeSeconds: progress.playtimeSeconds,
+                        lastPlayedDate:
+                            recentlyPlayed.get(entry.gameId) ??
+                            entry.lastAwardedAt ??
+                            null,
+                    });
                 }
                 let lastPlayedDate = group.activity;
                 if (
@@ -1153,6 +1362,10 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
                     recentPlaytimeSeconds: undefined,
                     source: UserPlaytimeSource.RETROACHIEVEMENTS,
                     platformId: group.platformId,
+                    streams: resolvePlaytimeStreams(
+                        UserPlaytimeSource.RETROACHIEVEMENTS,
+                        rawStreams,
+                    ),
                 });
             }
         } catch (error) {

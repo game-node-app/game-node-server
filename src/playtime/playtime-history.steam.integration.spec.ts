@@ -12,6 +12,7 @@ import {
 import { createBaselineTables } from "../../test/baseline-schema";
 import { ConnectionProviderRegistry } from "../connection/connection-provider.registry";
 import { AddPlaytimeHistoryProfilePeriod1795200000000 } from "../migrations/1795200000000-AddPlaytimeHistoryProfilePeriod";
+import { AddPlaytimeStreamState1800500000000 } from "../migrations/1800500000000-AddPlaytimeStreamState";
 import { ProfileMetricsSummaryService } from "../profile/profile-metrics/profile-metrics-summary.service";
 import { setCacheManager } from "../utils/cacheable";
 import { Period } from "../utils/period";
@@ -118,6 +119,7 @@ describe("Steam first-import playtime estimates on disposable MySQL", () => {
         try {
             // Match the deployed schema, which adds this index after the baseline.
             await new AddPlaytimeHistoryProfilePeriod1795200000000().up(runner);
+            await new AddPlaytimeStreamState1800500000000().up(runner);
         } finally {
             await runner.release();
         }
@@ -398,8 +400,9 @@ describe("Steam first-import playtime estimates on disposable MySQL", () => {
                 estimatedPlaytimeSeconds: 10_286,
             }),
         ]);
+        // A cumulative correction establishes the next baseline without a history row.
         expect(await historyRepository.countBy({ profileUserId: userId })).toBe(
-            4,
+            3,
         );
     });
 

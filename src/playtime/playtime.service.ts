@@ -30,6 +30,13 @@ import { runOnTransactionCommit, Transactional } from "typeorm-transactional";
 import type { LibraryAccess } from "../libraries/library-visibility.constants";
 import { GuildQueueService } from "../guild/guild-queue/guild-queue.service";
 import type { FindOptionsRelations, OrderByCondition } from "typeorm";
+import { UserPlaytimeStreamState } from "./entity/user-playtime-stream-state.entity";
+import { UserPlaytimeStreamAlias } from "./entity/user-playtime-stream-alias.entity";
+import {
+    type ImportedUserPlaytime,
+    type PlaytimeStreamAliasObservation,
+    type PlaytimeStreamObservation,
+} from "./playtime-streams";
 
 const PLAYTIME_ORDER_COLUMNS: string[] = [
     "lastPlayedDate",
@@ -45,6 +52,52 @@ const persistedDate = (date: Date | null | undefined) =>
         : new Date(Math.round(date.getTime() / 1000) * 1000).toISOString();
 const persistedInteger = (value: number | undefined) =>
     Math.round(Number(value ?? 0));
+
+const validDate = (date: Date | null | undefined) =>
+    date instanceof Date && !Number.isNaN(date.getTime()) ? date : null;
+const minDateValue = (...dates: Array<Date | null | undefined>) => {
+    const valid = dates
+        .map(validDate)
+        .filter((date): date is Date => date != null);
+    return valid.length
+        ? new Date(Math.min(...valid.map((date) => date.getTime())))
+        : null;
+};
+const maxDateValue = (...dates: Array<Date | null | undefined>) => {
+    const valid = dates
+        .map(validDate)
+        .filter((date): date is Date => date != null);
+    return valid.length
+        ? new Date(Math.max(...valid.map((date) => date.getTime())))
+        : null;
+};
+const sameDateValue = (
+    a: Date | null | undefined,
+    b: Date | null | undefined,
+) => {
+    const aTime = validDate(a)?.getTime() ?? null;
+    const bTime = validDate(b)?.getTime() ?? null;
+    return aTime === bTime;
+};
+const withoutImportMetadata = (
+    playtime: CreateUserPlaytimeDto | ImportedUserPlaytime,
+) => {
+    const {
+        streams: _streams,
+        noStreamObservation: _noStream,
+        ...clean
+    } = playtime as ImportedUserPlaytime;
+    return clean as CreateUserPlaytimeDto;
+};
+
+const PROVIDER_DATED_SOURCES = new Set<UserPlaytimeSource>([
+    UserPlaytimeSource.PSN,
+    UserPlaytimeSource.XBOX,
+    UserPlaytimeSource.NSWITCH,
+    UserPlaytimeSource.NWII,
+    UserPlaytimeSource.NWIIU,
+    UserPlaytimeSource.RETROACHIEVEMENTS,
+]);
 
 const createChecksum = (
     dto: CreateUserPlaytimeDto,
@@ -325,7 +378,7 @@ export class PlaytimeService {
             playtime.source,
             playtime.platformId,
         );
-        const [saved] = await this.saveImported(
+        const { saved } = await this.persistImportedLegacy(
             [playtime],
             new Map(
                 existing
@@ -333,22 +386,814 @@ export class PlaytimeService {
                     : [],
             ),
         );
-        return saved;
+        return saved[0];
     }
 
     async saveImported(
-        playtimes: CreateUserPlaytimeDto[],
+        playtimes: ImportedUserPlaytime[],
         existing: Map<string, UserPlaytime>,
     ) {
-        const result = await this.persistImported(playtimes, existing);
+        const repositories = this.getStreamRepositories();
+        const result = repositories
+            ? await this.persistImportedStreams(
+                  playtimes,
+                  existing,
+                  repositories,
+              )
+            : await this.persistImportedLegacy(playtimes, existing);
         recordPlayerSyncStats({ gamesChanged: result.changed });
         return result.saved;
     }
 
+    private getStreamRepositories() {
+        const manager = (this.userPlaytimeRepository as any)?.manager;
+        if (!manager?.getRepository) return null;
+        try {
+            const stateRepository: Repository<UserPlaytimeStreamState> =
+                manager.getRepository(UserPlaytimeStreamState);
+            const aliasRepository: Repository<UserPlaytimeStreamAlias> =
+                manager.getRepository(UserPlaytimeStreamAlias);
+            if (!stateRepository || !aliasRepository) return null;
+            return { stateRepository, aliasRepository };
+        } catch {
+            return null;
+        }
+    }
+
     @PlayerSyncWrite()
     @Transactional()
-    private async persistImported(
-        playtimes: CreateUserPlaytimeDto[],
+    private async persistImportedStreams(
+        playtimes: ImportedUserPlaytime[],
+        existing: Map<string, UserPlaytime>,
+        repositories: {
+            stateRepository: Repository<UserPlaytimeStreamState>;
+            aliasRepository: Repository<UserPlaytimeStreamAlias>;
+        },
+    ) {
+        if (playtimes.length === 0) return { saved: [], changed: 0 };
+        if (
+            playtimes.some(
+                (playtime) =>
+                    playtime.profileUserId !== playtimes[0].profileUserId ||
+                    playtime.source !== playtimes[0].source,
+            )
+        )
+            throw new Error(
+                "Imported playtime must belong to one user and source",
+            );
+        const userId = playtimes[0].profileUserId;
+        const source = playtimes[0].source;
+        const observedAt = currentPlayerSyncObservationAt() ?? new Date();
+        const window = {
+            startDate: dayjs(observedAt).subtract(14, "day").toDate(),
+            endDate: observedAt,
+        };
+        const { stateRepository, aliasRepository } = repositories;
+
+        const localInputs = new Map<string, ImportedUserPlaytime>();
+        const localOrder: string[] = [];
+        for (const input of playtimes) {
+            const key = `${Number(input.gameId)}:${Number(input.platformId)}`;
+            if (!localInputs.has(key)) localOrder.push(key);
+            const previousInput = localInputs.get(key);
+            localInputs.set(
+                key,
+                previousInput
+                    ? {
+                          ...previousInput,
+                          ...input,
+                          streams: [
+                              ...(previousInput.streams ?? []),
+                              ...(input.streams ?? []),
+                          ],
+                      }
+                    : { ...input },
+            );
+        }
+        for (const [key, input] of localInputs) {
+            const previous = existing.get(key);
+            if (
+                previous &&
+                (previous.profileUserId !== input.profileUserId ||
+                    previous.source !== input.source)
+            )
+                throw new Error("Mismatched imported playtime identity");
+        }
+
+        const mergeObservedStream = (
+            target: PlaytimeStreamObservation,
+            incoming: PlaytimeStreamObservation,
+        ) => {
+            for (const alias of incoming.aliases) {
+                const current = target.aliases.find(
+                    (candidate) =>
+                        candidate.aliasKey === alias.aliasKey &&
+                        Number(candidate.platformId) ===
+                            Number(alias.platformId),
+                );
+                if (!current) {
+                    target.aliases.push({ ...alias });
+                    continue;
+                }
+                current.totalPlaytimeSeconds = Math.max(
+                    current.totalPlaytimeSeconds,
+                    alias.totalPlaytimeSeconds,
+                );
+                current.firstPlayedDate = minDateValue(
+                    current.firstPlayedDate,
+                    alias.firstPlayedDate,
+                );
+                current.lastPlayedDate = maxDateValue(
+                    current.lastPlayedDate,
+                    alias.lastPlayedDate,
+                );
+            }
+            target.totalPlaytimeSeconds = Math.max(
+                ...target.aliases.map((alias) => alias.totalPlaytimeSeconds),
+            );
+            target.firstPlayedDate = minDateValue(
+                target.firstPlayedDate,
+                incoming.firstPlayedDate,
+            );
+            target.lastPlayedDate = maxDateValue(
+                target.lastPlayedDate,
+                incoming.lastPlayedDate,
+            );
+            if (incoming.recentPlaytimeSeconds != null)
+                target.recentPlaytimeSeconds = Math.max(
+                    target.recentPlaytimeSeconds ?? 0,
+                    incoming.recentPlaytimeSeconds,
+                );
+            if (incoming.totalPlayCount != null)
+                target.totalPlayCount = Math.max(
+                    target.totalPlayCount ?? 0,
+                    incoming.totalPlayCount,
+                );
+        };
+
+        const streamMap = new Map<string, PlaytimeStreamObservation>();
+        const legacySeeds = new Map<string, number>();
+        for (const input of localInputs.values()) {
+            if (input.noStreamObservation) continue;
+            const key = `${Number(input.gameId)}:${Number(input.platformId)}`;
+            const previousRow = existing.get(key);
+            if (Array.isArray(input.streams)) {
+                for (const stream of input.streams) {
+                    const current = streamMap.get(stream.streamKey);
+                    if (!current) {
+                        streamMap.set(stream.streamKey, {
+                            ...stream,
+                            aliases: stream.aliases.map((alias) => ({
+                                ...alias,
+                            })),
+                        });
+                    } else {
+                        mergeObservedStream(current, stream);
+                    }
+                }
+                continue;
+            }
+            // Direct callers from older imports have no provider counter identity:
+            // the local series itself is the stream, bootstrapping from its legacy row.
+            const totalPlaytimeSeconds = Math.max(
+                0,
+                Math.floor(Number(input.totalPlaytimeSeconds) || 0),
+            );
+            const streamKey = `legacy:${key}`;
+            const seedFromLegacy =
+                existing.size === 1 &&
+                previousRow != null &&
+                previousRow.totalPlaytimeSeconds > 0 &&
+                totalPlaytimeSeconds >= previousRow.totalPlaytimeSeconds;
+            if (seedFromLegacy)
+                legacySeeds.set(
+                    streamKey,
+                    Number(previousRow.totalPlaytimeSeconds),
+                );
+            const alias: PlaytimeStreamAliasObservation = {
+                aliasKey: String(input.platformId),
+                platformId: Number(input.platformId),
+                totalPlaytimeSeconds,
+                firstPlayedDate: input.firstPlayedDate ?? null,
+                lastPlayedDate: input.lastPlayedDate ?? null,
+            };
+            streamMap.set(streamKey, {
+                streamKey,
+                gameId: Number(input.gameId),
+                platformId: Number(input.platformId),
+                totalPlaytimeSeconds: totalPlaytimeSeconds,
+                firstPlayedDate: input.firstPlayedDate ?? null,
+                lastPlayedDate: input.lastPlayedDate ?? null,
+                recentPlaytimeSeconds: input.recentPlaytimeSeconds,
+                totalPlayCount: input.totalPlayCount,
+                aliases: [alias],
+            });
+        }
+
+        const states = await stateRepository.find({
+            where: { profileUserId: userId, source },
+        });
+        const stateByKey = new Map(
+            states.map((state) => [state.streamKey, state]),
+        );
+        const stateIds = states.map((state) => state.id);
+        const existingAliases: UserPlaytimeStreamAlias[] = [];
+        for (let offset = 0; offset < stateIds.length; offset += 1000) {
+            existingAliases.push(
+                ...(await aliasRepository.findBy({
+                    streamId: In(stateIds.slice(offset, offset + 1000)),
+                })),
+            );
+        }
+        const aliasesByStream = Map.groupBy(
+            existingAliases,
+            (alias) => alias.streamId,
+        );
+
+        type AliasPlan = {
+            aliasKey: string;
+            platformId: number;
+            totalPlaytimeSeconds: number;
+            checkpointPlaytimeSeconds: number;
+            firstPlayedDate: Date | null;
+            lastPlayedDate: Date | null;
+            previous?: UserPlaytimeStreamAlias;
+            changed: boolean;
+        };
+        type StreamPlan = {
+            observation: PlaytimeStreamObservation;
+            existingState?: UserPlaytimeStreamState;
+            stateValues: {
+                gameId: number;
+                platformId: number;
+                totalPlaytimeSeconds: number;
+                firstPlayedDate: Date | null;
+                lastPlayedDate: Date | null;
+            };
+            stateChanged: boolean;
+            aliases: AliasPlan[];
+            logicalDelta: number;
+            oldCanonicalKey?: string;
+            newCanonicalKey: string;
+        };
+        const plans: StreamPlan[] = [];
+
+        for (const observation of streamMap.values()) {
+            const existingState = stateByKey.get(observation.streamKey);
+            const previousAliases = existingState
+                ? (aliasesByStream.get(existingState.id) ?? [])
+                : [];
+            const previousAliasMap = new Map(
+                previousAliases.map((alias) => [alias.aliasKey, alias]),
+            );
+            const previousHigh = existingState
+                ? previousAliases.length
+                    ? Math.max(
+                          ...previousAliases.map(
+                              (alias) => alias.totalPlaytimeSeconds,
+                          ),
+                      )
+                    : existingState.totalPlaytimeSeconds
+                : 0;
+            const legacySeed = existingState
+                ? undefined
+                : legacySeeds.get(observation.streamKey);
+            const observed = observation.aliases.map((alias) => {
+                const previous = previousAliasMap.get(alias.aliasKey);
+                const totalPlaytimeSeconds = Math.max(
+                    0,
+                    Math.floor(Number(alias.totalPlaytimeSeconds) || 0),
+                );
+                const baseline = previous
+                    ? Number(
+                          previous.checkpointPlaytimeSeconds ??
+                              previous.totalPlaytimeSeconds,
+                      )
+                    : existingState
+                      ? previousHigh
+                      : (legacySeed ?? totalPlaytimeSeconds);
+                return {
+                    alias,
+                    previous,
+                    totalPlaytimeSeconds,
+                    baseline,
+                };
+            });
+            const groupsByTotal = Map.groupBy(observed, (item) =>
+                String(item.totalPlaytimeSeconds),
+            );
+            let logicalDelta = 0;
+            if (existingState || legacySeed != null) {
+                for (const group of groupsByTotal.values()) {
+                    const newTotal = group[0].totalPlaytimeSeconds;
+                    const baseline = Math.max(
+                        ...group.map((item) => item.baseline),
+                    );
+                    logicalDelta += Math.max(newTotal - baseline, 0);
+                }
+            }
+            const highestObservedRaw = Math.max(
+                ...observed.map((item) => item.totalPlaytimeSeconds),
+            );
+            const newAliasJoined =
+                !!existingState && observed.some((item) => !item.previous);
+            const aliasCount = new Set([
+                ...previousAliases.map((alias) => alias.aliasKey),
+                ...observed.map((item) => item.alias.aliasKey),
+            ]).size;
+            const newTotalPlaytimeSeconds = !existingState
+                ? Math.max(...observed.map((item) => item.totalPlaytimeSeconds))
+                : aliasCount === 1
+                  ? observed[0].totalPlaytimeSeconds
+                  : existingState.totalPlaytimeSeconds + logicalDelta;
+            const newGameId = Number(observation.gameId);
+            const newPlatformId = Number(observation.platformId);
+            const newCanonicalKey = `${newGameId}:${newPlatformId}`;
+            const localInput = localInputs.get(newCanonicalKey);
+            const previousLocalRow = existing.get(newCanonicalKey);
+            const firstPlayedDate = minDateValue(
+                existingState?.firstPlayedDate,
+                observation.firstPlayedDate,
+                ...observation.aliases.map((alias) => alias.firstPlayedDate),
+            );
+            let lastPlayedDate: Date | null;
+            if (PROVIDER_DATED_SOURCES.has(source)) {
+                lastPlayedDate = maxDateValue(
+                    existingState?.lastPlayedDate,
+                    observation.lastPlayedDate,
+                    ...observation.aliases.map((alias) => alias.lastPlayedDate),
+                );
+            } else if (existingState) {
+                lastPlayedDate =
+                    logicalDelta > 0
+                        ? observedAt
+                        : existingState.lastPlayedDate;
+            } else if (previousLocalRow) {
+                lastPlayedDate = previousLocalRow.lastPlayedDate ?? null;
+            } else {
+                lastPlayedDate = maxDateValue(
+                    observation.lastPlayedDate,
+                    localInput?.lastPlayedDate,
+                );
+            }
+
+            const aliases: AliasPlan[] = observed.map((item) => {
+                const previous = item.previous;
+                const totalPlaytimeSeconds = item.totalPlaytimeSeconds;
+                let checkpointPlaytimeSeconds = item.totalPlaytimeSeconds;
+                if (!existingState) {
+                    checkpointPlaytimeSeconds = highestObservedRaw;
+                } else if (!previous) {
+                    checkpointPlaytimeSeconds = Math.max(
+                        item.totalPlaytimeSeconds,
+                        previousHigh,
+                    );
+                }
+                if (existingState && newAliasJoined) {
+                    checkpointPlaytimeSeconds = Math.max(
+                        checkpointPlaytimeSeconds,
+                        highestObservedRaw,
+                    );
+                    if (!previous)
+                        checkpointPlaytimeSeconds = Math.max(
+                            checkpointPlaytimeSeconds,
+                            previousHigh,
+                        );
+                }
+                if (!previous && existingState) {
+                    checkpointPlaytimeSeconds = Math.max(
+                        checkpointPlaytimeSeconds,
+                        previousHigh,
+                    );
+                }
+                const firstPlayedDate = minDateValue(
+                    previous?.firstPlayedDate,
+                    item.alias.firstPlayedDate,
+                );
+                const lastPlayedDate = maxDateValue(
+                    previous?.lastPlayedDate,
+                    item.alias.lastPlayedDate,
+                );
+                const changed =
+                    !previous ||
+                    Number(previous.platformId) !==
+                        Number(item.alias.platformId) ||
+                    Number(previous.totalPlaytimeSeconds) !==
+                        totalPlaytimeSeconds ||
+                    Number(
+                        previous.checkpointPlaytimeSeconds ??
+                            previous.totalPlaytimeSeconds,
+                    ) !== checkpointPlaytimeSeconds ||
+                    !sameDateValue(previous.firstPlayedDate, firstPlayedDate) ||
+                    !sameDateValue(previous.lastPlayedDate, lastPlayedDate);
+                return {
+                    aliasKey: item.alias.aliasKey,
+                    platformId: Number(item.alias.platformId),
+                    totalPlaytimeSeconds,
+                    checkpointPlaytimeSeconds,
+                    firstPlayedDate,
+                    lastPlayedDate,
+                    previous,
+                    changed,
+                };
+            });
+            const stateValues = {
+                gameId: newGameId,
+                platformId: newPlatformId,
+                totalPlaytimeSeconds: newTotalPlaytimeSeconds,
+                firstPlayedDate,
+                lastPlayedDate,
+            };
+            const stateChanged =
+                !existingState ||
+                Number(existingState.gameId) !== newGameId ||
+                Number(existingState.platformId) !== newPlatformId ||
+                Number(existingState.totalPlaytimeSeconds) !==
+                    newTotalPlaytimeSeconds ||
+                !sameDateValue(
+                    existingState.firstPlayedDate,
+                    firstPlayedDate,
+                ) ||
+                !sameDateValue(existingState.lastPlayedDate, lastPlayedDate);
+            plans.push({
+                observation,
+                existingState,
+                stateValues,
+                stateChanged,
+                aliases,
+                logicalDelta,
+                oldCanonicalKey: existingState
+                    ? `${Number(existingState.gameId)}:${Number(existingState.platformId)}`
+                    : undefined,
+                newCanonicalKey,
+            });
+        }
+
+        const newStates = plans
+            .filter((plan) => !plan.existingState)
+            .map(
+                (plan) =>
+                    ({
+                        profileUserId: userId,
+                        source,
+                        streamKey: plan.observation.streamKey,
+                        ...plan.stateValues,
+                    }) as UserPlaytimeStreamState,
+            );
+        for (let offset = 0; offset < newStates.length; offset += 500) {
+            await stateRepository.insert(newStates.slice(offset, offset + 500));
+        }
+        const changedStates = plans
+            .filter((plan) => plan.existingState && plan.stateChanged)
+            .map((plan) => {
+                const state = plan.existingState!;
+                Object.assign(state, plan.stateValues);
+                return state;
+            });
+        if (changedStates.length > 0) await stateRepository.save(changedStates);
+
+        let newStateIds = new Map<string, number>();
+        if (newStates.length > 0) {
+            const persistedStates = await stateRepository.find({
+                where: { profileUserId: userId, source },
+            });
+            newStateIds = new Map(
+                persistedStates.map((state) => [state.streamKey, state.id]),
+            );
+        }
+        const newAliases: UserPlaytimeStreamAlias[] = [];
+        const changedAliases: UserPlaytimeStreamAlias[] = [];
+        for (const plan of plans) {
+            const streamId =
+                plan.existingState?.id ??
+                newStateIds.get(plan.observation.streamKey)!;
+            for (const alias of plan.aliases) {
+                if (!alias.changed) continue;
+                if (alias.previous) {
+                    Object.assign(alias.previous, {
+                        platformId: alias.platformId,
+                        totalPlaytimeSeconds: alias.totalPlaytimeSeconds,
+                        checkpointPlaytimeSeconds:
+                            alias.checkpointPlaytimeSeconds,
+                        firstPlayedDate: alias.firstPlayedDate,
+                        lastPlayedDate: alias.lastPlayedDate,
+                    });
+                    changedAliases.push(alias.previous);
+                } else {
+                    newAliases.push({
+                        streamId,
+                        platformId: alias.platformId,
+                        aliasKey: alias.aliasKey,
+                        totalPlaytimeSeconds: alias.totalPlaytimeSeconds,
+                        checkpointPlaytimeSeconds:
+                            alias.checkpointPlaytimeSeconds,
+                        firstPlayedDate: alias.firstPlayedDate,
+                        lastPlayedDate: alias.lastPlayedDate,
+                    } as UserPlaytimeStreamAlias);
+                }
+            }
+        }
+        for (let offset = 0; offset < newAliases.length; offset += 500) {
+            await aliasRepository.insert(
+                newAliases.slice(offset, offset + 500),
+            );
+        }
+        if (changedAliases.length > 0)
+            await aliasRepository.save(changedAliases);
+
+        const activeStreamsByKey = new Map<
+            string,
+            Array<{
+                totalPlaytimeSeconds: number;
+                firstPlayedDate: Date | null;
+                lastPlayedDate: Date | null;
+                totalPlayCount?: number;
+                recentPlaytimeSeconds?: number;
+                existed: boolean;
+            }>
+        >();
+        const deltaByKey = new Map<string, number>();
+        const activeCanonicalKeys = new Set<string>();
+        const transferredOldKeys = new Set<string>();
+        const finalStateByKey = new Map(stateByKey);
+        for (const plan of plans) {
+            activeCanonicalKeys.add(plan.newCanonicalKey);
+            const list = activeStreamsByKey.get(plan.newCanonicalKey) ?? [];
+            list.push({
+                totalPlaytimeSeconds: plan.stateValues.totalPlaytimeSeconds,
+                firstPlayedDate: plan.stateValues.firstPlayedDate,
+                lastPlayedDate: plan.stateValues.lastPlayedDate,
+                totalPlayCount: plan.observation.totalPlayCount,
+                recentPlaytimeSeconds: plan.observation.recentPlaytimeSeconds,
+                existed: !!plan.existingState,
+            });
+            activeStreamsByKey.set(plan.newCanonicalKey, list);
+            deltaByKey.set(
+                plan.newCanonicalKey,
+                (deltaByKey.get(plan.newCanonicalKey) ?? 0) + plan.logicalDelta,
+            );
+            if (
+                plan.oldCanonicalKey &&
+                plan.oldCanonicalKey !== plan.newCanonicalKey
+            )
+                transferredOldKeys.add(plan.oldCanonicalKey);
+            finalStateByKey.set(plan.observation.streamKey, {
+                ...(plan.existingState ?? {}),
+                ...plan.stateValues,
+            } as UserPlaytimeStreamState);
+        }
+        for (const state of states) {
+            if (!finalStateByKey.has(state.streamKey))
+                finalStateByKey.set(state.streamKey, state);
+        }
+        const statePointsToKey = (key: string) => {
+            const [gameId, platformId] = key.split(":").map(Number);
+            for (const state of finalStateByKey.values()) {
+                if (
+                    Number(state.gameId) === gameId &&
+                    Number(state.platformId) === platformId
+                )
+                    return true;
+            }
+            return false;
+        };
+        const deletedKeys = new Set<string>();
+        for (const oldKey of transferredOldKeys) {
+            if (activeCanonicalKeys.has(oldKey) || statePointsToKey(oldKey))
+                continue;
+            const [gameId, platformId] = oldKey.split(":").map(Number);
+            await this.userPlaytimeRepository.delete({
+                profileUserId: userId,
+                source,
+                gameId,
+                platformId,
+            });
+            deletedKeys.add(oldKey);
+        }
+
+        const latestHistoryTotals =
+            typeof (this.playtimeHistoryService as any)
+                .getLatestTotalsForSeries === "function"
+                ? await this.playtimeHistoryService.getLatestTotalsForSeries(
+                      userId,
+                      source,
+                      [...activeCanonicalKeys].map((key) => {
+                          const [gameId, platformId] = key
+                              .split(":")
+                              .map(Number);
+                          return { gameId, platformId };
+                      }),
+                  )
+                : new Map<string, number>();
+
+        const historyMetaFor = (key: string) => {
+            const [gameId, platformId] = key.split(":").map(Number);
+            const localInput = localInputs.get(key);
+            const previous = existing.get(key);
+            const streams = activeStreamsByKey.get(key) ?? [];
+            return {
+                profileUserId: userId,
+                gameId,
+                platformId,
+                source,
+                firstPlayedDate:
+                    minDateValue(
+                        ...streams.map((stream) => stream.firstPlayedDate),
+                        localInput?.firstPlayedDate,
+                        previous?.firstPlayedDate,
+                    ) ?? null,
+                lastPlayedDate:
+                    maxDateValue(
+                        ...streams.map((stream) => stream.lastPlayedDate),
+                        localInput?.lastPlayedDate,
+                        previous?.lastPlayedDate,
+                    ) ?? null,
+                totalPlayCount:
+                    localInput?.totalPlayCount ?? previous?.totalPlayCount ?? 0,
+                recentPlaytimeSeconds: localInput?.recentPlaytimeSeconds,
+            };
+        };
+
+        for (const key of activeCanonicalKeys) {
+            const streams = activeStreamsByKey.get(key) ?? [];
+            const deltaTotal = deltaByKey.get(key) ?? 0;
+            const previousHistoryTotal = latestHistoryTotals.get(key);
+            const hasExistingStream = streams.some((stream) => stream.existed);
+            const meta = historyMetaFor(key);
+            if (previousHistoryTotal === undefined) {
+                if (hasExistingStream) {
+                    if (deltaTotal > 0) {
+                        await this.playtimeHistoryService.save(
+                            {
+                                ...meta,
+                                totalPlaytimeSeconds: 0,
+                                recentPlaytimeSeconds: 0,
+                            },
+                            observedAt,
+                        );
+                        await this.playtimeHistoryService.save(
+                            {
+                                ...meta,
+                                totalPlaytimeSeconds: deltaTotal,
+                            },
+                            observedAt,
+                        );
+                    }
+                } else {
+                    await this.playtimeHistoryService.save(
+                        {
+                            ...meta,
+                            totalPlaytimeSeconds: streams.reduce(
+                                (total, stream) =>
+                                    total + stream.totalPlaytimeSeconds,
+                                0,
+                            ),
+                        },
+                        observedAt,
+                    );
+                }
+            } else if (deltaTotal > 0) {
+                await this.playtimeHistoryService.save(
+                    {
+                        ...meta,
+                        totalPlaytimeSeconds: previousHistoryTotal + deltaTotal,
+                    },
+                    observedAt,
+                );
+            }
+        }
+
+        const recentWindowKey = (platformId: number) =>
+            JSON.stringify([userId, source, platformId]);
+        const recentQueryPlatforms = new Map<string, number>();
+        const addRecentQuery = (key: string) => {
+            const localInput = localInputs.get(key);
+            if (localInput?.recentPlaytimeSeconds != null) return;
+            const [, platformId] = key.split(":").map(Number);
+            recentQueryPlatforms.set(recentWindowKey(platformId), platformId);
+        };
+        for (const key of activeCanonicalKeys) addRecentQuery(key);
+        for (const [key, input] of localInputs) {
+            if (
+                input.noStreamObservation &&
+                !deletedKeys.has(key) &&
+                !activeCanonicalKeys.has(key)
+            )
+                addRecentQuery(key);
+        }
+        const recentByWindow = new Map<string, Map<number, number>>();
+        for (const [groupKey, platformId] of recentQueryPlatforms) {
+            const totals =
+                await this.playtimeHistoryService.getTotalPlaytimeForPeriod({
+                    userId,
+                    source,
+                    platformId,
+                    ...window,
+                });
+            recentByWindow.set(
+                groupKey,
+                new Map(
+                    totals.map((total) => [
+                        total.gameId,
+                        total.totalPlaytimeInPeriodSeconds,
+                    ]),
+                ),
+            );
+        }
+
+        const rowsByKey = new Map<string, UserPlaytime>();
+        let changedCount = 0;
+        for (const key of activeCanonicalKeys) {
+            const [gameId, platformId] = key.split(":").map(Number);
+            const localInput = localInputs.get(key);
+            const previous = existing.get(key);
+            const streams = activeStreamsByKey.get(key) ?? [];
+            const meta = historyMetaFor(key);
+            const recentPlaytimeSeconds =
+                localInput?.recentPlaytimeSeconds ??
+                recentByWindow.get(recentWindowKey(platformId))?.get(gameId) ??
+                0;
+            const projected: CreateUserPlaytimeDto = {
+                profileUserId: userId,
+                gameId,
+                platformId,
+                source,
+                totalPlaytimeSeconds: streams.reduce(
+                    (total, stream) => total + stream.totalPlaytimeSeconds,
+                    0,
+                ),
+                recentPlaytimeSeconds,
+                firstPlayedDate: meta.firstPlayedDate,
+                lastPlayedDate: meta.lastPlayedDate,
+                totalPlayCount: meta.totalPlayCount,
+            };
+            const checksum = createChecksum(projected);
+            const changed =
+                previous == null ||
+                createChecksum(
+                    previous,
+                    source === UserPlaytimeSource.STEAM &&
+                        projected.recentPlaytimeSeconds != null,
+                ) !== checksum;
+            if (
+                changed ||
+                previous == null ||
+                Number(previous.recentPlaytimeSeconds) !==
+                    Number(recentPlaytimeSeconds)
+            ) {
+                const saved = await this.userPlaytimeRepository.save({
+                    ...previous,
+                    ...projected,
+                    recentPlaytimeSeconds,
+                    checksum,
+                });
+                rowsByKey.set(key, saved);
+                changedCount++;
+            } else {
+                rowsByKey.set(key, previous);
+            }
+        }
+
+        for (const [key, input] of localInputs) {
+            if (!input.noStreamObservation) continue;
+            if (deletedKeys.has(key) || activeCanonicalKeys.has(key)) continue;
+            const previous = existing.get(key);
+            if (!previous) continue;
+            const [gameId, platformId] = key.split(":").map(Number);
+            const recentPlaytimeSeconds =
+                input.recentPlaytimeSeconds ??
+                recentByWindow.get(recentWindowKey(platformId))?.get(gameId) ??
+                0;
+            if (
+                Number(previous.recentPlaytimeSeconds) !==
+                Number(recentPlaytimeSeconds)
+            ) {
+                const saved = await this.userPlaytimeRepository.save({
+                    ...previous,
+                    recentPlaytimeSeconds,
+                });
+                rowsByKey.set(key, saved);
+                changedCount++;
+            } else {
+                rowsByKey.set(key, previous);
+            }
+        }
+
+        const saved: UserPlaytime[] = [];
+        for (const key of localOrder) {
+            const row = rowsByKey.get(key);
+            if (row) saved.push(row);
+        }
+        runOnTransactionCommit(() => {
+            this.guildQueueService?.enqueueEvaluation(userId, "playtime");
+        });
+        return { saved, changed: changedCount };
+    }
+
+    @PlayerSyncWrite()
+    @Transactional()
+    private async persistImportedLegacy(
+        playtimes: ImportedUserPlaytime[],
         existing: Map<string, UserPlaytime>,
     ) {
         if (
@@ -375,7 +1220,7 @@ export class PlaytimeService {
         for (const playtime of new Map(
             playtimes.map((playtime) => [
                 `${playtime.gameId}:${playtime.platformId}`,
-                playtime,
+                withoutImportMetadata(playtime),
             ]),
         ).values()) {
             const previous = existing.get(
