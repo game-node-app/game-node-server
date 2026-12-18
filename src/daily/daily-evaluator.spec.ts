@@ -299,6 +299,41 @@ describe("evaluateDaily", () => {
             });
         });
 
+        it("does not offer or charge a hint when every unmatched column is empty", () => {
+            const sparseAnswer = game(1, {
+                year: 2010,
+                genres: [n(10, "RPG")],
+                platforms: [n(20, "Switch")],
+                companies: [n(30, "Nintendo")],
+            });
+            const matched = game(9, {
+                year: 2010,
+                genres: [n(10, "RPG")],
+                platforms: [n(20, "Switch")],
+                companies: [n(30, "Nintendo")],
+            });
+            const guesses = [...wrong(4), matched];
+            const unspent = evaluateDaily({
+                mode: DailyMode.SPECS,
+                answer: sparseAnswer,
+                guesses,
+                hintAt: null,
+                keywords,
+            });
+            expect(unspent.hintAvailable).toBe(false);
+
+            const spent = evaluateDaily({
+                mode: DailyMode.SPECS,
+                answer: sparseAnswer,
+                guesses,
+                hintAt: 5,
+                keywords,
+            });
+            expect(spent.attempts).toBe(5);
+            expect(spent.hints.reveal).toBeUndefined();
+            expect(spent.hintAvailable).toBe(false);
+        });
+
         it("keeps the reveal when a later guess matches that column", () => {
             const later = [...wrong(5), game(9, { year: 2010 })];
             expect(play(DailyMode.SPECS, later, 5).hints.reveal).toEqual({

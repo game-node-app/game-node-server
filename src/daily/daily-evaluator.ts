@@ -193,6 +193,21 @@ const revealValues = (
     return items.map((item) => item.name);
 };
 
+/** First column no guess before the hint matched and the answer has values for. */
+const revealColumnFor = (
+    answer: DailyGameData,
+    feedback: DailyGuessFeedbackDto[],
+    at: number,
+) =>
+    DAILY_REVEAL_ORDER.find(
+        (column) =>
+            !feedback
+                .slice(0, at)
+                .some(
+                    (item) => item.columns?.[column].match === DailyMatch.MATCH,
+                ) && revealValues(column, answer).length > 0,
+    );
+
 /** A saved progress can only grow: guesses append, and a saved hint stays where it was set. */
 export function assertProgressCanGrow(
     saved: { guesses: (number | null)[]; hintAt: number | null },
@@ -218,7 +233,6 @@ export function assertProgressCanGrow(
 export function evaluateDaily(input: DailyEvaluationInput): DailyEvaluation {
     const { mode, answer, guesses, hintAt, keywords } = input;
     const max = DAILY_MAX_ATTEMPTS[mode];
-    const attempts = guesses.length + (hintAt !== null ? 1 : 0);
 
     if (
         hintAt !== null &&
@@ -230,6 +244,10 @@ export function evaluateDaily(input: DailyEvaluationInput): DailyEvaluation {
         throw new BadRequestException(
             `The hint is only available in specs mode after ${HINT_MIN_GUESSES} guesses`,
         );
+    const feedback = guesses.map((guess) => feedbackFor(mode, guess, answer));
+    const revealColumn =
+        hintAt === null ? undefined : revealColumnFor(answer, feedback, hintAt);
+    const attempts = guesses.length + (revealColumn ? 1 : 0);
     if (attempts > max)
         throw new BadRequestException(`At most ${max} attempts are allowed`);
     const correctIndex = guesses.findIndex((guess) => guess?.id === answer.id);
@@ -244,7 +262,6 @@ export function evaluateDaily(input: DailyEvaluationInput): DailyEvaluation {
             : attempts >= max
               ? DailyStatus.LOST
               : DailyStatus.IN_PROGRESS;
-    const feedback = guesses.map((guess) => feedbackFor(mode, guess, answer));
 
     let imageLevel: number | null = null;
     if (mode === DailyMode.COVER || mode === DailyMode.ARTWORK)
@@ -258,24 +275,11 @@ export function evaluateDaily(input: DailyEvaluationInput): DailyEvaluation {
     };
     if (mode === DailyMode.SPECS && answer.year !== null)
         hints.yearRange = yearRange(guesses, answer.year);
-    if (mode === DailyMode.SPECS && hintAt !== null) {
-        // Only the guesses made before the hint, so later matches can't move the reveal;
-        // prefer a non-empty column so the hint doesn't waste a life revealing "—".
-        const unmatched = DAILY_REVEAL_ORDER.filter(
-            (column) =>
-                !feedback
-                    .slice(0, hintAt)
-                    .some(
-                        (item) =>
-                            item.columns?.[column].match === DailyMatch.MATCH,
-                    ),
-        );
-        const column =
-            unmatched.find((col) => revealValues(col, answer).length > 0) ??
-            unmatched[0];
-        if (column)
-            hints.reveal = { column, values: revealValues(column, answer) };
-    }
+    if (revealColumn)
+        hints.reveal = {
+            column: revealColumn,
+            values: revealValues(revealColumn, answer),
+        };
 
     return {
         attempts,
@@ -286,7 +290,8 @@ export function evaluateDaily(input: DailyEvaluationInput): DailyEvaluation {
             mode === DailyMode.SPECS &&
             status === DailyStatus.IN_PROGRESS &&
             hintAt === null &&
-            guesses.length >= HINT_MIN_GUESSES,
+            guesses.length >= HINT_MIN_GUESSES &&
+            revealColumnFor(answer, feedback, guesses.length) !== undefined,
         answer:
             status === DailyStatus.IN_PROGRESS
                 ? undefined
