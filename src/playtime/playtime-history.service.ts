@@ -422,6 +422,47 @@ export class PlaytimeHistoryService {
         return await qb.getRawMany<FirstObservation>();
     }
 
+    /** Latest attributed cumulative total of each local series, for delta rows. */
+    public async getLatestTotalsForSeries(
+        userId: string,
+        source: UserPlaytimeSource,
+        keys: Array<{ gameId: number; platformId: number }>,
+    ) {
+        const totals = new Map<string, number>();
+        const gameIds = [...new Set(keys.map((key) => Number(key.gameId)))];
+        for (let offset = 0; offset < gameIds.length; offset += 500) {
+            const chunk = gameIds.slice(offset, offset + 500);
+            if (chunk.length === 0) continue;
+            const placeholders = chunk.map(() => "?").join(",");
+            const rows: Array<{
+                gameId: number | string;
+                platformId: number | string;
+                totalPlaytimeSeconds: number | string;
+            }> = await this.playtimeHistoryRepository.query(
+                `SELECT latest.gameId AS gameId, latest.platformId AS platformId,
+                        latest.totalPlaytimeSeconds AS totalPlaytimeSeconds
+                 FROM (
+                     SELECT gameId, platformId, totalPlaytimeSeconds,
+                            ROW_NUMBER() OVER (
+                                PARTITION BY gameId, platformId
+                                ORDER BY createdAt DESC, id DESC
+                            ) AS rowNumber
+                     FROM user_playtime_history
+                     WHERE profileUserId = ? AND source = ? AND gameId IN (${placeholders})
+                 ) latest
+                 WHERE latest.rowNumber = 1`,
+                [userId, source, ...chunk],
+            );
+            for (const row of rows) {
+                totals.set(
+                    `${Number(row.gameId)}:${Number(row.platformId)}`,
+                    Number(row.totalPlaytimeSeconds),
+                );
+            }
+        }
+        return totals;
+    }
+
     public async getDailyPlaytimeForPeriod(
         userId: string,
         start: Date,
