@@ -195,6 +195,10 @@ export class ImporterBatchImportService {
                 libraryUserId: userId,
                 entryIds: created.map((entry) => entry.id),
                 collectionIds,
+                // Omit no timestamp: the DB default has microsecond precision,
+                // which can be later than the millisecond-truncated Date the
+                // immediate post-commit recover() compares against.
+                nextAttemptAt: new Date(),
             });
             runOnTransactionCommit(() => {
                 this.effects
