@@ -119,7 +119,9 @@ describe("GuildRewardsService (integration)", () => {
                     useValue: new ProfileService(
                         source.getRepository(Profile),
                         source.getRepository(ProfileVideo),
-                        {} as any,
+                        {
+                            getUserRolesMany: jest.fn(async () => new Map()),
+                        } as any,
                         { delete: jest.fn() } as any,
                         { enqueue: jest.fn() } as any,
                     ),

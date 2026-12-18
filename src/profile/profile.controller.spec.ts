@@ -328,6 +328,26 @@ describe("ProfileController", () => {
         ]);
     });
 
+    it("reads roles by the profile's canonical id when the requested id casing differs", async () => {
+        profileService.findOneByIdOrFail.mockResolvedValue({
+            userId: "user-2",
+            username: "them",
+        });
+        profileService.findRolesByUserIds.mockResolvedValue(
+            new Map([["user-2", ["user", "admin"]]]),
+        );
+
+        const response = await request(app.getHttpServer()).get(
+            "/profile/USER-2",
+        );
+
+        expect(response.status).toBe(200);
+        expect(response.body.roles).toEqual(["user", "admin"]);
+        expect(profileService.findRolesByUserIds).toHaveBeenCalledWith([
+            "USER-2",
+        ]);
+    });
+
     it("returns 200 with false and null when the entitlement lookup throws", async () => {
         const billing = {
             isSupporter: jest.fn(async () => {

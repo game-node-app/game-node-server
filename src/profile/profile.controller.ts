@@ -145,7 +145,7 @@ export class ProfileController {
         ]);
         return {
             ...profile,
-            roles: rolesById.get(userId) ?? [],
+            roles: rolesById.get(profile.userId) ?? [],
             libraryVisibility: access.libraryVisibility,
             ...videos,
             isSupporter,
@@ -196,7 +196,7 @@ export class ProfileController {
             return [
                 {
                     ...profile,
-                    roles: rolesById.get(userId) ?? [],
+                    roles: rolesById.get(profile.userId) ?? [],
                     libraryVisibility: profileAccess.libraryVisibility,
                     ...(videos.get(userId) ?? {
                         avatarVideo: null,
