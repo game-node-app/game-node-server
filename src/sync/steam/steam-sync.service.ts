@@ -27,7 +27,7 @@ export class SteamSyncService {
 
     constructor(private readonly configService: ConfigService) {
         const steamKey = this.configService.get("STEAM_API_KEY");
-        // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+        // oxlint-disable-next-line typescript/ban-ts-comment
         // @ts-ignore
         import("steamapi").then((p) => {
             if (!steamKey) {

@@ -4,7 +4,7 @@ import Redis from "ioredis";
 // Read when client-ip loads, so it must be set before the import below.
 process.env.TRUSTED_FORWARDER_IPS = "10.0.0.1";
 process.env.REDIS_URL ??= "redis://localhost:6379";
-// eslint-disable-next-line @typescript-eslint/no-require-imports
+// oxlint-disable-next-line typescript/no-require-imports
 const {
     limitConcurrencyPerClient,
     MAX_ACTIVE_PER_CLIENT,

@@ -23,7 +23,7 @@
         "migration:generate": "bunx typeorm migration:generate ./src/migrations/migration -d ./data-source.ts",
         "migration:run": "bun scripts/migrate.ts",
         "healthcheck": "bun src/health/healthcheck.js",
-        "lint": "bunx eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
+        "lint": "bunx oxlint --fix src test",
         "test": "bun test src --path-ignore-patterns '**/*.integration.spec.ts' --isolate",
         "test:typecheck": "bunx tsc --noEmit --incremental false",
         "test:integration": "BUN_TEST_REAL_HTTP=1 bun test src test/igdb --path-ignore-patterns '**/!(*.integration).spec.ts' --preload ./test/integration-setup.ts --timeout 120000 --isolate",
@@ -124,13 +124,10 @@
         "@types/sanitize-html": "^2.16.2",
         "@types/supertest": "^6.0.2",
         "@types/user-agents": "^1.0.4",
-        "@typescript-eslint/eslint-plugin": "^8.26.0",
-        "@typescript-eslint/parser": "^8.26.0",
-        "eslint": "^9.21.0",
-        "eslint-config-prettier": "^10.0.2",
-        "eslint-plugin-prettier": "^5.2.3",
         "prettier": "^3.5.3",
         "supertest": "^7.0.0",
-        "typescript": "^5.8.2"
+        "typescript": "5.8.2",
+        "oxlint": "1.98.0",
+        "oxlint-tsgolint": "7.1.2000"
     }
 }

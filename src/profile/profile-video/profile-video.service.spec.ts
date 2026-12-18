@@ -1,9 +1,9 @@
 import { PROFILE_VIDEO_TEST_TEMP_ROOT } from "../../../test/mocks/profile-video-temp-root";
 
 jest.mock("./profile-video-media", () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const fs = require("node:fs/promises");
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // oxlint-disable-next-line typescript/no-require-imports
     const { ProfileVideoError } = require("./profile-video-error");
     return {
         ProfileVideoError,
