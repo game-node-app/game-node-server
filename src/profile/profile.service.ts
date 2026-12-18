@@ -325,6 +325,13 @@ export class ProfileService {
         });
     }
 
+    /** Batch role lookup; missing ids are simply absent from the map. */
+    async findRolesByUserIds(
+        userIds: string[],
+    ): Promise<Map<string, string[]>> {
+        return this.authService.getUserRolesMany(userIds);
+    }
+
     async findOneByIdOrFail(userId: string) {
         const profile = await this.findOneById(userId);
         if (!profile) {

@@ -6,6 +6,7 @@ import type {
 import { Profile } from "../entities/profile.entity";
 import { LibraryVisibility } from "../../libraries/library-visibility.constants";
 import { CaptureCropDto } from "../../captures/dto/capture.dto";
+import { EUserRoles } from "../../utils/constants";
 
 export class ProfileCoverCaptureGameDto {
     @ApiProperty()
@@ -97,6 +98,13 @@ export class SupporterPreferencesResponseDto {
 }
 
 export class ProfileResponseDto extends Profile {
+    @ApiProperty({
+        enum: EUserRoles,
+        isArray: true,
+        description:
+            "The profile's GameNode staff/user roles; role 'user' means no staff badge.",
+    })
+    roles: EUserRoles[];
     @ApiProperty({ enum: LibraryVisibility })
     declare libraryVisibility: LibraryVisibility;
     @ApiProperty({

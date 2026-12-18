@@ -44,6 +44,7 @@ describe("ProfileController", () => {
         findOneBySlugOrFail: jest.Mock;
         checkSlugAvailability: jest.Mock;
         findManyByIds: jest.Mock;
+        findRolesByUserIds: jest.Mock;
         updateProfileImage: jest.Mock;
     };
     let profileVideoService: {
@@ -76,6 +77,7 @@ describe("ProfileController", () => {
                 reason: null,
             })),
             findManyByIds: jest.fn(async () => []),
+            findRolesByUserIds: jest.fn(async () => new Map()),
             updateProfileImage: jest.fn(async () => undefined),
         };
         profileVideoService = {
@@ -206,6 +208,24 @@ describe("ProfileController", () => {
         ).not.toHaveBeenCalled();
     });
 
+    it("includes roles from GET /profile", async () => {
+        profileService.findOneByIdOrFail.mockResolvedValue({
+            userId: "user-1",
+            username: "me",
+        });
+        profileService.findRolesByUserIds.mockResolvedValue(
+            new Map([["user-1", ["user", "mod"]]]),
+        );
+
+        const response = await request(app.getHttpServer()).get("/profile");
+
+        expect(response.status).toBe(200);
+        expect(response.body.roles).toEqual(["user", "mod"]);
+        expect(profileService.findRolesByUserIds).toHaveBeenCalledWith([
+            "user-1",
+        ]);
+    });
+
     it("returns a supporter's preferences and published videos", async () => {
         profileService.findOneByIdOrFail.mockResolvedValue({
             userId: "user-2",
@@ -271,6 +291,7 @@ describe("ProfileController", () => {
         expect(response.body).toEqual({
             userId: "user-2",
             username: "them",
+            roles: [],
             libraryVisibility: LibraryVisibility.Public,
             canViewLibrary: true,
             isSupporter: false,
@@ -285,6 +306,26 @@ describe("ProfileController", () => {
             false,
             false,
         );
+    });
+
+    it("includes roles from GET /profile/:id", async () => {
+        profileService.findOneByIdOrFail.mockResolvedValue({
+            userId: "user-2",
+            username: "them",
+        });
+        profileService.findRolesByUserIds.mockResolvedValue(
+            new Map([["user-2", ["user", "editor"]]]),
+        );
+
+        const response = await request(app.getHttpServer()).get(
+            "/profile/user-2",
+        );
+
+        expect(response.status).toBe(200);
+        expect(response.body.roles).toEqual(["user", "editor"]);
+        expect(profileService.findRolesByUserIds).toHaveBeenCalledWith([
+            "user-2",
+        ]);
     });
 
     it("returns 200 with false and null when the entitlement lookup throws", async () => {
@@ -727,6 +768,32 @@ describe("ProfileController", () => {
                 profiles,
             );
             expect(libraryAccessService.resolve).not.toHaveBeenCalled();
+        });
+
+        it("includes each profile's roles and defaults missing entries to []", async () => {
+            const profiles = [profileOf("user-1"), profileOf("user-2")];
+            profileService.findManyByIds.mockResolvedValue(profiles);
+            profileService.findRolesByUserIds.mockResolvedValue(
+                new Map([["user-1", ["user", "admin"]]]),
+            );
+            libraryAccessService.resolveMany.mockResolvedValue(
+                new Map([
+                    ["user-1", accessOf(LibraryVisibility.Public, true)],
+                    ["user-2", accessOf(LibraryVisibility.Public, true)],
+                ]),
+            );
+
+            const response = await request(app.getHttpServer())
+                .post("/profile/all")
+                .send({ userIds: ["user-1", "user-2"] });
+
+            expect(response.status).toBe(200);
+            expect(response.body[0].roles).toEqual(["user", "admin"]);
+            expect(response.body[1].roles).toEqual([]);
+            expect(profileService.findRolesByUserIds).toHaveBeenCalledWith([
+                "user-1",
+                "user-2",
+            ]);
         });
 
         it("only reads videos and preferences for supporters", async () => {

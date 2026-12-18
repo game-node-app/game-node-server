@@ -115,10 +115,11 @@ export class ProfileController {
         includeUploads: boolean,
         viewerId: string | undefined,
     ) {
-        // Design 1: entitlement runs once, alongside the profile read.
-        const [profile, isSupporter] = await Promise.all([
+        // Design 1: entitlement and roles run alongside the profile read.
+        const [profile, isSupporter, rolesById] = await Promise.all([
             this.profileService.findOneByIdOrFail(userId),
             this.profileVideoService.isSupporter(userId),
+            this.profileService.findRolesByUserIds([userId]),
         ]);
         const access =
             viewerId === userId
@@ -144,6 +145,7 @@ export class ProfileController {
         ]);
         return {
             ...profile,
+            roles: rolesById.get(userId) ?? [],
             libraryVisibility: access.libraryVisibility,
             ...videos,
             isSupporter,
@@ -161,9 +163,10 @@ export class ProfileController {
         userIds: string[],
         viewerId: string | undefined,
     ) {
-        const [profiles, supporterIds] = await Promise.all([
+        const [profiles, supporterIds, rolesById] = await Promise.all([
             this.profileService.findManyByIds(userIds),
             this.billingService.findSupporterUserIdsIn(userIds),
+            this.profileService.findRolesByUserIds(userIds),
         ]);
         const supporterIdList = profiles
             .filter((profile) => supporterIds.has(profile.userId))
@@ -193,6 +196,7 @@ export class ProfileController {
             return [
                 {
                     ...profile,
+                    roles: rolesById.get(userId) ?? [],
                     libraryVisibility: profileAccess.libraryVisibility,
                     ...(videos.get(userId) ?? {
                         avatarVideo: null,
