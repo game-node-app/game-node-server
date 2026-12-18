@@ -19,7 +19,7 @@ export const objectKeysToCamelCase = (obj: any): any => {
     }
 
     const camelCaseObj: any = {};
-    // eslint-disable-next-line prefer-const
+    // oxlint-disable-next-line prefer-const
     for (let [key, value] of Object.entries(obj)) {
         if (typeof value === "object" && value != null) {
             camelCaseObj[snakeCaseToCamelCase(key)] =

@@ -87,7 +87,7 @@ describe("MCP body parser", () => {
                 _req: express.Request,
                 res: express.Response,
                 // Express only treats a 4-argument middleware as an error handler.
-                // eslint-disable-next-line @typescript-eslint/no-unused-vars
+                // oxlint-disable-next-line no-unused-vars
                 _next: NextFunction,
             ) => {
                 res.status(error.status ?? 500).end();
