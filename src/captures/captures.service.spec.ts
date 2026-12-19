@@ -2247,6 +2247,111 @@ describe("CapturesService", () => {
             });
         });
 
+        it("truncates an overlong filename with path components and keeps its extension", async () => {
+            repositories.capture.createQueryBuilder.mockReturnValue(
+                quotaQuery(0, 0),
+            );
+            stagedUpload();
+            const longName = `C:\\Users\\Camera/DCFIM\\100CANON/${"a".repeat(300)}.png`;
+
+            const result = await service.upload(
+                "user-1",
+                uploadedFile({ originalname: longName }),
+                {} as UploadCaptureBodyDto,
+            );
+
+            const expectedFilename = `${"a".repeat(251)}.png`;
+            expect(repositories.capture.create).toHaveBeenCalledWith(
+                expect.objectContaining({ originalFilename: expectedFilename }),
+            );
+            expect(result.originalFilename).toBe(expectedFilename);
+            expect(uploadService.delete).not.toHaveBeenCalledWith("staged.png");
+        });
+
+        it("does not split surrogate pairs when truncating an overlong filename", async () => {
+            repositories.capture.createQueryBuilder.mockReturnValue(
+                quotaQuery(0, 0),
+            );
+            stagedUpload();
+
+            const result = await service.upload(
+                "user-1",
+                uploadedFile({
+                    originalname: `${"😀".repeat(300)}.png`,
+                }),
+                {} as UploadCaptureBodyDto,
+            );
+
+            expect(result.originalFilename).toBe(`${"😀".repeat(125)}.png`);
+        });
+
+        it("stores null for a path-only filename", async () => {
+            repositories.capture.createQueryBuilder.mockReturnValue(
+                quotaQuery(0, 0),
+            );
+            stagedUpload();
+
+            const result = await service.upload(
+                "user-1",
+                uploadedFile({ originalname: "C:\\Users\\camera\\" }),
+                {} as UploadCaptureBodyDto,
+            );
+
+            expect(result.originalFilename).toBeNull();
+        });
+
+        it("truncates an overlong filename with a very long dot suffix", async () => {
+            repositories.capture.createQueryBuilder.mockReturnValue(
+                quotaQuery(0, 0),
+            );
+            stagedUpload();
+
+            const result = await service.upload(
+                "user-1",
+                uploadedFile({
+                    originalname: `${"c".repeat(300)}.verylongextension`,
+                }),
+                {} as UploadCaptureBodyDto,
+            );
+
+            expect(result.originalFilename).toBe("c".repeat(255));
+        });
+
+        it("strips path prefixes from a normal filename", async () => {
+            repositories.capture.createQueryBuilder.mockReturnValue(
+                quotaQuery(0, 0),
+            );
+            stagedUpload();
+
+            const result = await service.upload(
+                "user-1",
+                uploadedFile({
+                    originalname:
+                        "C:\\Users\\rook\\Pictures\\HollowKnight_20260101120000.png",
+                }),
+                {} as UploadCaptureBodyDto,
+            );
+
+            expect(result.originalFilename).toBe(
+                "HollowKnight_20260101120000.png",
+            );
+        });
+
+        it("truncates an overlong filename without an extension", async () => {
+            repositories.capture.createQueryBuilder.mockReturnValue(
+                quotaQuery(0, 0),
+            );
+            stagedUpload();
+
+            const result = await service.upload(
+                "user-1",
+                uploadedFile({ originalname: "b".repeat(400) }),
+                {} as UploadCaptureBodyDto,
+            );
+
+            expect(result.originalFilename).toBe("b".repeat(255));
+        });
+
         it("passes pinToShowcase to the worker instead of pinning inline", async () => {
             repositories.capture.createQueryBuilder.mockReturnValue(
                 quotaQuery(0, 0),
