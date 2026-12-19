@@ -3,7 +3,7 @@
   "collection": "@nestjs/schematics",
   "sourceRoot": "src",
   "compilerOptions": {
-    "assets": [{ "include": "blog/blog-post/blog-media.cjs", "outDir": "dist/src" }],
+    "assets": ["blog/blog-post/blog-media.cjs"],
     "plugins": [
       {
         "name": "@nestjs/swagger",

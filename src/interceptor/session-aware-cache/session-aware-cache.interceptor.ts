@@ -11,16 +11,18 @@ import type { ExecutionContext } from "@nestjs/common";
  */
 @Injectable()
 export class SessionAwareCacheInterceptor extends CacheInterceptor {
-    protected trackBy(context: ExecutionContext): string | undefined {
+    protected async trackBy(
+        context: ExecutionContext,
+    ): Promise<string | undefined> {
         const request: Request & { session?: SessionContainer } = context
             .switchToHttp()
             .getRequest();
-        const defaultTrackBy = super.trackBy(context);
+        const defaultTrackBy = await super.trackBy(context);
         if (request.session && defaultTrackBy) {
             const userId = request.session.getUserId();
             return `${userId}-${defaultTrackBy}`;
         }
 
-        return defaultTrackBy;
+        return defaultTrackBy ?? undefined;
     }
 }

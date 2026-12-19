@@ -7,7 +7,7 @@ import {
     Put,
     UseGuards,
 } from "@nestjs/common";
-import { ApiOkResponse, ApiTags } from "@nestjs/swagger";
+import { ApiCreatedResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { AuthGuard } from "../auth/auth.guard";
 import { Public } from "../auth/public.decorator";
 import { Session } from "../auth/session.decorator";
@@ -53,7 +53,7 @@ export class CapturesShowcaseController {
     }
 
     @Post("cover/:captureId")
-    @ApiOkResponse({ type: CaptureShowcaseResponseDto })
+    @ApiCreatedResponse({ type: CaptureShowcaseResponseDto })
     setCoverCapture(
         @Session() session: SessionContainer,
         @Param("captureId") captureId: string,
@@ -65,7 +65,7 @@ export class CapturesShowcaseController {
     }
 
     @Post("accent")
-    @ApiOkResponse({ type: ApplyPaletteAccentDto })
+    @ApiCreatedResponse({ type: ApplyPaletteAccentDto })
     applyPaletteAccent(
         @Session() session: SessionContainer,
         @Body() dto: ApplyPaletteAccentDto,

@@ -1,11 +1,19 @@
 import { HealthService } from "./health.service";
 
-const mockInstances: Array<{ disconnect: jest.Mock; options: unknown }> = [];
+const mockInstances: Array<{
+    disconnect: jest.Mock;
+    options: unknown;
+    ping: jest.Mock;
+}> = [];
 
 jest.mock("ioredis", () => ({
     __esModule: true,
     default: jest.fn().mockImplementation((options: unknown) => {
-        const instance = { disconnect: jest.fn(), options };
+        const instance = {
+            disconnect: jest.fn(),
+            options,
+            ping: jest.fn().mockResolvedValue("PONG"),
+        };
         mockInstances.push(instance);
         return instance;
     }),
@@ -27,7 +35,14 @@ describe("HealthService", () => {
     });
 
     it("reuses one Redis client per target across health checks and disconnects on shutdown", async () => {
-        const checkHealth = jest.fn().mockResolvedValue({ status: "up" });
+        const check = jest.fn((key: string) => ({
+            attempt: (fn: () => Promise<unknown>) => ({
+                withTimeout: async () => {
+                    await fn();
+                    return { [key]: { status: "up" } };
+                },
+            }),
+        }));
         const pingCheck = jest
             .fn()
             .mockResolvedValue({ typeorm: { status: "up" } });
@@ -42,7 +57,7 @@ describe("HealthService", () => {
 
         const service = new HealthService(
             healthCheckService as never,
-            { checkHealth } as never,
+            { check } as never,
             { pingCheck } as never,
         );
 
@@ -51,7 +66,9 @@ describe("HealthService", () => {
         await service.checkHealth();
 
         expect(mockInstances).toHaveLength(2);
-        expect(checkHealth).toHaveBeenCalledTimes(6);
+        expect(check).toHaveBeenCalledTimes(6);
+        expect(mockInstances[0].ping).toHaveBeenCalledTimes(3);
+        expect(mockInstances[1].ping).toHaveBeenCalledTimes(3);
 
         await service.onModuleDestroy();
         expect(mockInstances[0].disconnect).toHaveBeenCalledTimes(1);

@@ -208,7 +208,8 @@ describe("effective cover resolution on MySQL", () => {
                 ),
             ],
         });
-        setCacheManager(cache);
+        // cache-manager is imported under CJS types here, Nest under ESM types; same runtime cache.
+        setCacheManager(cache as unknown as Cache);
 
         const module = await Test.createTestingModule({
             controllers: [GameRepositoryController],

@@ -9,7 +9,7 @@ import {
     UseGuards,
     UseInterceptors,
 } from "@nestjs/common";
-import { ApiOkResponse, ApiResponse, ApiTags } from "@nestjs/swagger";
+import { ApiCreatedResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { PlaytimeService } from "./playtime.service";
 import {
     FindAllPlaytimeByGameIdRequestDto,
@@ -100,7 +100,7 @@ export class PlaytimeController {
 
     @Post("user/:userId")
     @UseInterceptors(PaginationInterceptor)
-    @ApiResponse({
+    @ApiCreatedResponse({
         type: FindAllPlaytimeResponseDto,
     })
     @Public()

@@ -82,7 +82,7 @@ export class CapturesAlbumsController {
     }
 
     @Post(":albumId/items")
-    @ApiOkResponse({ type: CaptureAlbumDetailDto })
+    @ApiCreatedResponse({ type: CaptureAlbumDetailDto })
     addAlbumItems(
         @Session() session: SessionContainer,
         @Param("albumId") albumId: string,

@@ -5,6 +5,25 @@ import { PostsController } from "./posts.controller";
 import { PostsService } from "./posts.service";
 import { AuthService } from "../auth/auth.service";
 
+const SAFE_RASTER_FILES: Record<string, Buffer> = {
+    "image/jpeg": Buffer.from(
+        "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=",
+        "base64",
+    ),
+    "image/png": Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+        "base64",
+    ),
+    "image/webp": Buffer.from(
+        "UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==",
+        "base64",
+    ),
+    "image/gif": Buffer.from(
+        "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
+        "base64",
+    ),
+};
+
 describe("PostsController image upload", () => {
     let app: INestApplication;
     const uploadPostImage = jest.fn(async () => ({ filename: "a.png" }));
@@ -69,7 +88,7 @@ describe("PostsController image upload", () => {
     ])("accepts safe raster MIME type %s", async (contentType, filename) => {
         const response = await request(app.getHttpServer())
             .post("/posts/repository/image")
-            .attach("file", Buffer.from("img"), {
+            .attach("file", SAFE_RASTER_FILES[contentType], {
                 filename,
                 contentType,
             });
