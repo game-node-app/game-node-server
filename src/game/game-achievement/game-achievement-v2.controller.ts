@@ -1,14 +1,16 @@
 import {
     Controller,
     Get,
-    Header,
     NotFoundException,
     Param,
     Query,
+    Res,
     UseGuards,
     UseInterceptors,
 } from "@nestjs/common";
+import type { Response } from "express";
 import { GameAchievementService } from "./game-achievement.service";
+import { GameAchievementGroupDto } from "./dto/game-achievement.dto";
 import { ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { AuthGuard } from "../../auth/auth.guard";
 import { Public } from "../../auth/public.decorator";
@@ -57,9 +59,20 @@ export class GameAchievementV2Controller {
 
     @Get(":gameId")
     @Public()
-    @Header("Cache-Control", "public, max-age=300, stale-while-revalidate=3600")
-    public async findAllByGameId(@Param("gameId") gameId: number) {
-        return this.gameAchievementService.findAllByGameId(gameId);
+    @ApiOkResponse({ type: [GameAchievementGroupDto] })
+    public async findAllByGameId(
+        @Param("gameId") gameId: number,
+        @Res({ passthrough: true }) res: Response,
+    ) {
+        const { groups, complete } =
+            await this.gameAchievementService.findAllByGameIdForRead(gameId);
+        res.setHeader(
+            "Cache-Control",
+            complete
+                ? "public, max-age=300, stale-while-revalidate=3600"
+                : "no-store",
+        );
+        return groups;
     }
 
     @Get(":gameId/obtained")

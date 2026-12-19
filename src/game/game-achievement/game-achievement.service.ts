@@ -115,8 +115,8 @@ export class GameAchievementService {
         externalGameIds: number[],
         externalGames?: GameExternalGame[],
     ): Promise<Map<number, GameAchievementDto[]>> {
-        const result = new Map<number, GameAchievementDto[]>();
         const ids = [...new Set(externalGameIds)];
+        const result = await this.loadStoredCatalogs(ids);
         if (ids.length === 0) return result;
         const externalGamesById = externalGames
             ? new Map(
@@ -126,14 +126,6 @@ export class GameAchievementService {
                   ]),
               )
             : null;
-        for (let i = 0; i < ids.length; i += CATALOG_READ_CHUNK_SIZE) {
-            const chunk = ids.slice(i, i + CATALOG_READ_CHUNK_SIZE);
-            const stored = await this.catalogRepository.findBy({
-                externalGameId: In(chunk),
-            });
-            for (const catalog of stored)
-                result.set(catalog.externalGameId, this.served(catalog));
-        }
 
         const missing = ids.filter((id) => !result.has(id));
         for (let i = 0; i < missing.length; i += CATALOG_FETCH_BATCH_SIZE) {
@@ -152,9 +144,28 @@ export class GameAchievementService {
                     );
             });
         }
+        this.deleteEmptyCatalogs(result);
+        return result;
+    }
+
+    private async loadStoredCatalogs(
+        ids: number[],
+    ): Promise<Map<number, GameAchievementDto[]>> {
+        const result = new Map<number, GameAchievementDto[]>();
+        for (let i = 0; i < ids.length; i += CATALOG_READ_CHUNK_SIZE) {
+            const chunk = ids.slice(i, i + CATALOG_READ_CHUNK_SIZE);
+            const stored = await this.catalogRepository.findBy({
+                externalGameId: In(chunk),
+            });
+            for (const catalog of stored)
+                result.set(catalog.externalGameId, this.served(catalog));
+        }
+        return result;
+    }
+
+    private deleteEmptyCatalogs(result: Map<number, GameAchievementDto[]>) {
         for (const [id, achievements] of result)
             if (achievements.length === 0) result.delete(id);
-        return result;
     }
 
     /** A stored catalog, queued for a refresh once it is older than CATALOG_FRESH_MS. */
@@ -597,34 +608,74 @@ export class GameAchievementService {
         const externalGames = await this.externalGameService.findAllForGameId([
             gameId,
         ]);
-        const enabledExternalGames = externalGames.filter((externalGame) =>
-            GAME_ACHIEVEMENT_ENABLED_SOURCES.includes(externalGame.category!),
-        );
-
-        if (enabledExternalGames.length === 0) {
-            return [];
-        }
+        const enabledExternalGames = this.enabledExternalGames(externalGames);
+        if (enabledExternalGames.length === 0) return [];
 
         const achievementsByExternalGameId =
             await this.findAllByExternalGameIds(
                 enabledExternalGames.map((externalGame) => externalGame.id),
                 enabledExternalGames,
             );
+        return this.groupAchievements(
+            enabledExternalGames,
+            achievementsByExternalGameId,
+        );
+    }
+
+    /**
+     * Public read: serve stored catalogs without waiting on stores. Missing catalogs warm in the
+     * background; the response is marked incomplete so callers never cache a partial list.
+     */
+    public async findAllByGameIdForRead(gameId: number): Promise<{
+        groups: GameAchievementGroupDto[];
+        complete: boolean;
+    }> {
+        const externalGames = await this.externalGameService.findAllForGameId([
+            gameId,
+        ]);
+        const enabledExternalGames = this.enabledExternalGames(externalGames);
+        if (enabledExternalGames.length === 0)
+            return { groups: [], complete: true };
+
+        const ids = enabledExternalGames.map((externalGame) => externalGame.id);
+        const achievementsByExternalGameId = await this.loadStoredCatalogs([
+            ...new Set(ids),
+        ]);
+        const missing = ids.filter(
+            (id) => !achievementsByExternalGameId.has(id),
+        );
+        for (const id of missing) this.queueRefresh(id);
+        this.deleteEmptyCatalogs(achievementsByExternalGameId);
+        return {
+            groups: this.groupAchievements(
+                enabledExternalGames,
+                achievementsByExternalGameId,
+            ),
+            complete: missing.length === 0,
+        };
+    }
+
+    private enabledExternalGames(externalGames: GameExternalGame[]) {
+        return externalGames.filter((externalGame) =>
+            GAME_ACHIEVEMENT_ENABLED_SOURCES.includes(externalGame.category!),
+        );
+    }
+
+    private groupAchievements(
+        enabledExternalGames: GameExternalGame[],
+        achievementsByExternalGameId: Map<number, GameAchievementDto[]>,
+    ): GameAchievementGroupDto[] {
         const results: GameAchievementDto[] = [];
         for (const externalGame of enabledExternalGames) {
             const achievements = achievementsByExternalGameId.get(
                 externalGame.id,
             );
-            if (achievements) {
-                results.push(...achievements);
-            }
+            if (achievements) results.push(...achievements);
         }
-
         const groupedBySource: Map<
             EGameExternalGameCategory,
             GameAchievementDto[]
         > = Map.groupBy(results, (result) => result.source!);
-
         return Array.from(groupedBySource.entries()).map(
             ([source, achievements]) => ({
                 source,
