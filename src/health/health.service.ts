@@ -1,7 +1,10 @@
 import { Injectable } from "@nestjs/common";
-import { HealthCheckService, TypeOrmHealthIndicator } from "@nestjs/terminus";
+import {
+    HealthCheckService,
+    HealthIndicatorService,
+    TypeOrmHealthIndicator,
+} from "@nestjs/terminus";
 import Redis from "ioredis";
-import { RedisHealthIndicator } from "@liaoliaots/nestjs-redis-health";
 import { getRedisConfig } from "../utils/getRedisConfig";
 import type { OnModuleDestroy } from "@nestjs/common";
 
@@ -11,7 +14,7 @@ export class HealthService implements OnModuleDestroy {
 
     constructor(
         private healthCheckService: HealthCheckService,
-        private redisHealthCheck: RedisHealthIndicator,
+        private healthIndicatorService: HealthIndicatorService,
         private typeOrmHealthCheck: TypeOrmHealthIndicator,
     ) {}
 
@@ -27,10 +30,11 @@ export class HealthService implements OnModuleDestroy {
 
     private checkRedisHealth(target: "cache" | "bullmq" = "cache") {
         const key = target === "bullmq" ? "bullmq-redis" : "redis";
-        return this.redisHealthCheck.checkHealth(key, {
-            type: "redis",
-            client: this.getRedisClient(target),
-        });
+        const client = this.getRedisClient(target);
+        return this.healthIndicatorService
+            .check(key)
+            .attempt(() => client.ping())
+            .withTimeout(1000);
     }
 
     private checkTypeOrmHealth() {

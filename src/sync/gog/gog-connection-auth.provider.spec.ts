@@ -38,7 +38,9 @@ it("exchanges only the code, validates identity and returns credentials for encr
             refreshToken: token.body.refresh_token,
         },
     });
-    expect(get.mock.calls[0][1]?.params.code).toBe("test-code");
+    expect(
+        (get.mock.calls[0][1]?.params as { code?: string } | undefined)?.code,
+    ).toBe("test-code");
     expect(get.mock.calls.map((call) => call[0])).not.toContain(callback);
 });
 

@@ -4,6 +4,8 @@
  * `advanceTimersByTimeAsync` natively; only `replaceProperty` is still missing.
  */
 import { jest } from "bun:test";
+// CJS @nestjs/throttler requires ESM-only @nestjs/common; load it once before isolated test globals.
+import "@nestjs/throttler";
 
 const compat = jest as unknown as Record<string, unknown>;
 

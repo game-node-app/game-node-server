@@ -194,7 +194,10 @@ export async function fixtureRuntime(
         await options.onBatch?.(batches);
     };
     const client = new IgdbCatalogClient(
-        new HttpService(http),
+        // axios resolves to separate CJS/ESM type copies from @nestjs/axios's ESM types.
+        new HttpService(
+            http as unknown as ConstructorParameters<typeof HttpService>[0],
+        ),
         {
             getAuthHeaders: async () => ({
                 Authorization: "Bearer fixture-only",

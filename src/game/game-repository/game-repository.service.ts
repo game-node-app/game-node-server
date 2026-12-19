@@ -189,7 +189,7 @@ export class GameRepositoryService {
     /** Fail-open: any cache error reads as a miss so the database still answers. */
     private async readCachedGames(
         cacheKeys: string[],
-    ): Promise<Array<Game | null>> {
+    ): Promise<Array<Game | undefined>> {
         try {
             return await this.cacheManager.mget<Game>(cacheKeys);
         } catch (error) {

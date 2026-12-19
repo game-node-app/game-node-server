@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Patch, Post, UseGuards } from "@nestjs/common";
-import { ApiOkResponse, ApiTags } from "@nestjs/swagger";
+import { ApiCreatedResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { AuthGuard } from "../auth/auth.guard";
 import { Session } from "../auth/session.decorator";
 import { OnboardingService } from "./onboarding.service";
@@ -37,7 +37,7 @@ export class OnboardingController {
     }
 
     @Post("games")
-    @ApiOkResponse({ type: OnboardingGamesResultDto })
+    @ApiCreatedResponse({ type: OnboardingGamesResultDto })
     async saveGames(
         @Session() session: SessionContainer,
         @Body() dto: OnboardingGamesDto,
@@ -46,7 +46,7 @@ export class OnboardingController {
     }
 
     @Post("complete")
-    @ApiOkResponse({ type: OnboardingCompletionDto })
+    @ApiCreatedResponse({ type: OnboardingCompletionDto })
     async complete(
         @Session() session: SessionContainer,
         @Body() dto: CompleteOnboardingDto,

@@ -8,7 +8,7 @@ import {
     Post,
     UseGuards,
 } from "@nestjs/common";
-import { ApiOkResponse, ApiTags } from "@nestjs/swagger";
+import { ApiCreatedResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { AuthGuard } from "../auth/auth.guard";
 import { Roles } from "../auth/roles.decorator";
 import { EUserRoles } from "../utils/constants";
@@ -56,7 +56,7 @@ export class AchievementsAdminController {
 
     @Post("definitions")
     @Roles(EDITORS)
-    @ApiOkResponse({ type: AchievementDefinition })
+    @ApiCreatedResponse({ type: AchievementDefinition })
     createDefinition(@Body() dto: CreateAchievementDefinitionDto) {
         return this.adminService.createDefinition(dto);
     }
@@ -79,21 +79,21 @@ export class AchievementsAdminController {
 
     @Post("definitions/:id/publish")
     @Roles(EDITORS)
-    @ApiOkResponse({ type: AchievementDefinition })
+    @ApiCreatedResponse({ type: AchievementDefinition })
     publishDefinition(@Param("id") id: string) {
         return this.adminService.publishDefinition(id);
     }
 
     @Post("definitions/:id/archive")
     @Roles(EDITORS)
-    @ApiOkResponse({ type: AchievementDefinition })
+    @ApiCreatedResponse({ type: AchievementDefinition })
     archiveDefinition(@Param("id") id: string) {
         return this.adminService.archiveDefinition(id);
     }
 
     @Post("definitions/:id/simulate")
     @Roles(EDITORS)
-    @ApiOkResponse({ type: SimulateAchievementDefinitionResponseDto })
+    @ApiCreatedResponse({ type: SimulateAchievementDefinitionResponseDto })
     simulateDefinition(
         @Param("id") id: string,
         @Body() dto: SimulateAchievementDefinitionDto,
@@ -117,7 +117,7 @@ export class AchievementsAdminController {
 
     @Post("events")
     @Roles(EDITORS)
-    @ApiOkResponse({ type: AchievementEvent })
+    @ApiCreatedResponse({ type: AchievementEvent })
     createEvent(@Body() dto: CreateAchievementEventDto) {
         return this.adminService.createEvent(dto);
     }
@@ -140,14 +140,14 @@ export class AchievementsAdminController {
 
     @Post("events/:id/publish")
     @Roles(EDITORS)
-    @ApiOkResponse({ type: AchievementEvent })
+    @ApiCreatedResponse({ type: AchievementEvent })
     publishEvent(@Param("id") id: string) {
         return this.adminService.publishEvent(id);
     }
 
     @Post("events/:id/archive")
     @Roles(EDITORS)
-    @ApiOkResponse({ type: AchievementEvent })
+    @ApiCreatedResponse({ type: AchievementEvent })
     archiveEvent(@Param("id") id: string) {
         return this.adminService.archiveEvent(id);
     }

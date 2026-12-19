@@ -12,6 +12,8 @@
         "outDir": "./dist",
         "incremental": true,
         "skipLibCheck": true,
+        "strict": false,
+        "types": ["node", "jest", "multer"],
         "strictNullChecks": true,
         "noImplicitAny": true,
         "strictBindCallApply": true,

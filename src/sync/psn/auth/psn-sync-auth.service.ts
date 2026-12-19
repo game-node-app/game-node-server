@@ -106,8 +106,10 @@ export class PsnSyncAuthService {
      * @private
      */
     private async getFromStore(): Promise<PSNTokenInfo | null> {
-        return await this.cacheManager.get<PSNTokenInfo>(
-            this.ACCESS_TOKEN_STORE_KEY,
+        return (
+            (await this.cacheManager.get<PSNTokenInfo>(
+                this.ACCESS_TOKEN_STORE_KEY,
+            )) ?? null
         );
     }
 
