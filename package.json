@@ -6,9 +6,9 @@
     "type": "commonjs",
     "private": true,
     "engines": {
-        "bun": ">=1.4.5"
+        "bun": ">=1.5.0"
     },
-    "packageManager": "bun@1.4.5",
+    "packageManager": "bun@1.5.0",
     "license": "UNLICENSED",
     "scripts": {
         "preinstall": "bun -e \"if(!process.env.npm_config_user_agent?.startsWith('bun/')){console.error('This repository uses Bun only. Run bun install.');process.exit(1)}\"",
@@ -126,7 +126,7 @@
         "@types/user-agents": "^1.0.4",
         "prettier": "^3.5.3",
         "supertest": "^7.0.0",
-        "typescript": "5.8.2",
+        "typescript": "5.9.3",
         "oxlint": "1.98.0",
         "oxlint-tsgolint": "7.1.2000"
     }
