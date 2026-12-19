@@ -1,5 +1,6 @@
 import { inspect } from "node:util";
 import {
+    LibraryPrivateSyncError,
     providerCall,
     providerFailure,
     ProviderSyncError,
@@ -86,6 +87,14 @@ describe("provider failures", () => {
         } finally {
             jest.useRealTimers();
         }
+    });
+
+    it("keeps a private-library sync error in the unavailable outcome", () => {
+        const error = new LibraryPrivateSyncError(
+            "Steam game details are private",
+        );
+        expect(error).toBeInstanceOf(ProviderSyncError);
+        expect(error.outcome).toBe("unavailable");
     });
 });
 

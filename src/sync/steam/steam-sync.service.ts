@@ -5,7 +5,11 @@ import SteamAPI, { UserSummary } from "steamapi";
 import { hours, minutes } from "@nestjs/throttler";
 import { ConnectionUserResolveDto } from "../../connection/dto/connection-user-resolve.dto";
 import { Cacheable } from "../../utils/cacheable";
-import { providerCall, ProviderSyncError } from "../provider-sync.error";
+import {
+    LibraryPrivateSyncError,
+    providerCall,
+    ProviderSyncError,
+} from "../provider-sync.error";
 import axios from "axios";
 import { cancellableProviderCall } from "../player-sync-attempt";
 import type {
@@ -61,8 +65,7 @@ export class SteamSyncService {
                             path ===
                                 "/IPlayerService/GetRecentlyPlayedGames/v1")
                     )
-                        throw new ProviderSyncError(
-                            "unavailable",
+                        throw new LibraryPrivateSyncError(
                             "Steam game details are private",
                         );
                     if (count === 0) {

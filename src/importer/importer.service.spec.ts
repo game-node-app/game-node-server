@@ -14,7 +14,10 @@ import { EGameExternalGameCategory } from "../game/game-repository/game-reposito
 import { setCacheManager } from "../utils/cacheable";
 import { ImporterSearchService } from "./importer-search/importer-search.service";
 import { BadRequestException, HttpException } from "@nestjs/common";
-import { ProviderSyncError } from "../sync/provider-sync.error";
+import {
+    LibraryPrivateSyncError,
+    ProviderSyncError,
+} from "../sync/provider-sync.error";
 import { ImporterBatchImportService } from "./importer-batch-import.service";
 import { CollectionEntryStatus } from "../collections/collections-entries/collections-entries.constants";
 
@@ -1368,13 +1371,15 @@ describe("importer playtime metadata", () => {
         });
     });
 
-    it("throws a typed LIBRARY_PRIVATE error when the provider is unavailable", async () => {
+    it("throws a typed LIBRARY_PRIVATE error for a private Steam library", async () => {
         const service = buildImporterService({
             steam: {
                 getLibraryGames: jest
                     .fn()
                     .mockRejectedValue(
-                        new ProviderSyncError("unavailable", "private"),
+                        new LibraryPrivateSyncError(
+                            "Steam game details are private",
+                        ),
                     ),
             },
         });
@@ -1514,8 +1519,10 @@ describe("provider sync error mapping", () => {
         ).rejects.toBe(failure);
     });
 
-    it("keeps the raw Steam unavailable outcome for background sync", async () => {
-        const failure = new ProviderSyncError("unavailable", "private");
+    it("keeps the raw private Steam outcome for background sync", async () => {
+        const failure = new LibraryPrivateSyncError(
+            "Steam game details are private",
+        );
         const service = buildImporterService({
             steam: {
                 getLibraryGames: jest.fn().mockRejectedValue(failure),
@@ -1535,6 +1542,77 @@ describe("provider sync error mapping", () => {
         expect(httpError.getResponse()).toMatchObject({
             statusCode: 400,
             errorCode: EImporterErrorCode.LIBRARY_PRIVATE,
+        });
+    });
+
+    it.each([
+        [
+            "Steam (API key missing)",
+            EImporterSource.STEAM,
+            "Steam API key is not configured",
+        ],
+        [
+            "Xbox lock timeout",
+            EImporterSource.XBOX,
+            "Timeout acquiring Xbox token refresh lock",
+        ],
+        [
+            "Epic lock timeout",
+            EImporterSource.EPIC_GAMES,
+            "Timeout acquiring Epic token refresh lock",
+        ],
+        [
+            "GOG lock timeout",
+            EImporterSource.GOG,
+            "Timeout acquiring GOG token refresh lock",
+        ],
+        [
+            "Amazon Games lock timeout",
+            EImporterSource.AMAZON_GAMES,
+            "Timeout acquiring Amazon Games token refresh lock",
+        ],
+    ])(
+        "maps transient %s unavailable outcomes to 503 PROVIDER_UNAVAILABLE",
+        async (_label, source, message) => {
+            const failure = new ProviderSyncError("unavailable", message);
+            const error = await discoverWith(failure, source).catch(
+                (caught) => caught,
+            );
+            expect(error).toBeInstanceOf(HttpException);
+            expect(error.getStatus()).toBe(503);
+            expect(error.getResponse()).toEqual({
+                statusCode: 503,
+                errorCode: EImporterErrorCode.PROVIDER_UNAVAILABLE,
+                message: "The provider is unavailable. Try again later.",
+            });
+        },
+    );
+
+    it("keeps the raw transient Xbox unavailable outcome for background sync", async () => {
+        const failure = new ProviderSyncError(
+            "unavailable",
+            "Timeout acquiring Xbox token refresh lock",
+        );
+        const service = buildImporterService({
+            xbox: {
+                getAllGames: jest.fn().mockRejectedValue(failure),
+            },
+        });
+        await expect(
+            service.findUnprocessedCandidates(
+                "user",
+                EImporterSource.XBOX,
+                false,
+            ),
+        ).rejects.toBe(failure);
+        const httpError = await service
+            .findUnprocessedCandidates("user", EImporterSource.XBOX)
+            .catch((caught) => caught);
+        expect(httpError).toBeInstanceOf(HttpException);
+        expect(httpError.getStatus()).toBe(503);
+        expect(httpError.getResponse()).toMatchObject({
+            statusCode: 503,
+            errorCode: EImporterErrorCode.PROVIDER_UNAVAILABLE,
         });
     });
 });

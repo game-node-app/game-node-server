@@ -31,6 +31,16 @@ export class ProviderSyncError extends Error {
     }
 }
 
+/**
+ * The provider confirmed the account's game details are private. Kept as an
+ * "unavailable" outcome so connection sync state and retries stay compatible.
+ */
+export class LibraryPrivateSyncError extends ProviderSyncError {
+    constructor(message: string, cause?: unknown) {
+        super("unavailable", message, cause);
+    }
+}
+
 export function providerFailure(
     provider: string,
     cause: unknown,

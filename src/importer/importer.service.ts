@@ -5,7 +5,10 @@ import {
     HttpStatus,
     Injectable,
 } from "@nestjs/common";
-import { ProviderSyncError } from "../sync/provider-sync.error";
+import {
+    LibraryPrivateSyncError,
+    ProviderSyncError,
+} from "../sync/provider-sync.error";
 import { ConnectionProviderRegistry } from "../connection/connection-provider.registry";
 import { InjectRepository } from "@nestjs/typeorm";
 import { ImporterProcessedEntry } from "./entity/importer-processed-entry.entity";
@@ -808,16 +811,19 @@ export class ImporterService {
     ): HttpException {
         switch (error.outcome) {
             case "unavailable":
-                if (source === EImporterSource.RETROACHIEVEMENTS)
-                    return new HttpException(
-                        {
-                            statusCode: HttpStatus.SERVICE_UNAVAILABLE,
-                            errorCode: EImporterErrorCode.PROVIDER_UNAVAILABLE,
-                            message: "RetroAchievements is unavailable.",
-                        },
-                        HttpStatus.SERVICE_UNAVAILABLE,
-                    );
-                return this.libraryPrivateError();
+                if (error instanceof LibraryPrivateSyncError)
+                    return this.libraryPrivateError();
+                return new HttpException(
+                    {
+                        statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+                        errorCode: EImporterErrorCode.PROVIDER_UNAVAILABLE,
+                        message:
+                            source === EImporterSource.RETROACHIEVEMENTS
+                                ? "RetroAchievements is unavailable."
+                                : "The provider is unavailable. Try again later.",
+                    },
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                );
             case "reauth_required":
                 return new HttpException(
                     {
