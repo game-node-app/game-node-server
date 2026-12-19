@@ -34,6 +34,9 @@ function translateSystemPrompt(targetLocale: SupportedLocale): string {
     return `You translate user-written content for a gaming social network into ${LANGUAGE_NAMES[targetLocale]}. Keep the author's tone, slang, profanity and humor; use natural equivalents a gamer would say, not literal word-for-word translations. Keep game titles, character names and proper nouns as they are. If the input contains HTML, keep every tag exactly as it is, including attributes, and translate only the text. Reply with the translation only.`;
 }
 
+/** The provider answered, but its output cannot be stored for this source text. */
+class TranslationContentError extends Error {}
+
 @Injectable()
 export class ContentTranslationService {
     private readonly logger = new Logger(ContentTranslationService.name);
@@ -43,7 +46,11 @@ export class ContentTranslationService {
         private readonly configService: ConfigService,
     ) {}
 
-    async process(data: ContentTranslationJobData): Promise<void> {
+    async process(
+        data: ContentTranslationJobData,
+        options: { finalAttempt?: boolean } = {},
+    ): Promise<void> {
+        const { finalAttempt = true } = options;
         const source = TRANSLATION_SOURCES[data.sourceType];
         const text = await this.loadText(source, data.sourceId);
 
@@ -102,11 +109,25 @@ export class ContentTranslationService {
 
         // All provider calls finish before the transaction opens: a retry never holds a write lock.
         const translated = new Map<SupportedLocale, string>();
-        for (const targetLocale of targets) {
-            translated.set(
-                targetLocale,
-                await this.translate(credentials, text, targetLocale, data),
-            );
+        try {
+            for (const targetLocale of targets) {
+                translated.set(
+                    targetLocale,
+                    await this.translate(credentials, text, targetLocale, data),
+                );
+            }
+        } catch (error) {
+            if (error instanceof TranslationContentError && finalAttempt) {
+                await this.recordFailure(
+                    data,
+                    source,
+                    targets,
+                    sourceLanguage,
+                    checksum,
+                    error,
+                );
+            }
+            throw error;
         }
 
         await this.dataSource.transaction(async (manager) => {
@@ -120,6 +141,8 @@ export class ContentTranslationService {
                     sourceChecksum: checksum,
                     content: translated.get(targetLocale)!,
                     model: TRANSLATE_MODEL,
+                    failedAt: null,
+                    failureReason: null,
                 })) as any,
                 { conflictPaths: [source.fkColumn, "targetLocale"] },
             );
@@ -180,7 +203,7 @@ export class ContentTranslationService {
         const choice = result.choices[0];
         const content = stripCodeFence(choice?.message?.content ?? "").trim();
         if (choice?.finish_reason === "length" || content.length === 0) {
-            throw new Error(
+            throw new TranslationContentError(
                 `Translation of ${data.sourceType} ${data.sourceId} into ${targetLocale} was truncated or empty`,
             );
         }
@@ -191,10 +214,56 @@ export class ContentTranslationService {
             expected.length !== actual.length ||
             expected.some((tag, index) => tag !== actual[index])
         ) {
-            throw new Error(
+            throw new TranslationContentError(
                 `Translation of ${data.sourceType} ${data.sourceId} into ${targetLocale} changed the HTML tags`,
             );
         }
         return content;
+    }
+
+    private async recordFailure(
+        data: ContentTranslationJobData,
+        source: TranslationSource,
+        targets: SupportedLocale[],
+        sourceLanguage: string,
+        checksum: string,
+        error: TranslationContentError,
+    ): Promise<void> {
+        const reason = error.message.slice(0, 255);
+        try {
+            await this.dataSource.transaction(async (manager) => {
+                const repository = manager.getRepository(ContentTranslation);
+                await repository.upsert(
+                    targets.map((targetLocale) => ({
+                        sourceType: data.sourceType,
+                        [source.fkColumn]: data.sourceId,
+                        targetLocale,
+                        sourceLanguage,
+                        sourceChecksum: checksum,
+                        content: "",
+                        model: TRANSLATE_MODEL,
+                        failedAt: new Date(),
+                        failureReason: reason,
+                    })) as any,
+                    { conflictPaths: [source.fkColumn, "targetLocale"] },
+                );
+                await repository
+                    .createQueryBuilder()
+                    .delete()
+                    .where(`${source.fkColumn} = :sourceId`, {
+                        sourceId: data.sourceId,
+                    })
+                    .andWhere("targetLocale NOT IN (:...targets)", { targets })
+                    .execute();
+            });
+            this.logger.warn(
+                `Marked translation of ${data.sourceType} ${data.sourceId} as failed until its text changes: ${reason}`,
+            );
+        } catch (recordError) {
+            this.logger.error(
+                recordError,
+                `Unable to record translation failure for ${data.sourceType} ${data.sourceId}`,
+            );
+        }
     }
 }

@@ -14,6 +14,10 @@ export class ContentTranslationProcessor extends WorkerHostProcessor {
     }
 
     async process(job: Job<ContentTranslationJobData>): Promise<void> {
-        await this.contentTranslationService.process(job.data);
+        const attempts = job.opts.attempts ?? 1;
+        const finalAttempt = job.attemptsMade + 1 >= attempts;
+        await this.contentTranslationService.process(job.data, {
+            finalAttempt,
+        });
     }
 }

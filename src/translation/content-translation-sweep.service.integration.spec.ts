@@ -73,6 +73,15 @@ describe("ContentTranslationSweepService (integration)", () => {
         );
     };
 
+    const storeFailure = async (reviewId: string, checksum: string) => {
+        await dataSource.query(
+            `INSERT INTO content_translation
+                (id, sourceType, reviewId, targetLocale, sourceLanguage, sourceChecksum, content, model, failedAt, failureReason, createdAt, updatedAt)
+             VALUES (?, 'review', ?, 'en', 'pt', ?, '', 'test-model', NOW(), 'truncated or empty', NOW(), NOW())`,
+            [randomUUID(), reviewId, checksum],
+        );
+    };
+
     const reviewJobs = () =>
         addBulk.mock.calls
             .flatMap(([jobs]) => jobs)
@@ -136,6 +145,29 @@ describe("ContentTranslationSweepService (integration)", () => {
 
         expect(reviewJobs().map(({ data }) => data.sourceId)).toEqual([
             cleared,
+        ]);
+    });
+
+    it("skips a recorded failure until the source text changes", async () => {
+        const profileUserId = await createProfile();
+        const reviewId = await createReview(
+            "<p>Texto que falha</p>",
+            profileUserId,
+        );
+        await storeFailure(reviewId, sha256Hex("<p>Texto que falha</p>"));
+
+        await sweep.sweep();
+        expect(reviewJobs()).toHaveLength(0);
+
+        const changed = "<p>Texto editado</p>";
+        await dataSource.query("UPDATE review SET content = ? WHERE id = ?", [
+            changed,
+            reviewId,
+        ]);
+        await sweep.sweep();
+
+        expect(reviewJobs().map(({ data }) => data.sourceId)).toEqual([
+            reviewId,
         ]);
     });
 

@@ -117,6 +117,17 @@ export class ContentTranslation {
     @Column({ type: "varchar", length: 128 })
     model: string;
 
+    /**
+     * Set when translation of `sourceChecksum` permanently failed after all job
+     * attempts. The row then carries empty `content` so the sweep skips it until
+     * the source text changes.
+     */
+    @Column({ type: "datetime", precision: 6, nullable: true })
+    failedAt: Date | null;
+
+    @Column({ type: "varchar", length: 255, nullable: true })
+    failureReason: string | null;
+
     @CreateDateColumn()
     createdAt: Date;
     @UpdateDateColumn()

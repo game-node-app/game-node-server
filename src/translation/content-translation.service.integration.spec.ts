@@ -120,6 +120,14 @@ describe("ContentTranslationService (integration)", () => {
             [sourceId],
         );
 
+    const failureRows = async (fkColumn: string, sourceId: string) =>
+        dataSource.query(
+            `SELECT targetLocale, content, failureReason, failedAt
+             FROM content_translation
+             WHERE \`${fkColumn}\` = ? ORDER BY targetLocale`,
+            [sourceId],
+        );
+
     beforeAll(async () => {
         ({ source: dataSource, destroy: cleanup } =
             await createAwardsTestDatabase("content_translation_process_test"));
@@ -399,7 +407,7 @@ describe("ContentTranslationService (integration)", () => {
         expect(await storedRows("reviewId", reviewId)).toHaveLength(0);
     });
 
-    it("throws and stores nothing when the translated tags differ", async () => {
+    it("records a permanent failure when the translated tags differ", async () => {
         const profileUserId = await createProfile();
         const postId = await createPost(
             "<p>Publicación <b>con negrita</b></p>",
@@ -418,7 +426,37 @@ describe("ContentTranslationService (integration)", () => {
             }),
         ).rejects.toThrow("changed the HTML tags");
 
-        expect(await storedRows("postId", postId)).toHaveLength(0);
+        const rows = await failureRows("postId", postId);
+        expect(rows).toHaveLength(2);
+        expect(rows).toEqual([
+            expect.objectContaining({
+                targetLocale: "en",
+                content: "",
+                failureReason: expect.stringContaining("changed the HTML tags"),
+                failedAt: expect.any(Date),
+            }),
+            expect.objectContaining({
+                targetLocale: "pt-BR",
+                content: "",
+                failureReason: expect.stringContaining("changed the HTML tags"),
+                failedAt: expect.any(Date),
+            }),
+        ]);
+
+        const reader = new TranslationReadService(
+            dataSource,
+            {} as any,
+            {} as any,
+            {} as any,
+            {} as any,
+        );
+        await expect(
+            reader.findTranslations(undefined, {
+                sourceType: ContentTranslationSourceType.POST,
+                sourceIds: [postId],
+                targetLocale: "en",
+            }),
+        ).resolves.toEqual([]);
     });
 
     it("throws when the output adds an attribute after a quoted >", async () => {
@@ -434,13 +472,116 @@ describe("ContentTranslationService (integration)", () => {
         };
 
         await expect(
-            service.process({
-                sourceType: ContentTranslationSourceType.POST,
-                sourceId: postId,
-            }),
+            service.process(
+                {
+                    sourceType: ContentTranslationSourceType.POST,
+                    sourceId: postId,
+                },
+                { finalAttempt: false },
+            ),
         ).rejects.toThrow("changed the HTML tags");
 
         expect(await storedRows("postId", postId)).toHaveLength(0);
+    });
+
+    it("does not record content failures before the final attempt", async () => {
+        const profileUserId = await createProfile();
+        const reviewId = await createReview(
+            "<p>Texto original</p>",
+            profileUserId,
+        );
+        translations.en = "";
+
+        await expect(
+            service.process(
+                {
+                    sourceType: ContentTranslationSourceType.REVIEW,
+                    sourceId: reviewId,
+                },
+                { finalAttempt: false },
+            ),
+        ).rejects.toThrow("was truncated or empty");
+
+        expect(await storedRows("reviewId", reviewId)).toHaveLength(0);
+    });
+
+    it("does not record provider errors as permanent failures", async () => {
+        const profileUserId = await createProfile();
+        const reviewId = await createReview(
+            "<p>Texto original</p>",
+            profileUserId,
+        );
+        mockedRunWorkersAi
+            .mockResolvedValueOnce(aiResult("pt-BR"))
+            .mockRejectedValueOnce(new Error("Workers AI request failed: 429"));
+
+        await expect(
+            service.process({
+                sourceType: ContentTranslationSourceType.REVIEW,
+                sourceId: reviewId,
+            }),
+        ).rejects.toThrow("Workers AI request failed: 429");
+
+        expect(await storedRows("reviewId", reviewId)).toHaveLength(0);
+    });
+
+    it("clears the recorded failure when the edited text translates", async () => {
+        const profileUserId = await createProfile();
+        const reviewId = await createReview(
+            "<p>Teclado com falha</p>",
+            profileUserId,
+        );
+        translations.en = "";
+        await expect(
+            service.process({
+                sourceType: ContentTranslationSourceType.REVIEW,
+                sourceId: reviewId,
+            }),
+        ).rejects.toThrow("was truncated or empty");
+        expect(await failureRows("reviewId", reviewId)).toHaveLength(1);
+
+        await dataSource.query("UPDATE review SET content = ? WHERE id = ?", [
+            "<p>Texto editado</p>",
+            reviewId,
+        ]);
+        translations.en = "<p>Edited text</p>";
+        await service.process({
+            sourceType: ContentTranslationSourceType.REVIEW,
+            sourceId: reviewId,
+        });
+
+        const rows = await failureRows("reviewId", reviewId);
+        expect(rows).toEqual([
+            expect.objectContaining({
+                targetLocale: "en",
+                content: "<p>Edited text</p>",
+                failureReason: null,
+                failedAt: null,
+            }),
+        ]);
+    });
+
+    it("skips provider calls while the failed checksum is unchanged", async () => {
+        const profileUserId = await createProfile();
+        const reviewId = await createReview(
+            "<p>Texto que falha</p>",
+            profileUserId,
+        );
+        translations.en = "";
+        await expect(
+            service.process({
+                sourceType: ContentTranslationSourceType.REVIEW,
+                sourceId: reviewId,
+            }),
+        ).rejects.toThrow("was truncated or empty");
+        mockedRunWorkersAi.mockClear();
+
+        await service.process({
+            sourceType: ContentTranslationSourceType.REVIEW,
+            sourceId: reviewId,
+        });
+
+        expect(mockedRunWorkersAi).not.toHaveBeenCalled();
     });
 
     it("does nothing when the source row no longer exists", async () => {

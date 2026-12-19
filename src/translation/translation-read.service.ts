@@ -126,6 +126,7 @@ export class TranslationReadService {
             FROM \`${translationTable}\` t
             INNER JOIN \`${sourceTable}\` src ON src.\`${sourceId}\` = t.\`${fkColumn}\`
             WHERE t.\`${fkColumn}\` IN (?) AND t.targetLocale = ?
+                AND t.failedAt IS NULL
                 AND t.sourceChecksum = SHA2(src.\`${sourceText}\`, 256)
                 ${deletedColumn ? `AND src.\`${deletedColumn}\` IS NULL` : ""}`,
             [sourceIds, dto.targetLocale],
