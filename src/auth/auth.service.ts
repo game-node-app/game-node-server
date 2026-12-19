@@ -338,6 +338,28 @@ export class AuthService implements OnModuleDestroy {
         return parseRoles((user as { role?: unknown } | null)?.role);
     }
 
+    /** Roles of several users in one lookup; empty input never touches the adapter. */
+    async getUserRolesMany(
+        userIds: string[],
+    ): Promise<Map<string, string[]>> {
+        const rolesByUserId = new Map<string, string[]>();
+        const uniqueIds = [...new Set(userIds)];
+        if (uniqueIds.length === 0) return rolesByUserId;
+        const ctx = await this.auth.$context;
+        const users = await ctx.adapter.findMany<{
+            id: string;
+            role?: unknown;
+        }>({
+            model: "user",
+            where: [{ field: "id", operator: "in", value: uniqueIds }],
+            limit: uniqueIds.length,
+        });
+        for (const user of users) {
+            rolesByUserId.set(user.id, parseRoles(user.role));
+        }
+        return rolesByUserId;
+    }
+
     /**
      * Same steps as the admin plugin's banUser, which can't be called without an admin session.
      * Omit expiresIn for a permanent ban.

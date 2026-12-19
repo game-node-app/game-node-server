@@ -7,6 +7,7 @@ const ADAPTER_DEFAULT_LIMIT = 100;
 
 type UserRow = {
     id: string;
+    role?: string;
     banned?: boolean | null;
     banExpires?: Date | null;
 };
@@ -155,6 +156,72 @@ describe("AuthService.getLockoutStates", () => {
             isSuspended: false,
             isBanned: true,
         });
+        expect(findMany).toHaveBeenCalledWith(
+            expect.objectContaining({ limit: 101 }),
+        );
+    });
+});
+
+describe("AuthService.getUserRolesMany", () => {
+    it("returns an empty map without querying for an empty batch", async () => {
+        const { service, findMany } = fakeAuthService({});
+
+        await expect(service.getUserRolesMany([])).resolves.toEqual(new Map());
+        expect(findMany).not.toHaveBeenCalled();
+    });
+
+    it("parses comma-separated roles and returns a map for the batched ids", async () => {
+        const { service, findMany } = fakeAuthService({
+            users: [
+                { id: "user-1", role: "user" },
+                { id: "user-2", role: "user,mod" },
+                { id: "user-3" },
+            ],
+        });
+
+        const result = await service.getUserRolesMany([
+            "user-1",
+            "user-2",
+            "user-2",
+            "user-3",
+            "missing",
+        ]);
+
+        expect(result).toEqual(
+            new Map([
+                ["user-1", ["user"]],
+                ["user-2", ["user", "mod"]],
+                ["user-3", []],
+            ]),
+        );
+        expect(result.has("missing")).toBe(false);
+        expect(findMany).toHaveBeenCalledTimes(1);
+        expect(findMany).toHaveBeenCalledWith({
+            model: "user",
+            where: [
+                {
+                    field: "id",
+                    operator: "in",
+                    value: ["user-1", "user-2", "user-3", "missing"],
+                },
+            ],
+            limit: 4,
+        });
+    });
+
+    it("reads every id beyond the adapter default of 100", async () => {
+        const users = Array.from({ length: 101 }, (_, index) => ({
+            id: `user-${index}`,
+            role: index === 100 ? "admin,mod" : "user",
+        }));
+        const { service, findMany } = fakeAuthService({ users });
+
+        const result = await service.getUserRolesMany(
+            users.map(({ id }) => id),
+        );
+
+        expect(result.size).toBe(101);
+        expect(result.get("user-100")).toEqual(["admin", "mod"]);
         expect(findMany).toHaveBeenCalledWith(
             expect.objectContaining({ limit: 101 }),
         );

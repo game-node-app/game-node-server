@@ -465,6 +465,25 @@ describe("ProfileService", () => {
         });
     });
 
+    describe("findRolesByUserIds", () => {
+        it("delegates to AuthService.getUserRolesMany", async () => {
+            const roles = new Map([["user-1", ["user", "mod"]]]);
+            const getUserRolesMany = jest.fn(async () => roles);
+            const service = new ProfileService(
+                {} as never,
+                {} as never,
+                { getUserRolesMany } as never,
+                {} as never,
+                { enqueue: jest.fn() } as never,
+            );
+
+            await expect(
+                service.findRolesByUserIds(["user-1", "user-2"]),
+            ).resolves.toBe(roles);
+            expect(getUserRolesMany).toHaveBeenCalledWith(["user-1", "user-2"]);
+        });
+    });
+
     describe("slug storage", () => {
         it("is wide enough for the NFKD expansion and backfill suffix of a username", () => {
             const column = getMetadataArgsStorage().columns.find(
