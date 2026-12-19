@@ -418,6 +418,54 @@ describe("stored achievement catalog", () => {
         expect(groups[0].achievements[0]).toMatchObject({ externalId: "a1" });
     });
 
+    it("serves stored catalogs at once and warms a missing public read in the background", async () => {
+        const catalogs = catalogRepository();
+        catalogs.rows.set(1, {
+            externalGameId: 1,
+            achievements: [{ externalId: "stored" }],
+            fetchedAt: new Date(),
+        });
+        let finish!: (value: any[]) => void;
+        const getAvailableAchievements = jest.fn(
+            () =>
+                new Promise<any[]>((resolve) => {
+                    finish = resolve;
+                }),
+        );
+        const service = new GameAchievementService(
+            {
+                findAllForGameId: async () => [steamGame(1), steamGame(2)],
+                findOneByIdOrFail: async (id: number) => steamGame(id),
+            } as any,
+            {
+                getAvailableAchievements,
+                getAchievementsPercentage: async () => [],
+            } as any,
+            {} as any,
+            {} as any,
+            { getGamePlatformsMap: async () => new Map() } as any,
+            {} as any,
+            {} as any,
+            catalogs,
+        );
+
+        const first = await service.findAllByGameIdForRead(10);
+        expect(first.complete).toBe(false);
+        expect(first.groups.flatMap((g) => g.achievements)).toEqual([
+            { externalId: "stored" },
+        ]);
+
+        await new Promise((r) => setTimeout(r, 0));
+        expect(getAvailableAchievements).toHaveBeenCalledWith(2);
+        expect(catalogs.rows.has(2)).toBe(false);
+        finish([{ name: "a2", displayName: "A", icon: "i" }]);
+        await new Promise((r) => setTimeout(r, 0));
+        expect(catalogs.rows.has(2)).toBe(true);
+
+        const second = await service.findAllByGameIdForRead(10);
+        expect(second.complete).toBe(true);
+    });
+
     it("chunks stored catalog reads to avoid oversized IN queries", async () => {
         const catalogs = catalogRepository();
         const ids = Array.from({ length: 125 }, (_, i) => i + 1);
