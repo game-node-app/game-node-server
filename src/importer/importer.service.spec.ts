@@ -13,7 +13,7 @@ import { EConnectionType } from "../connection/connections.constants";
 import { EGameExternalGameCategory } from "../game/game-repository/game-repository.constants";
 import { setCacheManager } from "../utils/cacheable";
 import { ImporterSearchService } from "./importer-search/importer-search.service";
-import { BadRequestException } from "@nestjs/common";
+import { BadRequestException, HttpException } from "@nestjs/common";
 import { ProviderSyncError } from "../sync/provider-sync.error";
 import { ImporterBatchImportService } from "./importer-batch-import.service";
 import { CollectionEntryStatus } from "../collections/collections-entries/collections-entries.constants";
@@ -974,6 +974,11 @@ describe("RetroAchievements discovery", () => {
         expect(error.getStatus()).toBe(503);
         expect(error.message).toBe("RetroAchievements is unavailable.");
         expect(error.message).not.toMatch(/private/i);
+        expect(error.getResponse()).toEqual({
+            statusCode: 503,
+            errorCode: EImporterErrorCode.PROVIDER_UNAVAILABLE,
+            message: "RetroAchievements is unavailable.",
+        });
     });
 });
 
@@ -1383,6 +1388,151 @@ describe("importer playtime metadata", () => {
             .catch((caught) => caught);
         expect(error).toBeInstanceOf(BadRequestException);
         expect(error.getResponse()).toMatchObject({
+            statusCode: 400,
+            errorCode: EImporterErrorCode.LIBRARY_PRIVATE,
+        });
+    });
+});
+
+describe("provider sync error mapping", () => {
+    const discoverWith = (failure: Error, source = EImporterSource.STEAM) => {
+        const registry = new ConnectionProviderRegistry();
+        const service = buildImporterService({ registry });
+        registry.register({
+            ...registry.get(source),
+            syncHandlers: {
+                fetchLibraryGames: jest.fn().mockRejectedValue(failure),
+            },
+        });
+        return service.findProviderCandidates("user", source, false, "account");
+    };
+
+    it("maps reauth_required to a safe 409 without exposing raw provider details", async () => {
+        const error = await discoverWith(
+            new ProviderSyncError(
+                "reauth_required",
+                "token=super-secret raw message",
+                new Error("upstream body secret"),
+                401,
+            ),
+        ).catch((caught) => caught);
+        expect(error).toBeInstanceOf(HttpException);
+        expect(error.getStatus()).toBe(409);
+        expect(error.getResponse()).toEqual({
+            statusCode: 409,
+            errorCode: EImporterErrorCode.REAUTH_REQUIRED,
+            message:
+                "Your connection needs to be reconnected before importing.",
+        });
+        expect(JSON.stringify(error.getResponse())).not.toContain("secret");
+    });
+
+    it("maps throttled to 429 and preserves retryAfterMs with a safe message", async () => {
+        const error = await discoverWith(
+            new ProviderSyncError(
+                "throttled",
+                "raw 429 payload with secret",
+                new Error("upstream body secret"),
+                429,
+                7500,
+            ),
+        ).catch((caught) => caught);
+        expect(error).toBeInstanceOf(HttpException);
+        expect(error.getStatus()).toBe(429);
+        expect(error.getResponse()).toEqual({
+            statusCode: 429,
+            errorCode: EImporterErrorCode.PROVIDER_THROTTLED,
+            message: "The provider is limiting requests. Try again later.",
+            retryAfterMs: 7500,
+        });
+        expect(JSON.stringify(error.getResponse())).not.toContain("secret");
+    });
+
+    it.each(["incomplete", "failed"] as const)(
+        "maps %s to a safe 502",
+        async (outcome) => {
+            const error = await discoverWith(
+                new ProviderSyncError(
+                    outcome,
+                    "raw provider failure with secret",
+                    new Error("upstream body secret"),
+                ),
+            ).catch((caught) => caught);
+            expect(error).toBeInstanceOf(HttpException);
+            expect(error.getStatus()).toBe(502);
+            expect(error.getResponse()).toEqual({
+                statusCode: 502,
+                errorCode: EImporterErrorCode.PROVIDER_SYNC_FAILED,
+                message: "The provider sync failed. Try again later.",
+            });
+            expect(JSON.stringify(error.getResponse())).not.toContain("secret");
+        },
+    );
+
+    it("maps unsupported to a safe 502", async () => {
+        const error = await discoverWith(
+            new ProviderSyncError(
+                "unsupported",
+                "raw unsupported with secret",
+                new Error("upstream body secret"),
+            ),
+        ).catch((caught) => caught);
+        expect(error).toBeInstanceOf(HttpException);
+        expect(error.getStatus()).toBe(502);
+        expect(error.getResponse()).toEqual({
+            statusCode: 502,
+            errorCode: EImporterErrorCode.PROVIDER_SYNC_FAILED,
+            message: "The provider sync failed. Try again later.",
+        });
+    });
+
+    it("rethrows ProviderSyncError unchanged when mapping is disabled", async () => {
+        const failure = new ProviderSyncError("reauth_required", "raw failure");
+        const registry = new ConnectionProviderRegistry();
+        const service = buildImporterService({ registry });
+        registry.register({
+            ...registry.get("steam"),
+            syncHandlers: {
+                fetchLibraryGames: jest.fn().mockRejectedValue(failure),
+            },
+        });
+        await expect(
+            service.findProviderCandidates(
+                "user",
+                EImporterSource.STEAM,
+                false,
+                "account",
+                false,
+            ),
+        ).rejects.toBe(failure);
+        await expect(
+            service.findUnprocessedCandidates(
+                "user",
+                EImporterSource.STEAM,
+                false,
+            ),
+        ).rejects.toBe(failure);
+    });
+
+    it("keeps the raw Steam unavailable outcome for background sync", async () => {
+        const failure = new ProviderSyncError("unavailable", "private");
+        const service = buildImporterService({
+            steam: {
+                getLibraryGames: jest.fn().mockRejectedValue(failure),
+            },
+        });
+        await expect(
+            service.findUnprocessedCandidates(
+                "user",
+                EImporterSource.STEAM,
+                false,
+            ),
+        ).rejects.toBe(failure);
+        const httpError = await service
+            .findUnprocessedCandidates("user", EImporterSource.STEAM)
+            .catch((caught) => caught);
+        expect(httpError).toBeInstanceOf(BadRequestException);
+        expect(httpError.getResponse()).toMatchObject({
             statusCode: 400,
             errorCode: EImporterErrorCode.LIBRARY_PRIVATE,
         });
