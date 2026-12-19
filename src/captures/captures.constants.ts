@@ -113,6 +113,7 @@ export const CAPTURE_STEAM_IMPORT_PAGE_SIZE = 50;
 export const CAPTURE_JOURNAL_MAX_ITEMS = 100;
 
 export const CAPTURE_MAX_CAPTION_LENGTH = 280;
+export const CAPTURE_MAX_ORIGINAL_FILENAME_LENGTH = 255;
 export const CAPTURE_MAX_SHOWCASE_SLOTS = 7;
 export const CAPTURE_FREE_ALBUM_LIMIT = 3;
 /** Spoiler votes needed before the community flag is shown. */

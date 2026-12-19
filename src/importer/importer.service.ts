@@ -5,7 +5,10 @@ import {
     HttpStatus,
     Injectable,
 } from "@nestjs/common";
-import { ProviderSyncError } from "../sync/provider-sync.error";
+import {
+    LibraryPrivateSyncError,
+    ProviderSyncError,
+} from "../sync/provider-sync.error";
 import { ConnectionProviderRegistry } from "../connection/connection-provider.registry";
 import { InjectRepository } from "@nestjs/typeorm";
 import { ImporterProcessedEntry } from "./entity/importer-processed-entry.entity";
@@ -348,16 +351,7 @@ export class ImporterService {
             )
         ).sourceUserId;
 
-        const games = await this.steamSyncService
-            .getLibraryGames(sourceUserId)
-            .catch((error) => {
-                if (
-                    error instanceof ProviderSyncError &&
-                    error.outcome === "unavailable"
-                )
-                    throw this.libraryPrivateError();
-                throw error;
-            });
+        const games = await this.steamSyncService.getLibraryGames(sourceUserId);
 
         const metaByApp = new Map<string, ImporterPlayMeta>();
         for (const item of games) {
@@ -773,8 +767,15 @@ export class ImporterService {
     public async findUnprocessedCandidates(
         userId: string,
         source: EImporterSource,
+        mapProviderErrors = true,
     ): Promise<ImporterResponseItemDto[]> {
-        const entries = await this.findProviderCandidates(userId, source);
+        const entries = await this.findProviderCandidates(
+            userId,
+            source,
+            false,
+            undefined,
+            mapProviderErrors,
+        );
         return this.dedupeCandidates(entries);
     }
 
@@ -783,6 +784,7 @@ export class ImporterService {
         source: EImporterSource,
         includeMarked = false,
         sourceUserId?: string,
+        mapProviderErrors = true,
     ): Promise<ImporterResponseItemDto[]> {
         const provider = this.providerRegistry.get(source);
         const handler = provider.syncHandlers?.fetchLibraryGames;
@@ -797,18 +799,63 @@ export class ImporterService {
                 ? await handler(userId, includeMarked, sourceUserId)
                 : await handler(userId);
         } catch (error) {
-            if (
-                error instanceof ProviderSyncError &&
-                error.outcome === "unavailable"
-            ) {
-                if (source === EImporterSource.RETROACHIEVEMENTS)
-                    throw new HttpException(
-                        "RetroAchievements is unavailable.",
-                        HttpStatus.SERVICE_UNAVAILABLE,
-                    );
-                throw this.libraryPrivateError();
-            }
-            throw error;
+            if (!mapProviderErrors || !(error instanceof ProviderSyncError))
+                throw error;
+            throw this.providerSyncException(source, error);
+        }
+    }
+
+    private providerSyncException(
+        source: EImporterSource,
+        error: ProviderSyncError,
+    ): HttpException {
+        switch (error.outcome) {
+            case "unavailable":
+                if (error instanceof LibraryPrivateSyncError)
+                    return this.libraryPrivateError();
+                return new HttpException(
+                    {
+                        statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+                        errorCode: EImporterErrorCode.PROVIDER_UNAVAILABLE,
+                        message:
+                            source === EImporterSource.RETROACHIEVEMENTS
+                                ? "RetroAchievements is unavailable."
+                                : "The provider is unavailable. Try again later.",
+                    },
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                );
+            case "reauth_required":
+                return new HttpException(
+                    {
+                        statusCode: HttpStatus.CONFLICT,
+                        errorCode: EImporterErrorCode.REAUTH_REQUIRED,
+                        message:
+                            "Your connection needs to be reconnected before importing.",
+                    },
+                    HttpStatus.CONFLICT,
+                );
+            case "throttled":
+                return new HttpException(
+                    {
+                        statusCode: HttpStatus.TOO_MANY_REQUESTS,
+                        errorCode: EImporterErrorCode.PROVIDER_THROTTLED,
+                        message:
+                            "The provider is limiting requests. Try again later.",
+                        ...(error.retryAfterMs !== undefined
+                            ? { retryAfterMs: error.retryAfterMs }
+                            : {}),
+                    },
+                    HttpStatus.TOO_MANY_REQUESTS,
+                );
+            default:
+                return new HttpException(
+                    {
+                        statusCode: HttpStatus.BAD_GATEWAY,
+                        errorCode: EImporterErrorCode.PROVIDER_SYNC_FAILED,
+                        message: "The provider sync failed. Try again later.",
+                    },
+                    HttpStatus.BAD_GATEWAY,
+                );
         }
     }
 

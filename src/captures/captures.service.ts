@@ -55,6 +55,7 @@ import {
     CAPTURE_JOURNAL_MAX_ITEMS,
     CAPTURE_MAX_CAPTION_LENGTH,
     CAPTURE_MAX_FILE_SIZE_BYTES,
+    CAPTURE_MAX_ORIGINAL_FILENAME_LENGTH,
     CAPTURE_MAX_PROCESSING_PER_USER,
     CAPTURE_MAX_SHOWCASE_SLOTS,
     CAPTURE_PROCESSING_FAIL_MS,
@@ -367,6 +368,39 @@ const steamScreenshotFilename = (appId: number, takenAt: Date) =>
 const positiveNumberOrNull = (value: unknown) => {
     const numeric = Number(value);
     return Number.isFinite(numeric) && numeric > 0 ? numeric : null;
+};
+
+const takeCodePoints = (value: string, maxLength: number): string => {
+    let result = "";
+    for (const character of value) {
+        if (result.length + character.length > maxLength) break;
+        result += character;
+    }
+    return result;
+};
+
+/** Basename only, trimmed; overlong names keep a short extension and never split surrogate pairs. */
+const normalizeCaptureOriginalFilename = (
+    value: string | undefined | null,
+): string | null => {
+    const basename = (value ?? "").split(/[/\\]/).pop()?.trim() ?? "";
+    if (!basename) return null;
+    if (basename.length <= CAPTURE_MAX_ORIGINAL_FILENAME_LENGTH)
+        return basename;
+
+    const lastDot = basename.lastIndexOf(".");
+    const extensionLength = basename.length - lastDot;
+    const extension =
+        lastDot > 0 && extensionLength > 1 && extensionLength <= 16
+            ? basename.slice(lastDot)
+            : "";
+    const stem = extension ? basename.slice(0, lastDot) : basename;
+    return (
+        takeCodePoints(
+            stem,
+            CAPTURE_MAX_ORIGINAL_FILENAME_LENGTH - extension.length,
+        ) + extension
+    );
 };
 
 /**
@@ -2979,7 +3013,9 @@ export class CapturesService {
                     storageKey: null,
                     stagingStorageKey: params.stagingStorageKey,
                     previewStorageKey: null,
-                    originalFilename: file.originalname ?? null,
+                    originalFilename: normalizeCaptureOriginalFilename(
+                        file.originalname,
+                    ),
                     originalFormat: params.probe.originalFormat,
                     mimeType: normalizedMime,
                     sizeBytes: fileSize,

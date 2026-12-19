@@ -75,6 +75,7 @@ export class ImporterWatchProcessor extends WorkerHostProcessor {
         const candidates = await this.importerService.findUnprocessedCandidates(
             data.userId,
             data.source,
+            false,
         );
         candidates.sort((a, b) => a.gameId - b.gameId);
         if (data.owner) await this.storeCandidates(data.owner, candidates);

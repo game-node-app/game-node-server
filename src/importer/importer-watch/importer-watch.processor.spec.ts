@@ -10,6 +10,7 @@ import { ImporterService } from "../importer.service";
 import { EImporterSource } from "../importer.constants";
 import { IMPORTER_WATCH_JOB_NAME } from "./importer-watch.constants";
 import * as outboxModule from "../../notifications/notifications-outbox.service";
+import { ProviderSyncError } from "../../sync/provider-sync.error";
 
 it("a complete empty discovery completes the worker without treating other 404s as success", async () => {
     const importer: ImporterService = Object.assign(
@@ -70,6 +71,28 @@ it("a complete empty discovery completes the worker without treating other 404s 
         missingConnection,
     );
     await expect(processor.run(job.data)).rejects.toBe(missingConnection);
+});
+
+test("provider sync failures reach the worker without HTTP error mapping", async () => {
+    const failure = new ProviderSyncError("reauth_required", "raw failure");
+    const importer = Object.assign(Object.create(ImporterService.prototype), {
+        findUnprocessedCandidates: jest.fn().mockRejectedValue(failure),
+    });
+    const processor = new ImporterWatchProcessor(
+        {} as any,
+        {} as any,
+        importer,
+        {} as any,
+        {} as any,
+    );
+    await expect(
+        processor.run({ userId: "user", source: EImporterSource.STEAM }),
+    ).rejects.toBe(failure);
+    expect(importer.findUnprocessedCandidates).toHaveBeenCalledWith(
+        "user",
+        EImporterSource.STEAM,
+        false,
+    );
 });
 
 function recoveryFixture(size = 2) {

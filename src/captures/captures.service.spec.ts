@@ -2247,6 +2247,242 @@ describe("CapturesService", () => {
             });
         });
 
+        it("truncates an overlong filename with path components and keeps its extension", async () => {
+            repositories.capture.createQueryBuilder.mockReturnValue(
+                quotaQuery(0, 0),
+            );
+            stagedUpload();
+            const longName = `C:\\Users\\Camera/DCFIM\\100CANON/${"a".repeat(300)}.png`;
+
+            const result = await service.upload(
+                "user-1",
+                uploadedFile({ originalname: longName }),
+                {} as UploadCaptureBodyDto,
+            );
+
+            const expectedFilename = `${"a".repeat(251)}.png`;
+            expect(repositories.capture.create).toHaveBeenCalledWith(
+                expect.objectContaining({ originalFilename: expectedFilename }),
+            );
+            expect(result.originalFilename).toBe(expectedFilename);
+            expect(uploadService.delete).not.toHaveBeenCalledWith("staged.png");
+        });
+
+        it("does not split surrogate pairs when truncating an overlong filename", async () => {
+            repositories.capture.createQueryBuilder.mockReturnValue(
+                quotaQuery(0, 0),
+            );
+            stagedUpload();
+
+            const result = await service.upload(
+                "user-1",
+                uploadedFile({
+                    originalname: `${"😀".repeat(300)}.png`,
+                }),
+                {} as UploadCaptureBodyDto,
+            );
+
+            expect(result.originalFilename).toBe(`${"😀".repeat(125)}.png`);
+        });
+
+        it("stores null for a path-only filename", async () => {
+            repositories.capture.createQueryBuilder.mockReturnValue(
+                quotaQuery(0, 0),
+            );
+            stagedUpload();
+
+            const result = await service.upload(
+                "user-1",
+                uploadedFile({ originalname: "C:\\Users\\camera\\" }),
+                {} as UploadCaptureBodyDto,
+            );
+
+            expect(result.originalFilename).toBeNull();
+        });
+
+        it("truncates an overlong filename with a very long dot suffix", async () => {
+            repositories.capture.createQueryBuilder.mockReturnValue(
+                quotaQuery(0, 0),
+            );
+            stagedUpload();
+
+            const result = await service.upload(
+                "user-1",
+                uploadedFile({
+                    originalname: `${"c".repeat(300)}.verylongextension`,
+                }),
+                {} as UploadCaptureBodyDto,
+            );
+
+            expect(result.originalFilename).toBe("c".repeat(255));
+        });
+
+        it("strips path prefixes from a normal filename", async () => {
+            repositories.capture.createQueryBuilder.mockReturnValue(
+                quotaQuery(0, 0),
+            );
+            stagedUpload();
+
+            const result = await service.upload(
+                "user-1",
+                uploadedFile({
+                    originalname:
+                        "C:\\Users\\rook\\Pictures\\HollowKnight_20260101120000.png",
+                }),
+                {} as UploadCaptureBodyDto,
+            );
+
+            expect(result.originalFilename).toBe(
+                "HollowKnight_20260101120000.png",
+            );
+        });
+
+        it("truncates an overlong filename without an extension", async () => {
+            repositories.capture.createQueryBuilder.mockReturnValue(
+                quotaQuery(0, 0),
+            );
+            stagedUpload();
+
+            const result = await service.upload(
+                "user-1",
+                uploadedFile({ originalname: "b".repeat(400) }),
+                {} as UploadCaptureBodyDto,
+            );
+
+            expect(result.originalFilename).toBe("b".repeat(255));
+        });
+
+        it("trims whitespace around the basename and treats whitespace-only names as empty", async () => {
+            repositories.capture.createQueryBuilder.mockReturnValue(
+                quotaQuery(0, 0),
+            );
+            stagedUpload();
+
+            const padded = await service.upload(
+                "user-1",
+                uploadedFile({
+                    originalname: "  C:\\Users\\camera\\  my shot.png  ",
+                }),
+                {} as UploadCaptureBodyDto,
+            );
+            expect(padded.originalFilename).toBe("my shot.png");
+            expect(repositories.capture.create).toHaveBeenLastCalledWith(
+                expect.objectContaining({
+                    originalFilename: "my shot.png",
+                }),
+            );
+
+            const blank = await service.upload(
+                "user-1",
+                uploadedFile({ originalname: "   " }),
+                {} as UploadCaptureBodyDto,
+            );
+            expect(blank.originalFilename).toBeNull();
+            expect(repositories.capture.create).toHaveBeenLastCalledWith(
+                expect.objectContaining({ originalFilename: null }),
+            );
+        });
+
+        it.each([
+            ["null", null],
+            ["undefined", undefined],
+            ["empty", ""],
+        ])("stores null when originalname is %s", async (_label, value) => {
+            repositories.capture.createQueryBuilder.mockReturnValue(
+                quotaQuery(0, 0),
+            );
+            stagedUpload();
+
+            const result = await service.upload(
+                "user-1",
+                uploadedFile({
+                    originalname: value as unknown as string,
+                }),
+                {} as UploadCaptureBodyDto,
+            );
+
+            expect(result.originalFilename).toBeNull();
+            expect(repositories.capture.create).toHaveBeenCalledWith(
+                expect.objectContaining({ originalFilename: null }),
+            );
+        });
+
+        it("preserves a filename exactly at the 255-character limit", async () => {
+            repositories.capture.createQueryBuilder.mockReturnValue(
+                quotaQuery(0, 0),
+            );
+            stagedUpload();
+            const exact = `${"d".repeat(251)}.png`;
+
+            const result = await service.upload(
+                "user-1",
+                uploadedFile({ originalname: exact }),
+                {} as UploadCaptureBodyDto,
+            );
+
+            expect(exact).toHaveLength(255);
+            expect(result.originalFilename).toBe(exact);
+        });
+
+        it("truncates 256-character names with and without an extension to 255", async () => {
+            repositories.capture.createQueryBuilder.mockReturnValue(
+                quotaQuery(0, 0),
+            );
+            stagedUpload();
+
+            const withExtension = `${"e".repeat(252)}.png`;
+            expect(withExtension).toHaveLength(256);
+            const truncatedWithExtension = await service.upload(
+                "user-1",
+                uploadedFile({ originalname: withExtension }),
+                {} as UploadCaptureBodyDto,
+            );
+            expect(truncatedWithExtension.originalFilename).toBe(
+                `${"e".repeat(251)}.png`,
+            );
+
+            const withoutExtension = "f".repeat(256);
+            const truncatedWithoutExtension = await service.upload(
+                "user-1",
+                uploadedFile({ originalname: withoutExtension }),
+                {} as UploadCaptureBodyDto,
+            );
+            expect(truncatedWithoutExtension.originalFilename).toBe(
+                "f".repeat(255),
+            );
+        });
+
+        it("preserves a 16-character extension and ignores a 17-character suffix", async () => {
+            repositories.capture.createQueryBuilder.mockReturnValue(
+                quotaQuery(0, 0),
+            );
+            stagedUpload();
+
+            const extension16 = ".123456789012345";
+            expect(extension16).toHaveLength(16);
+            const kept = await service.upload(
+                "user-1",
+                uploadedFile({
+                    originalname: `${"g".repeat(300)}${extension16}`,
+                }),
+                {} as UploadCaptureBodyDto,
+            );
+            expect(kept.originalFilename).toBe(
+                `${"g".repeat(239)}${extension16}`,
+            );
+
+            const suffix17 = ".1234567890123456";
+            expect(suffix17).toHaveLength(17);
+            const dropped = await service.upload(
+                "user-1",
+                uploadedFile({
+                    originalname: `${"h".repeat(300)}${suffix17}`,
+                }),
+                {} as UploadCaptureBodyDto,
+            );
+            expect(dropped.originalFilename).toBe("h".repeat(255));
+        });
+
         it("passes pinToShowcase to the worker instead of pinning inline", async () => {
             repositories.capture.createQueryBuilder.mockReturnValue(
                 quotaQuery(0, 0),
