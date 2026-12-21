@@ -14,6 +14,8 @@ import { setCacheManager } from "../utils/cacheable";
 import { AddPlaytimeStreamState1800500000000 } from "../migrations/1800500000000-AddPlaytimeStreamState";
 import { UserPlaytime } from "./entity/user-playtime.entity";
 import { UserPlaytimeHistory } from "./entity/user-playtime-history.entity";
+import { UserPlaytimeStreamAlias } from "./entity/user-playtime-stream-alias.entity";
+import { UserPlaytimeStreamState } from "./entity/user-playtime-stream-state.entity";
 import { PlaytimeHistoryService } from "./playtime-history.service";
 import { PlaytimeService } from "./playtime.service";
 import { UserPlaytimeSource } from "./playtime.constants";
@@ -578,6 +580,34 @@ describe("playtime stream identity on disposable MySQL", () => {
             raSecond,
         );
         expect(await periodTotal(userId, raFirst, raSecond)).toBe(0);
+    });
+
+    it("does not rewrite stream rows when provider dates differ only in sub-second precision", async () => {
+        const userId = randomUUID();
+        const first = new Date("2026-12-01T12:00:00Z");
+        const second = new Date("2026-12-02T12:00:00Z");
+        const entry: RawPlaytimeStreamEntry = {
+            streamKey: "CUSA-SUBSEC",
+            aliasKey: `CUSA-SUBSEC:${PS4}`,
+            gameId: 1200,
+            platformId: PS4,
+            totalPlaytimeSeconds: 3600,
+            firstPlayedDate: new Date("2024-01-01T00:00:00.789Z"),
+            lastPlayedDate: new Date("2026-11-30T10:20:30.333Z"),
+        };
+        await importAt(userId, UserPlaytimeSource.PSN, [entry], first);
+        const stateRepository = source.getRepository(UserPlaytimeStreamState);
+        const aliasRepository = source.getRepository(UserPlaytimeStreamAlias);
+        const stateSave = jest.spyOn(stateRepository, "save");
+        const aliasSave = jest.spyOn(aliasRepository, "save");
+        try {
+            await importAt(userId, UserPlaytimeSource.PSN, [entry], second);
+            expect(stateSave).not.toHaveBeenCalled();
+            expect(aliasSave).not.toHaveBeenCalled();
+        } finally {
+            stateSave.mockRestore();
+            aliasSave.mockRestore();
+        }
     });
 
     it("counts a growing stream even when a removed stream keeps the aggregate total equal", async () => {
