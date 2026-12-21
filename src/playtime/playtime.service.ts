@@ -46,10 +46,9 @@ const PLAYTIME_ORDER_COLUMNS: string[] = [
 ];
 
 // Matches MySQL DATETIME(0) half-up rounding so sub-second provider timestamps don't mismatch on re-sync.
+const persistedSecond = (date: Date) => Math.round(date.getTime() / 1000);
 const persistedDate = (date: Date | null | undefined) =>
-    date == null
-        ? null
-        : new Date(Math.round(date.getTime() / 1000) * 1000).toISOString();
+    date == null ? null : new Date(persistedSecond(date) * 1000).toISOString();
 const persistedInteger = (value: number | undefined) =>
     Math.round(Number(value ?? 0));
 
@@ -75,9 +74,12 @@ const sameDateValue = (
     a: Date | null | undefined,
     b: Date | null | undefined,
 ) => {
-    const aTime = validDate(a)?.getTime() ?? null;
-    const bTime = validDate(b)?.getTime() ?? null;
-    return aTime === bTime;
+    const aDate = validDate(a);
+    const bDate = validDate(b);
+    return (
+        (aDate ? persistedSecond(aDate) : null) ===
+        (bDate ? persistedSecond(bDate) : null)
+    );
 };
 const withoutImportMetadata = (
     playtime: CreateUserPlaytimeDto | ImportedUserPlaytime,
