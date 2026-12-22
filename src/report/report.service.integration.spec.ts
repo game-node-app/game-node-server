@@ -107,9 +107,9 @@ describe("ReportService", () => {
         );
         posts = new PostsService(
             source.getRepository(Post) as any,
-            {} as any,
             queue as any,
             enqueue as any,
+            {} as any,
             lifecycle,
         );
         comments = new CommentService(

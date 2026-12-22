@@ -411,6 +411,7 @@ export class CapturesShowcaseService {
                 : (existing?.heroCaptionOverride ?? null);
 
         // A slot crop is also written to the capture, so gallery and preview renders agree.
+        // Only the crop is written: the loaded rows can be stale by now.
         const capturesToUpdate: Capture[] = [];
         for (const slot of slots) {
             if (!slot.crop) continue;
@@ -421,9 +422,12 @@ export class CapturesShowcaseService {
         }
 
         await Promise.all([
-            capturesToUpdate.length > 0
-                ? this.captureRepository.save(capturesToUpdate)
-                : Promise.resolve(),
+            ...capturesToUpdate.map(({ id, crop }) =>
+                this.captureRepository.update(
+                    { id, profileUserId: userId },
+                    { crop },
+                ),
+            ),
             this.showcaseRepository.save(showcase),
         ]);
 

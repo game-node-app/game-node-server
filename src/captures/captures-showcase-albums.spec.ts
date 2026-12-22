@@ -129,6 +129,7 @@ function captureRepositoryFixture(captures: any[]) {
             return captures.find((capture) => capture.id === id) ?? null;
         }),
         save: jest.fn(async (value: any) => value),
+        update: jest.fn(async (_where: any, _changes: any) => ({ affected: 1 })),
     };
 }
 
@@ -386,10 +387,10 @@ describe("CapturesShowcaseService", () => {
                 slots: [{ captureId: "owned", crop: crop as any }],
             });
 
-            expect(captureRepository.save).toHaveBeenCalled();
-            expect(captureRepository.save.mock.calls[0][0][0].crop).toEqual(
-                crop,
-            );
+            expect(captureRepository.save).not.toHaveBeenCalled();
+            expect(captureRepository.update.mock.calls).toEqual([
+                [{ id: "owned", profileUserId: "owner" }, { crop }],
+            ]);
             expect(
                 showcaseRepository.save.mock.calls[0][0].slots[0].crop,
             ).toEqual(crop);

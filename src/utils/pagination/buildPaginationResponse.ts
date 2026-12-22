@@ -58,10 +58,11 @@ export function buildCursorPaginationResponse<T>(
 ): CursorPaginationResponseDto {
     // Best-effort runtime check to ensure that data is an array with two elements.
     if (Array.isArray(data) && data.length === 2) {
-        const [results] = data;
-        const limit = dto?.limit || 10;
+        const [results, fetched] = data;
 
-        const hasNextPage = results.length === limit; // If we have fetched exactly `limit` records, there might be a next page
+        // Cursor pages fetch `limit + 1` rows, so the second tuple value is the
+        // fetched count: one more than the page means another page exists.
+        const hasNextPage = fetched > results.length;
         return {
             data: results,
             pagination: {

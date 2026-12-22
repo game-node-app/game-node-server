@@ -84,9 +84,9 @@ describe("source creation after statistics retirement", () => {
             );
             const posts = new PostsService(
                 dataSource.getRepository(Post) as any,
-                {} as any,
                 queue as any,
                 { enqueue: jest.fn() } as any,
+                {} as any,
                 lifecycle,
             );
             await posts.create(owner, {

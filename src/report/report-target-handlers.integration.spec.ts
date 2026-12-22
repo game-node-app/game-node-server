@@ -69,9 +69,9 @@ describe("report target handlers", () => {
         );
         const posts = new PostsService(
             source.getRepository(Post) as any,
-            {} as any,
             queue as any,
             enqueue as any,
+            {} as any,
             lifecycle,
         );
         const comments = new CommentService(

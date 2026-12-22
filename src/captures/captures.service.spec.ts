@@ -1462,23 +1462,47 @@ describe("CapturesService", () => {
                 limit: 2,
             } as CaptureFeedQueryDto);
 
+            // A card holds at most CAPTURE_FEED_MAX_GROUP_SIZE captures; the rest starts a new card.
             expect(page.data).toHaveLength(2);
-            expect(page.data[0].captures).toHaveLength(75);
-            expect(page.data[1].captures.map((c) => c.id)).toEqual([
-                "next-post",
+            expect(
+                page.data.map((group) => group.captures.map((c) => c.id)),
+            ).toEqual([
+                giantBurst.slice(0, 50).map((c) => c.id),
+                giantBurst.slice(50).map((c) => c.id),
             ]);
-            expect(page.hasNextPage).toBe(false);
-            expect(page.nextCursor).toBeNull();
+            expect(page.hasNextPage).toBe(true);
+
+            const last = await service.getFeed({
+                criteria: "all",
+                limit: 2,
+                cursor: page.nextCursor,
+            } as CaptureFeedQueryDto);
+            expect(last.data.map((group) => group.captures.map((c) => c.id))).toEqual(
+                [["next-post"]],
+            );
+            expect(last.hasNextPage).toBe(false);
+            expect(last.nextCursor).toBeNull();
         });
 
-        it("rejects malformed feed cursors with 400 BadRequestException", async () => {
-            await expect(
-                service.getFeed({
-                    criteria: "all",
-                    cursor: "not-a-valid-cursor",
-                } as CaptureFeedQueryDto),
-            ).rejects.toBeInstanceOf(BadRequestException);
-        });
+        it.each([
+            "not-a-valid-cursor",
+            Buffer.from("2026-02-30 12:00:00.000000|cap-1", "utf8").toString(
+                "base64url",
+            ),
+            Buffer.from("2025-02-29 12:00:00.000000|cap-1", "utf8").toString(
+                "base64url",
+            ),
+        ])(
+            "rejects malformed feed cursor %s with 400 BadRequestException",
+            async (cursor) => {
+                await expect(
+                    service.getFeed({
+                        criteria: "all",
+                        cursor,
+                    } as CaptureFeedQueryDto),
+                ).rejects.toBeInstanceOf(BadRequestException);
+            },
+        );
     });
 
     describe("saved captures list", () => {
@@ -2247,6 +2271,25 @@ describe("CapturesService", () => {
             });
         });
 
+        it("keeps an upload made for a post private, even when the client asks for public", async () => {
+            repositories.capture.createQueryBuilder.mockReturnValue(
+                quotaQuery(0, 0),
+            );
+            stagedUpload();
+
+            await service.upload("user-1", uploadedFile(), {
+                forPost: true,
+                visibility: CaptureVisibility.PUBLIC,
+            } as UploadCaptureBodyDto);
+
+            expect(repositories.capture.create).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    visibility: CaptureVisibility.PRIVATE,
+                    visibilityOutsidePost: CaptureVisibility.PRIVATE,
+                }),
+            );
+        });
+
         it("truncates an overlong filename with path components and keeps its extension", async () => {
             repositories.capture.createQueryBuilder.mockReturnValue(
                 quotaQuery(0, 0),
@@ -3012,8 +3055,15 @@ describe("CapturesService", () => {
 
     describe("translation enqueue", () => {
         it("enqueues an edited caption and skips clearing or repeating it", async () => {
+            let stored = { caption: "Antiga" as string | null };
             repositories.capture.findOne.mockImplementation(async () =>
-                captureMock({ caption: "Antiga" }),
+                captureMock(stored),
+            );
+            repositories.capture.update.mockImplementation(
+                async (_where: unknown, changes: typeof stored) => {
+                    stored = { ...stored, ...changes };
+                    return { affected: 1 };
+                },
             );
             repositories.profile.find.mockResolvedValue([
                 profileMock("author-1"),
@@ -3028,6 +3078,7 @@ describe("CapturesService", () => {
             );
 
             contentTranslationQueue.enqueue.mockClear();
+            stored = { caption: "Antiga" };
             await service.update("author-1", "capture-1", {
                 caption: "Antiga",
             });

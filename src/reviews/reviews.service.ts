@@ -672,8 +672,11 @@ export class ReviewsService {
         captureIds: string[],
     ): Promise<Capture[]> {
         if (captureIds.length === 0) return [];
+        // Locked so that deleting a post cannot make one private between this read and the link.
         const captures = await manager.getRepository(Capture).find({
             where: { id: In(captureIds) },
+            order: { id: "ASC" },
+            lock: { mode: "pessimistic_write" },
         });
         const eligibleById = new Map<string, Capture>();
         for (const capture of captures) {
