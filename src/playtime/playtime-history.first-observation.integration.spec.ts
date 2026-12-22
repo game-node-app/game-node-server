@@ -295,6 +295,18 @@ describe("First-observation playtime estimates on disposable MySQL", () => {
                 )
             ).get("xbox:14:169"),
         ).toEqual({ total: 240, estimated: 240 });
+        // Filtering to the target platform still suppresses the platform-flip lifetime total.
+        expect(
+            (
+                await read(
+                    userId,
+                    "2026-11-08T12:00:00Z",
+                    "2026-11-15T12:00:00Z",
+                    UserPlaytimeSource.XBOX,
+                    XBOX_SERIES_PLATFORM_ID,
+                )
+            ).get("xbox:11:169"),
+        ).toEqual({ total: 0, estimated: 0 });
     });
 
     it("keeps Epic and GOG first observations at zero even after an earlier sync", async () => {

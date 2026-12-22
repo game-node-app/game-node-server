@@ -2,6 +2,7 @@ import { setCacheManager } from "../utils/cacheable";
 import { UserPlaytimeSource } from "./playtime.constants";
 import {
     PlaytimeHistoryService,
+    findPreviousSyncAt,
     firstObservationSpread,
     spreadPlaytimeSeconds,
 } from "./playtime-history.service";
@@ -73,8 +74,9 @@ test("period filtering uses observation time instead of provider played dates", 
         getRawMany: jest.fn().mockResolvedValue([]),
     });
     const createQueryBuilder = jest.fn(() => queryBuilder);
+    const query = jest.fn().mockResolvedValue([]);
     const service = new PlaytimeHistoryService(
-        { createQueryBuilder, manager: { createQueryBuilder } } as any,
+        { createQueryBuilder, query, manager: { createQueryBuilder } } as any,
         {} as any,
     );
     const startDate = new Date("2026-10-11T12:00:00.000Z");
@@ -92,15 +94,17 @@ test("period filtering uses observation time instead of provider played dates", 
         "observation.createdAt > :startDate AND observation.createdAt <= :endDate",
         { startDate, endDate },
     );
-    // The second query fetches first observations for the estimate.
-    expect(createQueryBuilder).toHaveBeenCalledTimes(2);
     expect(queryBuilder.andWhere).toHaveBeenCalledWith(
         "observation.source = :source",
         { source: "psn" },
     );
-    expect(queryBuilder.andWhere).toHaveBeenCalledWith("ph.source = :source", {
-        source: "psn",
-    });
+    // The second query fetches first observations from the covering index with the same filters.
+    expect(query).toHaveBeenCalledTimes(1);
+    const [estimateSql, estimateParams] = query.mock.calls[0];
+    expect(estimateSql).toContain("AND source = ?");
+    expect(estimateSql).toContain("firstObs.platformId = ?");
+    expect(estimateParams).toContain("psn");
+    expect(estimateParams).toContain(7);
 });
 
 const day = 24 * 60 * 60 * 1000;
@@ -294,27 +298,31 @@ describe("first observation rules", () => {
     });
 });
 
-test("the Xbox previous sync reads the profile's sync times once, not every Xbox row per candidate", async () => {
-    const queryBuilder: any = {};
-    const chain = jest.fn(() => queryBuilder);
-    Object.assign(queryBuilder, {
-        select: chain,
-        addSelect: chain,
-        groupBy: chain,
-        where: chain,
-        andWhere: chain,
-        subQuery: chain,
-        from: chain,
-        useIndex: chain,
-        orderBy: chain,
-        addOrderBy: chain,
-        limit: chain,
-        getQuery: jest.fn(() => "(SELECT sync_times)"),
-        getRawMany: jest.fn().mockResolvedValue([]),
+describe("findPreviousSyncAt", () => {
+    const t1 = new Date("2026-11-10T12:00:00Z");
+    const t2 = new Date("2026-11-12T12:00:00Z");
+    const t3 = new Date("2026-11-14T12:00:00Z");
+
+    it("returns the largest sync timestamp strictly before observedAt", () => {
+        expect(findPreviousSyncAt([], t1)).toBeNull();
+        expect(findPreviousSyncAt([t1, t2, t3], t1)).toBeNull();
+        expect(findPreviousSyncAt([t1, t2, t3], t2)).toBe(t1);
+        expect(findPreviousSyncAt([t1, t2, t3], t3)).toBe(t2);
+        expect(
+            findPreviousSyncAt([t1, t2, t3], new Date("2026-11-15T00:00:00Z")),
+        ).toBe(t3);
+        expect(
+            findPreviousSyncAt([t1, t2, t3], new Date("2026-11-13T00:00:00Z")),
+        ).toBe(t2);
     });
+});
+
+test("skips the Xbox sync-times query when no Xbox first-observation candidates exist, and fetches it once when they do", async () => {
+    const queryBuilder = playtimeQueryBuilder();
+    const query = jest.fn().mockResolvedValueOnce([]);
     const service = new PlaytimeHistoryService(
         {
-            createQueryBuilder: () => queryBuilder,
+            query,
             manager: { createQueryBuilder: () => queryBuilder },
         } as any,
         {} as any,
@@ -325,52 +333,56 @@ test("the Xbox previous sync reads the profile's sync times once, not every Xbox
         startDate: new Date("2026-01-01T00:00:00Z"),
         endDate: new Date("2026-12-31T23:59:59Z"),
     });
+    expect(query).toHaveBeenCalledTimes(1);
 
-    // Uncorrelated, so MySQL materializes it once per query.
-    expect(queryBuilder.where).toHaveBeenCalledWith(
-        "sync.profileUserId = :userId",
-    );
-    expect(queryBuilder.andWhere).toHaveBeenCalledWith("sync.source = :xbox");
-    expect(queryBuilder.groupBy).toHaveBeenCalledWith("sync.createdAt");
-    expect(queryBuilder.from).toHaveBeenCalledWith(
-        "(SELECT sync_times)",
-        "syncs",
-    );
-    expect(queryBuilder.where).toHaveBeenCalledWith(
-        "syncs.createdAt < ph.createdAt",
-    );
-    expect(queryBuilder.andWhere).not.toHaveBeenCalledWith(
-        "sync.source = ph.source",
-    );
+    const firstSync = new Date("2026-11-10T12:00:00Z");
+    const secondSync = new Date("2026-11-14T12:00:00Z");
+    query
+        .mockResolvedValueOnce([
+            {
+                gameId: "12",
+                source: UserPlaytimeSource.XBOX,
+                platformId: "169",
+                observedAt: secondSync,
+                recentPlaytimeSeconds: 0,
+                totalPlaytimeSeconds: 3_600,
+                firstPlayedDate: null,
+                lastPlayedDate: null,
+            },
+        ])
+        .mockResolvedValueOnce([
+            { createdAt: firstSync },
+            { createdAt: secondSync },
+        ]);
+
+    const totals = await service.getTotalPlaytimeForPeriod({
+        userId: "user",
+        startDate: new Date("2026-11-12T12:00:00Z"),
+        endDate: new Date("2026-11-14T12:00:00Z"),
+    });
+
+    expect(query).toHaveBeenCalledTimes(3);
+    const [syncSql, syncParams] = query.mock.calls[2];
+    expect(syncSql).toContain("SELECT DISTINCT createdAt");
+    expect(syncSql).toContain("IDX_playtime_observation_window");
+    expect(syncParams).toEqual(["user", UserPlaytimeSource.XBOX]);
+    expect(totals).toEqual([
+        {
+            gameId: 12,
+            source: UserPlaytimeSource.XBOX,
+            platformId: 169,
+            totalPlaytimeInPeriodSeconds: 1_800,
+            estimatedPlaytimeSeconds: 1_800,
+        },
+    ]);
 });
 
 test("the Steam estimate query includes first observations after the window end", async () => {
     const endDate = new Date("2026-10-25T12:00:00Z");
     const startDate = new Date("2026-10-18T12:00:00Z");
     const observedAt = new Date("2026-11-04T12:00:00Z");
-    const builder = () => {
-        const queryBuilder: any = {};
-        const chain = jest.fn(() => queryBuilder);
-        Object.assign(queryBuilder, {
-            select: chain,
-            addSelect: chain,
-            groupBy: chain,
-            where: chain,
-            andWhere: chain,
-            subQuery: chain,
-            from: chain,
-            useIndex: chain,
-            orderBy: chain,
-            addOrderBy: chain,
-            limit: chain,
-            getQuery: jest.fn(() => "(SELECT previous.id)"),
-        });
-        return queryBuilder;
-    };
-    const totalsQuery = builder();
-    totalsQuery.getRawMany = jest.fn().mockResolvedValue([]);
-    const estimateQuery = builder();
-    estimateQuery.getRawMany = jest.fn().mockResolvedValue([
+    const totalsQuery = playtimeQueryBuilder();
+    const query = jest.fn().mockResolvedValue([
         {
             gameId: "1",
             source: "steam",
@@ -380,12 +392,11 @@ test("the Steam estimate query includes first observations after the window end"
             totalPlaytimeSeconds: 1_000_000,
             firstPlayedDate: null,
             lastPlayedDate: null,
-            previousSyncAt: null,
         },
     ]);
     const service = new PlaytimeHistoryService(
         {
-            createQueryBuilder: () => estimateQuery,
+            query,
             manager: { createQueryBuilder: () => totalsQuery },
         } as any,
         {} as any,
@@ -397,15 +408,11 @@ test("the Steam estimate query includes first observations after the window end"
         endDate,
     });
 
-    expect(
-        estimateQuery.where.mock.calls.map(([sql]: [string]) => sql),
-    ).toContainEqual(expect.stringContaining("NOT EXISTS"));
-    expect(estimateQuery.andWhere).toHaveBeenCalledWith(
-        expect.stringContaining("ph.createdAt < :steamEndDate"),
-        expect.objectContaining({
-            steamEndDate: new Date(endDate.getTime() + 14 * day),
-        }),
-    );
+    expect(query).toHaveBeenCalledTimes(1);
+    const [sql, params] = query.mock.calls[0];
+    expect(sql).toContain("GROUP BY gameId, source, platformId");
+    expect(sql).toContain("ph.createdAt < ?");
+    expect(params).toContainEqual(new Date(endDate.getTime() + 14 * day));
     expect(totals).toEqual([
         {
             gameId: 1,
@@ -493,8 +500,9 @@ const playtimeQueryBuilder = (rows: unknown[] = []) => {
 test("guild mode sums only observations with a prior baseline", async () => {
     const queryBuilder = playtimeQueryBuilder();
     const createQueryBuilder = jest.fn(() => queryBuilder);
+    const query = jest.fn();
     const service = new PlaytimeHistoryService(
-        { createQueryBuilder, manager: { createQueryBuilder } } as any,
+        { createQueryBuilder, query, manager: { createQueryBuilder } } as any,
         {} as any,
     );
 
@@ -509,6 +517,7 @@ test("guild mode sums only observations with a prior baseline", async () => {
 
     // No first-observation estimate query: an initial lifetime import contributes zero.
     expect(createQueryBuilder).toHaveBeenCalledTimes(1);
+    expect(query).not.toHaveBeenCalled();
     expect(queryBuilder.where).toHaveBeenCalledWith(
         expect.stringContaining("IS NOT NULL"),
     );

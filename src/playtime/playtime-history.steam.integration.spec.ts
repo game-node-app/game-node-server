@@ -695,7 +695,7 @@ describe("Steam first-import playtime estimates on disposable MySQL", () => {
                 sql.includes("SUM(GREATEST"),
             );
             const estimate = queries.find(([sql]) =>
-                sql.includes("NOT EXISTS"),
+                sql.includes("gameSourceFirstAt"),
             );
 
             expect(totals).toHaveLength(1_000);
@@ -717,18 +717,28 @@ describe("Steam first-import playtime estimates on disposable MySQL", () => {
                 estimate![1],
             )) as any[];
             const byTable = new Map(plan.map((row: any) => [row.table, row]));
-            expect(byTable.get("previous").key).toBe(
+            expect(byTable.get("user_playtime_history").key).toBe(
                 "IDX_playtime_observation_previous",
             );
-            // Without a source equality, a profile ref filtering createdAt in the index is also bounded.
-            expect([
-                "IDX_playtime_history_profile_period",
-                "IDX_playtime_observation_window",
-                "IDX_playtime_observation_previous",
-            ]).toContain(byTable.get("ph").key);
-            expect(byTable.get("sync").key).toBe(
-                "IDX_playtime_observation_window",
+            expect(byTable.get("user_playtime_history").Extra).toContain(
+                "Using index",
             );
+            expect(byTable.get("ph").key).toBe(
+                "IDX_playtime_observation_previous",
+            );
+            expect(byTable.get("tie").key).toBe(
+                "IDX_playtime_observation_previous",
+            );
+
+            const aggregationPlan = (await source.query(
+                `EXPLAIN ${aggregation![0]}`,
+                aggregation![1],
+            )) as any[];
+            const previousStep = aggregationPlan.find(
+                (row: any) => row.table === "previous",
+            );
+            expect(previousStep.key).toBe("IDX_playtime_observation_previous");
+            expect(previousStep.Extra).toContain("Using index condition");
 
             const timeSql = async ([sql, parameters]: [
                 string,
