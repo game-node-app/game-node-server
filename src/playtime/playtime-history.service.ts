@@ -59,6 +59,27 @@ type FirstObservation = {
     previousSyncAt: Date | null;
 };
 
+/** Largest timestamp strictly before `observedAt` in a sorted ascending array, or null. */
+export function findPreviousSyncAt(
+    syncTimes: Date[],
+    observedAt: Date,
+): Date | null {
+    const target = observedAt.getTime();
+    let low = 0;
+    let high = syncTimes.length - 1;
+    let best = -1;
+    while (low <= high) {
+        const mid = (low + high) >>> 1;
+        if (syncTimes[mid].getTime() < target) {
+            best = mid;
+            low = mid + 1;
+        } else {
+            high = mid - 1;
+        }
+    }
+    return best >= 0 ? syncTimes[best] : null;
+}
+
 /**
  * Time played before a game's first observation, as an amount and the
  * interval it is spread over, or null when it cannot be told apart from
@@ -194,12 +215,14 @@ export class PlaytimeHistoryService {
             .subQuery()
             .select("previous.totalPlaytimeSeconds")
             .from(UserPlaytimeHistory, "previous")
+            .useIndex("IDX_playtime_observation_previous")
             .where("previous.profileUserId = ph.profileUserId")
             .andWhere("previous.gameId = ph.gameId")
             .andWhere("previous.source = ph.source")
             .andWhere("previous.platformId = ph.platformId")
+            .andWhere("previous.createdAt <= ph.createdAt")
             .andWhere(
-                "(previous.createdAt < ph.createdAt OR (previous.createdAt = ph.createdAt AND previous.id < ph.id))",
+                "(previous.createdAt < ph.createdAt OR previous.id < ph.id)",
             )
             .orderBy("previous.createdAt", "DESC")
             .addOrderBy("previous.id", "DESC")
@@ -278,11 +301,13 @@ export class PlaytimeHistoryService {
             qb.where(`${previous} IS NOT NULL`);
         }
 
-        const totals = await qb.getRawMany<PlaytimeInPeriod>();
-        // First observations are initial lifetime imports, which this mode never counts.
-        const estimates = options.excludeInitialObservations
-            ? []
-            : await this.getFirstObservations(dto);
+        const [totals, estimates] = await Promise.all([
+            qb.getRawMany<PlaytimeInPeriod>(),
+            // First observations are initial lifetime imports, which this mode never counts.
+            options.excludeInitialObservations
+                ? Promise.resolve<FirstObservation[]>([])
+                : this.getFirstObservations(dto),
+        ]);
         const merged = new Map<string, PlaytimeInPeriod>();
         for (const total of totals) {
             const gameId = Number(total.gameId);
@@ -333,93 +358,123 @@ export class PlaytimeHistoryService {
      * First observations of each (game, source, platform) that may overlap the
      * period; `firstObservationSpread` decides how much of them counts.
      */
-    private async getFirstObservations(dto: GetTotalPlaytimePeriodDto) {
+    private async getFirstObservations(
+        dto: GetTotalPlaytimePeriodDto,
+    ): Promise<FirstObservation[]> {
         const { userId, source, platformId, startDate, endDate } = dto;
-        const qb = this.playtimeHistoryRepository.createQueryBuilder("ph");
-        const previous = qb
-            .subQuery()
-            .select("previous.totalPlaytimeSeconds")
-            .from(UserPlaytimeHistory, "previous")
-            .useIndex("IDX_playtime_observation_previous")
-            .where("previous.profileUserId = ph.profileUserId")
-            .andWhere("previous.gameId = ph.gameId")
-            .andWhere("previous.source = ph.source")
-            .andWhere("previous.platformId = ph.platformId")
-            .andWhere(
-                "(previous.createdAt < ph.createdAt OR (previous.createdAt = ph.createdAt AND previous.id < ph.id))",
-            )
-            .getQuery();
-        // Xbox switching a game's preferred platform starts a new key carrying the lifetime total.
-        const otherPlatform = qb
-            .subQuery()
-            .select("otherPlatform.id")
-            .from(UserPlaytimeHistory, "otherPlatform")
-            .where("otherPlatform.profileUserId = ph.profileUserId")
-            .andWhere("otherPlatform.gameId = ph.gameId")
-            .andWhere("otherPlatform.source = ph.source")
-            .andWhere("otherPlatform.createdAt < ph.createdAt")
-            .getQuery();
-        // Rows of one import share createdAt, so the initial import has no earlier sync.
-        // The profile's Xbox sync times are materialized once (a few dozen rows) instead of
-        // rescanning all its Xbox rows per candidate (~900k -> ~13k rows examined in prod).
-        const xboxSyncTimes = qb
-            .subQuery()
-            .select("sync.createdAt", "createdAt")
-            .from(UserPlaytimeHistory, "sync")
-            .where("sync.profileUserId = :userId")
-            .andWhere("sync.source = :xbox")
-            .groupBy("sync.createdAt")
-            .getQuery();
-        const previousSync = qb
-            .subQuery()
-            .select("MAX(syncs.createdAt)")
-            .from(xboxSyncTimes, "syncs")
-            .where("syncs.createdAt < ph.createdAt")
-            .getQuery();
-        const xboxCandidate =
-            "ph.source = :xbox AND ph.firstPlayedDate IS NULL";
+        const steamEndDate = new Date(
+            endDate.getTime() + STEAM_RECENT_WINDOW_MS,
+        );
+        const seriesParams: unknown[] = [userId];
+        const sourceFilter = source ? "AND source = ?" : "";
+        if (source) seriesParams.push(source);
 
-        qb.select("ph.gameId", "gameId")
-            .addSelect("ph.source", "source")
-            .addSelect("ph.platformId", "platformId")
-            .addSelect("ph.createdAt", "observedAt")
-            .addSelect("ph.recentPlaytimeSeconds", "recentPlaytimeSeconds")
-            .addSelect("ph.totalPlaytimeSeconds", "totalPlaytimeSeconds")
-            .addSelect("ph.firstPlayedDate", "firstPlayedDate")
-            .addSelect("ph.lastPlayedDate", "lastPlayedDate")
-            .addSelect(
-                `CASE WHEN ${xboxCandidate} THEN ${previousSync} END`,
-                "previousSyncAt",
-            )
-            .where(`NOT EXISTS ${previous}`)
-            .andWhere("ph.profileUserId = :userId", { userId })
-            // Every interval ends at or before the observation.
-            .andWhere("ph.createdAt > :startDate", { startDate })
-            .andWhere(
-                `(
-                    (ph.source = :steam AND ph.recentPlaytimeSeconds > 0 AND ph.createdAt < :steamEndDate)
-                    OR (ph.source <> :steam AND ph.firstPlayedDate IS NOT NULL
-                        AND LEAST(ph.firstPlayedDate, COALESCE(ph.lastPlayedDate, ph.createdAt), ph.createdAt) <= :endDate)
-                    OR (${xboxCandidate} AND NOT EXISTS ${otherPlatform})
-                )`,
-                {
-                    steam: UserPlaytimeSource.STEAM,
-                    xbox: UserPlaytimeSource.XBOX,
-                    // A Steam first observation up to one recent window after
-                    // the period end can still overlap it.
-                    steamEndDate: new Date(
-                        endDate.getTime() + STEAM_RECENT_WINDOW_MS,
-                    ),
-                    endDate,
-                },
-            );
-        if (source) {
-            qb.andWhere("ph.source = :source", { source });
-        }
+        const outerFilters: string[] = ["firstObs.firstAt > ?"];
+        const outerParams: unknown[] = [startDate];
         if (platformId) {
-            qb.andWhere("ph.platformId = :platformId", { platformId });
+            outerFilters.push("firstObs.platformId = ?");
+            outerParams.push(platformId);
         }
-        return await qb.getRawMany<FirstObservation>();
+
+        // Covering-index GROUP BY picks one first row per series and checks cross-platform Xbox
+        // flips on those grouped rows instead of probing otherPlatform/previous per raw row.
+        const rows = await this.playtimeHistoryRepository.query<
+            Array<Omit<FirstObservation, "previousSyncAt">>
+        >(
+            `SELECT
+                ph.gameId AS gameId,
+                ph.source AS source,
+                ph.platformId AS platformId,
+                ph.createdAt AS observedAt,
+                ph.recentPlaytimeSeconds AS recentPlaytimeSeconds,
+                ph.totalPlaytimeSeconds AS totalPlaytimeSeconds,
+                ph.firstPlayedDate AS firstPlayedDate,
+                ph.lastPlayedDate AS lastPlayedDate
+             FROM (
+                 SELECT
+                     seriesFirst.gameId,
+                     seriesFirst.source,
+                     seriesFirst.platformId,
+                     seriesFirst.firstAt,
+                     MIN(seriesFirst.firstAt) OVER (
+                         PARTITION BY seriesFirst.gameId, seriesFirst.source
+                     ) AS gameSourceFirstAt
+                 FROM (
+                     SELECT
+                         gameId,
+                         source,
+                         platformId,
+                         MIN(createdAt) AS firstAt
+                     FROM user_playtime_history USE INDEX (IDX_playtime_observation_previous)
+                     WHERE profileUserId = ?
+                         ${sourceFilter}
+                     GROUP BY gameId, source, platformId
+                 ) seriesFirst
+             ) firstObs
+             STRAIGHT_JOIN user_playtime_history ph USE INDEX (IDX_playtime_observation_previous)
+                 ON ph.profileUserId = ?
+                 AND ph.gameId = firstObs.gameId
+                 AND ph.source = firstObs.source
+                 AND ph.platformId = firstObs.platformId
+                 AND ph.createdAt = firstObs.firstAt
+                 AND ph.id = (
+                     SELECT MIN(tie.id)
+                     FROM user_playtime_history tie USE INDEX (IDX_playtime_observation_previous)
+                     WHERE tie.profileUserId = ?
+                         AND tie.gameId = firstObs.gameId
+                         AND tie.source = firstObs.source
+                         AND tie.platformId = firstObs.platformId
+                         AND tie.createdAt = firstObs.firstAt
+                 )
+             WHERE ${outerFilters.join(" AND ")}
+                 AND (
+                     (ph.source = ? AND ph.recentPlaytimeSeconds > 0 AND ph.createdAt < ?)
+                     OR (ph.source <> ? AND ph.firstPlayedDate IS NOT NULL
+                         AND LEAST(ph.firstPlayedDate, COALESCE(ph.lastPlayedDate, ph.createdAt), ph.createdAt) <= ?)
+                     OR (ph.source = ? AND ph.firstPlayedDate IS NULL
+                         AND firstObs.firstAt = firstObs.gameSourceFirstAt)
+                 )`,
+            [
+                ...seriesParams,
+                userId,
+                userId,
+                ...outerParams,
+                UserPlaytimeSource.STEAM,
+                steamEndDate,
+                UserPlaytimeSource.STEAM,
+                endDate,
+                UserPlaytimeSource.XBOX,
+            ],
+        );
+
+        const needsXboxSync = rows.some(
+            (row) =>
+                row.source === UserPlaytimeSource.XBOX &&
+                row.firstPlayedDate == null,
+        );
+        if (!needsXboxSync) {
+            return rows.map((row) => ({ ...row, previousSyncAt: null }));
+        }
+
+        // Rows of one import share createdAt, so the initial import has no earlier sync.
+        const syncRows = await this.playtimeHistoryRepository.query<
+            Array<{ createdAt: Date }>
+        >(
+            `SELECT DISTINCT createdAt
+             FROM user_playtime_history USE INDEX (IDX_playtime_observation_window)
+             WHERE profileUserId = ? AND source = ?
+             ORDER BY createdAt ASC`,
+            [userId, UserPlaytimeSource.XBOX],
+        );
+        const syncTimes = syncRows.map((row) => row.createdAt);
+        return rows.map((row) => ({
+            ...row,
+            previousSyncAt:
+                row.source === UserPlaytimeSource.XBOX &&
+                row.firstPlayedDate == null
+                    ? findPreviousSyncAt(syncTimes, row.observedAt)
+                    : null,
+        }));
     }
 
     /** Latest attributed cumulative total of each local series, for delta rows. */
