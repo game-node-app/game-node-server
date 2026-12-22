@@ -7,6 +7,7 @@ import { FindCollectionEntriesForCollectionIdDto } from "../collections/collecti
 import { GetAchievementsV2RequestDto } from "../achievements/dto/get-achievements-request.dto";
 import { FindGamesByCollectionTypeRequestDto } from "../game/game-repository/dto/game-repository-collection.dto";
 import { GameRepositoryFindAllDto } from "../game/game-repository/dto/game-repository-find-all.dto";
+import { GameRepositoryFindOneDto } from "../game/game-repository/dto/game-repository-find-one.dto";
 import { GameRepositoryFilterDto } from "../game/game-repository/dto/game-repository-filter.dto";
 import { FindReviewDto } from "../reviews/dto/find-review.dto";
 import { FindAllCommentsDto } from "../comment/dto/find-all-comments.dto";
@@ -14,7 +15,7 @@ import { CreateReviewDto } from "../reviews/dto/create-review.dto";
 import { CreateCommentDto } from "../comment/dto/create-comment.dto";
 import { UpdateCommentDto } from "../comment/dto/update-comment.dto";
 import { CreatePostDto } from "../posts/dto/create-post.dto";
-import { MAX_USER_HTML_LENGTH } from "./request-bounds";
+import { isAllowedGameRelations, MAX_USER_HTML_LENGTH } from "./request-bounds";
 import type { Type } from "@nestjs/common";
 
 // Mirrors main.ts: ValidationPipe({ transform, enableImplicitConversion }).
@@ -115,13 +116,91 @@ describe("request bounds", () => {
             // The request that took the API down: a full batch, each with nested relations.
             {
                 gameIds,
-                relations: { similarGames: { cover: true }, dlcs: { cover: true } },
+                relations: {
+                    similarGames: { cover: true },
+                    dlcs: { cover: true },
+                },
             },
             { gameIds: [1], relations: { a: { b: { c: true } } } },
         ])
             await expect(
                 transform(GameRepositoryFindAllDto, body),
             ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it("allows only public game catalog relations and rejects user-data, inverse, internal or malformed paths", async () => {
+        for (const relations of [
+            { cover: true, platforms: true },
+            { cover: false },
+            { involvedCompanies: { company: true } },
+            { gameEngines: { logo: true } },
+            { versionParent: { cover: true } },
+            { dlcs: { cover: true, platforms: true } },
+        ]) {
+            await expect(
+                transform(GameRepositoryFindOneDto, { relations }),
+            ).resolves.toBeDefined();
+            await expect(
+                transform(GameRepositoryFindAllDto, {
+                    gameIds: [1],
+                    relations,
+                }),
+            ).resolves.toBeDefined();
+        }
+
+        const rejectedRelations = [
+            // User library entries reachable through GamePlatform (bypasses library visibility).
+            { platforms: { collectionEntries: true } },
+            // High-cardinality inverse catalog relations.
+            { platforms: { games: true } },
+            { genres: { games: true } },
+            { themes: { games: true } },
+            { gameModes: { game: true } },
+            { playerPerspectives: { games: true } },
+            { keywords: { game: true } },
+            { franchises: { games: true } },
+            { involvedCompanies: { games: true } },
+            { gameEngines: { games: true } },
+            { cover: { game: true } },
+            // Internal or unknown relations.
+            { statisticsTarget: true },
+            { externalGames: { psnExtraMappings: true } },
+            { dlcs: { statisticsTarget: true } },
+            { dlcs: { dlcs: true } },
+            { "platforms.collectionEntries": true },
+            { unknownRelation: true },
+            // Non-boolean or non-plain-object values.
+            { cover: "true" },
+            { platforms: ["collectionEntries"] },
+            { involvedCompanies: { company: { logo: true } } },
+        ];
+
+        for (const prototypeKeyPayload of [
+            JSON.parse('{"__proto__":{"polluted":true}}'),
+            { constructor: true },
+            { toString: true },
+        ]) {
+            expect(isAllowedGameRelations(prototypeKeyPayload)).toBe(false);
+        }
+
+        for (const relations of rejectedRelations) {
+            await expect(
+                transform(GameRepositoryFindOneDto, { relations }),
+            ).rejects.toBeInstanceOf(BadRequestException);
+            await expect(
+                transform(GameRepositoryFindAllDto, {
+                    gameIds: [1],
+                    relations,
+                }),
+            ).rejects.toBeInstanceOf(BadRequestException);
+            await expect(
+                transform(FindGamesByCollectionTypeRequestDto, {
+                    collectionType: "upcoming",
+                    limit: 1,
+                    relations,
+                }),
+            ).rejects.toBeInstanceOf(BadRequestException);
+        }
     });
 
     it("bounds the release calendar's rows and the page offset", async () => {

@@ -96,6 +96,67 @@ const GAME_LIST_RELATIONS = new Set([
     "remasterOf",
 ]);
 
+/** Public leaf catalog relations on `Game` (no nested traversal, blocking inverse back-pointers and user data). */
+const GAME_LEAF_RELATIONS = new Set([
+    "cover",
+    "alternativeNames",
+    "artworks",
+    "screenshots",
+    "videos",
+    "gameLocalizations",
+    "gameModes",
+    "genres",
+    "themes",
+    "playerPerspectives",
+    "keywords",
+    "franchises",
+    "platforms",
+    "externalGames",
+]);
+
+/** Leaf relations allowed on related games (`dlcs`, `similarGames`, `versionParent`, etc.). */
+const RELATED_GAME_CHILD_RELATIONS = new Set([
+    ...GAME_LEAF_RELATIONS,
+    "gameEngines",
+    "involvedCompanies",
+]);
+
+/** Public relations on `Game` and, when nested objects are allowed, their permitted boolean child keys. */
+const ALLOWED_GAME_RELATIONS: ReadonlyMap<string, ReadonlySet<string> | null> =
+    new Map([
+        ...[...GAME_LEAF_RELATIONS].map((name) => [name, null] as const),
+        ["involvedCompanies", new Set(["company"])],
+        ["gameEngines", new Set(["logo"])],
+        ["versionParent", RELATED_GAME_CHILD_RELATIONS],
+        ...[...GAME_LIST_RELATIONS].map(
+            (name) => [name, RELATED_GAME_CHILD_RELATIONS] as const,
+        ),
+    ]);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Rejects unknown, internal, inverse, or user-data relations (e.g. `platforms.collectionEntries`). */
+export function isAllowedGameRelations(relations: unknown): boolean {
+    if (!isPlainObject(relations)) return false;
+    for (const [name, nested] of Object.entries(relations)) {
+        if (!ALLOWED_GAME_RELATIONS.has(name)) return false;
+        if (typeof nested === "boolean") continue;
+        const allowedChildren = ALLOWED_GAME_RELATIONS.get(name);
+        if (!allowedChildren || !isPlainObject(nested)) return false;
+        for (const [child, childValue] of Object.entries(nested)) {
+            if (
+                !allowedChildren.has(child) ||
+                typeof childValue !== "boolean"
+            ) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 /** Rows one item costs with these relations: itself, one per flat relation, a fan-out per nested one or game list. */
 export function relationRowCost(relations: object): number {
     let cost = 1;
@@ -109,7 +170,7 @@ export function relationRowCost(relations: object): number {
 }
 
 /**
- * Bounds a client-chosen relations object, so one request can't join a large part of the catalog.
+ * Bounds a client-chosen relations object, so one request can't traverse private/inverse relations or join a large part of the catalog.
  * `itemsOf` reads how many items the request loads (ids, page size) from the DTO, to cap the total rows too.
  */
 export function IsBoundedRelations<T>(itemsOf: (dto: T) => number = () => 1) {
@@ -119,11 +180,12 @@ export function IsBoundedRelations<T>(itemsOf: (dto: T) => number = () => 1) {
             validate: (value, args) =>
                 typeof value !== "object" ||
                 value === null ||
-                (countRelationPaths(value) <= MAX_RELATION_PATHS &&
+                (isAllowedGameRelations(value) &&
+                    countRelationPaths(value) <= MAX_RELATION_PATHS &&
                     itemsOf(args!.object as T) * relationRowCost(value) <=
                         MAX_RELATION_ROWS),
             defaultMessage: () =>
-                `relations must be at most ${MAX_RELATION_DEPTH} levels deep with at most ${MAX_RELATION_PATHS} paths, and load at most ${MAX_RELATION_ROWS} rows in total; request fewer items or relations`,
+                `relations must use allowed game relations, be at most ${MAX_RELATION_DEPTH} levels deep with at most ${MAX_RELATION_PATHS} paths, and load at most ${MAX_RELATION_ROWS} rows in total; request fewer items or relations`,
         },
     });
 }
