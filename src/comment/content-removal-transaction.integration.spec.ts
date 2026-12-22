@@ -60,9 +60,9 @@ describe("content removal inside the caller's transaction", () => {
         );
         posts = new PostsService(
             dataSource.getRepository(Post) as any,
-            {} as any,
             queue as any,
             { enqueue: jest.fn() } as any,
+            {} as any,
             lifecycle,
         );
         comments = new CommentService(

@@ -63,6 +63,7 @@ import {
 } from "./utils/limit-select-time";
 import { TranslationModule } from "./translation/translation.module";
 import { CapturesModule } from "./captures/captures.module";
+import { FeedModule } from "./feed/feed.module";
 import type { MiddlewareConsumer, NestModule } from "@nestjs/common";
 
 /**
@@ -244,6 +245,7 @@ import type { MiddlewareConsumer, NestModule } from "@nestjs/common";
         GuildModule,
         TranslationModule,
         CapturesModule,
+        FeedModule,
     ],
     providers: [{ provide: APP_GUARD, useClass: AppThrottlerGuard }],
 })

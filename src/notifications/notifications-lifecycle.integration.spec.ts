@@ -57,9 +57,9 @@ describe("Notifications lifecycle and access protection (Section 6)", () => {
         const postRepo = new PostsRepository(dataSource.manager);
         postsService = new PostsService(
             postRepo,
-            {} as any,
             { register: jest.fn() } as any,
             { enqueue: jest.fn() } as any,
+            {} as any,
             lifecycleService,
         );
 

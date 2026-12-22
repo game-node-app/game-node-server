@@ -21,6 +21,7 @@ import {
     MoreThanOrEqual,
     Not,
     QueryFailedError,
+    type QueryDeepPartialEntity,
     Repository,
     SelectQueryBuilder,
 } from "typeorm";
@@ -57,6 +58,8 @@ import {
     CAPTURE_MAX_FILE_SIZE_BYTES,
     CAPTURE_MAX_ORIGINAL_FILENAME_LENGTH,
     CAPTURE_MAX_PROCESSING_PER_USER,
+    CAPTURE_FEED_MAX_GROUP_SIZE,
+    CAPTURE_FEED_MAX_PAGE_CAPTURES,
     CAPTURE_MAX_SHOWCASE_SLOTS,
     CAPTURE_PROCESSING_FAIL_MS,
     CAPTURE_PROCESSING_REQUEUE_MS,
@@ -76,8 +79,14 @@ import {
     CAPTURE_PREVIEW_MIME_TYPE,
     CapturesImageService,
 } from "./captures-image.service";
-import { isCaptureVisibleToViewer } from "./captures-hydration.util";
+import {
+    isCaptureAwaitingPost,
+    isCaptureVisibleToViewer,
+} from "./captures-hydration.util";
 import { loadCaptureReviewUsages } from "./capture-review-usage.util";
+import { loadCapturePostUsages } from "./capture-post-usage.util";
+import { isValidCursorDateTime } from "../feed/feed-cursor.util";
+import { findFollowingCaptures } from "../feed/following-feed-query.util";
 import {
     BulkCaptureActionDto,
     BulkCaptureActionResponseDto,
@@ -143,9 +152,8 @@ const CAPTURE_FEED_GROUP_WINDOW_MS = 2 * 60 * 60 * 1000;
 const CAPTURE_DEFAULT_PAGE_LIMIT = 24;
 /** Feed pages count grouped posts, not raw captures, since each post carries several slides. */
 const CAPTURE_DEFAULT_FEED_LIMIT = 10;
-/** Cap scan chunks so a pathological single-burst feed cannot scan unbounded rows. */
-// shortcut: scans in keyset chunks up to 25 rounds (~6.2k rows); only matters for a single >6k-shot burst or huge legacy offset.
-const CAPTURE_FEED_MAX_SCAN_ROUNDS = 25;
+// shortcut: a legacy `offset` reads up to 25 batches (~12k rows) to find its page; deeper offsets end early. Clients page with `cursor`.
+const CAPTURE_FEED_OFFSET_SCAN_ROUNDS = 25;
 const CAPTURE_MAX_PAGE_LIMIT = 100;
 const CAPTURE_MAX_QUICK_SUGGESTIONS = 6;
 /** The processing panel shows at most this many rows per list. */
@@ -163,10 +171,11 @@ const LIBRARY_TITLE_BATCH_SIZE = 20;
 const CAPTURE_TRENDING_SCORE_SQL =
     "(capture.likesCount + (2 * capture.commentsCount) + 1) / POWER((TIMESTAMPDIFF(SECOND, capture.createdAt, NOW()) / 3600) + 2, 1.5)";
 
-interface FeedCursor {
+interface CaptureFeedCursor {
     createdAt: string;
     id: string;
 }
+type FeedCursor = CaptureFeedCursor;
 
 interface FeedScanRawRow {
     id: string;
@@ -177,13 +186,38 @@ interface FeedScanRawRow {
     createdAtCursor?: string | null;
 }
 
-interface FeedScanRow {
+interface CaptureFeedLightRow {
     id: string;
     profileUserId: string;
     gameId: number | null;
     capturedAt: Date | null;
     createdAt: Date;
     createdAtCursor: string;
+}
+
+interface CaptureFeedLightGroup {
+    rows: CaptureFeedLightRow[];
+    head: CaptureFeedLightRow;
+    tail: CaptureFeedLightRow;
+}
+
+interface CaptureFeedScanOptions {
+    viewerUserId?: string;
+    criteria: "all" | "following";
+    /** Explicit following authors; when omitted, following uses the viewer + follow graph. */
+    authorIds?: string[];
+    cursor?: CaptureFeedCursor | null;
+    groupLimit: number;
+    excludeCapturesInPosts?: boolean;
+    includeViewerPrivate?: boolean;
+    /** Batches to read; one batch holds a whole page. */
+    scanRounds?: number;
+}
+
+interface CaptureFeedScanResult {
+    groups: CaptureFeedLightGroup[];
+    exhausted: boolean;
+    scannedThrough: CaptureFeedCursor | null;
 }
 
 interface SavedCaptureCursor {
@@ -196,8 +230,6 @@ interface SavedCaptureScanRow {
     savedAtCursor: string | null;
 }
 
-const FEED_CURSOR_DATETIME_RE =
-    /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d{1,6})?$/;
 const FEED_CURSOR_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 
 const parseUtcDate = (value: Date | string): Date =>
@@ -228,9 +260,8 @@ const decodeFeedCursor = (raw: string): FeedCursor => {
     }
     const [createdAt, id] = parts;
     if (
-        !FEED_CURSOR_DATETIME_RE.test(createdAt) ||
-        !FEED_CURSOR_ID_RE.test(id) ||
-        Number.isNaN(Date.parse(`${createdAt.replace(" ", "T")}Z`))
+        !isValidCursorDateTime(createdAt) ||
+        !FEED_CURSOR_ID_RE.test(id)
     ) {
         throw new BadRequestException("Invalid feed cursor.");
     }
@@ -253,9 +284,8 @@ const decodeSavedCaptureCursor = (raw: string): SavedCaptureCursor => {
     }
     const [createdAt, captureId] = parts;
     if (
-        !FEED_CURSOR_DATETIME_RE.test(createdAt) ||
-        !FEED_CURSOR_ID_RE.test(captureId) ||
-        Number.isNaN(Date.parse(`${createdAt.replace(" ", "T")}Z`))
+        !isValidCursorDateTime(createdAt) ||
+        !FEED_CURSOR_ID_RE.test(captureId)
     ) {
         throw new BadRequestException("Invalid saved captures cursor.");
     }
@@ -291,9 +321,8 @@ const decodeUserCaptureCursor = (raw: string): UserCaptureCursor => {
     if (
         !Object.values(CaptureSort).includes(sort as CaptureSort) ||
         !USER_CAPTURE_CURSOR_LIKES_RE.test(likesCount) ||
-        !FEED_CURSOR_DATETIME_RE.test(createdAt) ||
-        !FEED_CURSOR_ID_RE.test(id) ||
-        Number.isNaN(Date.parse(`${createdAt.replace(" ", "T")}Z`))
+        !isValidCursorDateTime(createdAt) ||
+        !FEED_CURSOR_ID_RE.test(id)
     ) {
         throw new BadRequestException("Invalid captures cursor.");
     }
@@ -499,6 +528,7 @@ export class CapturesService {
             showcases,
             playtimeByGame,
             reviewUsagesByCapture,
+            postUsagesByCapture,
         ] = await Promise.all([
             this.profileRepository.find({
                 select: {
@@ -562,6 +592,7 @@ export class CapturesService {
                   ? this.loadViewerPlaytimeMinutes(viewerUserId, gameIds)
                   : Promise.resolve(new Map<number, number>()),
             loadCaptureReviewUsages(this.dataSource, captures, viewerUserId),
+            loadCapturePostUsages(this.dataSource, captures, viewerUserId),
         ]);
 
         const profileById = new Map(
@@ -659,8 +690,13 @@ export class CapturesService {
                 hasViewerFlaggedSpoiler: flaggedIds.has(capture.id),
                 ...(viewerUserId === capture.profileUserId
                     ? {
+                          isAwaitingPost: isCaptureAwaitingPost(capture),
                           reviewUsages:
                               reviewUsagesByCapture.get(
+                                  capture.id.toLowerCase(),
+                              ) ?? [],
+                          postUsages:
+                              postUsagesByCapture.get(
                                   capture.id.toLowerCase(),
                               ) ?? [],
                       }
@@ -1714,63 +1750,117 @@ export class CapturesService {
             : null;
         const offset = startCursor ? 0 : clampOffset(query.offset);
         const criteria = query.criteria ?? "all";
-
-        const followedIds =
-            criteria === "following" && viewerUserId
-                ? (
-                      await this.followRepository.find({
-                          where: { followerUserId: viewerUserId },
-                          select: { followedUserId: true },
-                      })
-                  ).map((follow) => follow.followedUserId)
-                : [];
-
-        const isFollowingFeed =
-            criteria === "following" &&
-            Boolean(viewerUserId) &&
-            followedIds.length > 0;
-
-        const buildFeedQuery = () => {
-            const qb = this.captureRepository.createQueryBuilder("capture");
-            if (isFollowingFeed && viewerUserId) {
-                const authorIds = [...new Set([viewerUserId, ...followedIds])];
-                // Keeping `profileUserId IN (...)` at the top level avoids an OR range split.
-                qb.where("capture.profileUserId IN (:...authorIds)", {
-                    authorIds,
-                }).andWhere(
-                    new Brackets((vis) => {
-                        vis.where("capture.profileUserId = :viewerUserId", {
-                            viewerUserId,
-                        }).orWhere(
-                            "capture.visibility IN (:...followedVisibility)",
-                            {
-                                followedVisibility: [
-                                    CaptureVisibility.PUBLIC,
-                                    CaptureVisibility.FOLLOWERS,
-                                ],
-                            },
-                        );
-                    }),
-                );
-            } else {
-                qb.where("capture.visibility = :publicVisibility", {
-                    publicVisibility: CaptureVisibility.PUBLIC,
-                });
-            }
-            return qb.andWhere("capture.processingStatus = :captureReady", {
-                captureReady: CaptureProcessingStatus.READY,
-            });
-        };
-
-        // Phase 1: keyset-step lightweight grouping columns only, avoiding O(R²) OFFSET scans and SELECT * for skipped rows.
-        const rawGroups: FeedScanRow[][] = [];
         const targetGroupCount = offset + limit + 1;
-        const batchSize = Math.min(Math.max(targetGroupCount * 8, 64), 250);
-        let scanCursor: FeedCursor | null = startCursor;
-        let exhausted = false;
 
-        for (let round = 0; round < CAPTURE_FEED_MAX_SCAN_ROUNDS; round++) {
-            const batchQb = buildFeedQuery()
+        const scan = await this.scanFeedGroups({
+            viewerUserId,
+            criteria,
+            cursor: startCursor,
+            groupLimit: targetGroupCount,
+            excludeCapturesInPosts: false,
+            // The next offset skips `limit` groups, so a page asked by offset (0 included) must be
+            // full. A cursor resumes where the page ended, so one bounded batch is enough.
+            scanRounds:
+                !startCursor && query.offset !== undefined
+                    ? CAPTURE_FEED_OFFSET_SCAN_ROUNDS
+                    : 1,
+        });
+        const rawGroups = scan.groups;
+        const pageGroups = rawGroups.slice(offset, offset + limit);
+        if (pageGroups.length === 0) {
+            return {
+                data: [],
+                nextCursor: null,
+                hasNextPage: false,
+            };
+        }
+
+        const hydratedGroups = await this.hydrateFeedCaptureGroups(
+            pageGroups,
+            viewerUserId,
+        );
+        const data = pageGroups
+            .map((group) => hydratedGroups.get(group.head.id))
+            .filter((group): group is CaptureFeedGroupDto => Boolean(group));
+
+        const hasNextPage =
+            rawGroups.length >= targetGroupCount || !scan.exhausted;
+        const lastRow = pageGroups[pageGroups.length - 1]?.tail ?? null;
+        const nextCursor =
+            hasNextPage && lastRow
+                ? encodeFeedCursor({
+                      createdAt: lastRow.createdAtCursor,
+                      id: lastRow.id,
+                  })
+                : null;
+
+        return {
+            data,
+            nextCursor,
+            hasNextPage,
+        };
+    }
+
+    /**
+     * Light grouped keyset scan shared by the captures feed and the combined feed.
+     * The first `groupLimit - 1` groups are complete; group number `groupLimit` only
+     * proves that more exist and may be open, so callers must not show it. A group cut
+     * by the end of the scan is left out, and `scannedThrough` marks the unread boundary:
+     * a page of huge bursts holds fewer groups than its limit, never a partial group.
+     */
+    async scanFeedGroups(
+        options: CaptureFeedScanOptions,
+    ): Promise<CaptureFeedScanResult> {
+        const {
+            viewerUserId,
+            criteria,
+            cursor: startCursor = null,
+            groupLimit,
+            excludeCapturesInPosts = false,
+        } = options;
+
+        let followingAuthorIds: string[] | undefined;
+        let ownPrivateAllowed = false;
+        if (criteria === "following") {
+            if (options.authorIds) {
+                followingAuthorIds = [...new Set(options.authorIds)];
+                ownPrivateAllowed = options.includeViewerPrivate === true;
+            } else if (viewerUserId) {
+                const followed = await this.followRepository.find({
+                    where: { followerUserId: viewerUserId },
+                    select: { followedUserId: true },
+                });
+                if (followed.length > 0) {
+                    followingAuthorIds = [
+                        ...new Set([
+                            viewerUserId,
+                            ...followed.map((follow) => follow.followedUserId),
+                        ]),
+                    ];
+                    ownPrivateAllowed = options.includeViewerPrivate !== false;
+                }
+            }
+        }
+
+        const fetchBatch = (
+            limit: number,
+            cursor: FeedCursor | null,
+        ): Promise<FeedScanRawRow[]> => {
+            if (followingAuthorIds) {
+                return findFollowingCaptures(
+                    (sql, params) => this.dataSource.query(sql, params),
+                    {
+                        authorIds: followingAuthorIds,
+                        viewerUserId,
+                        ownPrivateAllowed,
+                        excludeCapturesInPosts,
+                        cursor,
+                        limit,
+                    },
+                );
+            }
+            const qb = this.captureRepository
+                .createQueryBuilder("capture")
                 .select("capture.id", "id")
                 .addSelect("capture.profileUserId", "profileUserId")
                 .addSelect("capture.gameId", "gameId")
@@ -1780,31 +1870,57 @@ export class CapturesService {
                     "DATE_FORMAT(capture.createdAt, '%Y-%m-%d %H:%i:%s.%f')",
                     "createdAtCursor",
                 )
+                .where("capture.visibility = :publicVisibility", {
+                    publicVisibility: CaptureVisibility.PUBLIC,
+                })
+                .andWhere("capture.processingStatus = :captureReady", {
+                    captureReady: CaptureProcessingStatus.READY,
+                })
                 .orderBy("capture.createdAt", "DESC")
                 .addOrderBy("capture.id", "DESC")
-                .limit(batchSize);
-
-            if (scanCursor) {
-                // Explicit `createdAt <=` lets MySQL B-tree seek into both `(visibility, createdAt)`
-                // and `(createdAt, id, profileUserId, visibility)` instead of scanning from the top.
-                batchQb.andWhere(
+                .limit(limit);
+            if (excludeCapturesInPosts) {
+                // Without the hint MySQL picks the index without inLivePost and walks every newer attached capture.
+                qb.andWhere("capture.inLivePost = 0").useIndex(
+                    "IDX_capture_inlive_vis_created",
+                );
+            }
+            if (cursor) {
+                // Explicit `createdAt <=` lets MySQL seek into the ordered index instead of scanning from the top.
+                qb.andWhere(
                     "capture.createdAt <= :cursorCreatedAt AND (capture.createdAt < :cursorCreatedAt OR capture.id < :cursorId)",
                     {
-                        cursorCreatedAt: scanCursor.createdAt,
-                        cursorId: scanCursor.id,
+                        cursorCreatedAt: cursor.createdAt,
+                        cursorId: cursor.id,
                     },
                 );
             }
+            return qb.getRawMany<FeedScanRawRow>();
+        };
 
-            const batch = await batchQb.getRawMany<FeedScanRawRow>();
-            if (batch.length === 0) {
-                exhausted = true;
-                break;
-            }
+        // Phase 1: keyset-step lightweight grouping columns only, avoiding O(R²) OFFSET scans and SELECT * for skipped rows.
+        const groups: CaptureFeedLightGroup[] = [];
+        // Enough for full cards on the whole page, plus the row that starts the next group.
+        const batchSize =
+            Math.min(
+                (groupLimit - 1) * CAPTURE_FEED_MAX_GROUP_SIZE,
+                CAPTURE_FEED_MAX_PAGE_CAPTURES,
+            ) + 1;
+        let scanCursor: FeedCursor | null = startCursor;
+        let exhausted = false;
+        const maxRounds = options.scanRounds ?? 1;
+
+        for (
+            let round = 0;
+            round < maxRounds && !exhausted && groups.length < groupLimit;
+            round++
+        ) {
+            const batch = await fetchBatch(batchSize, scanCursor);
+            exhausted = batch.length < batchSize;
 
             for (const rawRow of batch) {
                 const createdAt = parseUtcDate(rawRow.createdAt);
-                const row: FeedScanRow = {
+                const row: CaptureFeedLightRow = {
                     id: rawRow.id,
                     profileUserId: rawRow.profileUserId,
                     gameId:
@@ -1818,54 +1934,57 @@ export class CapturesService {
                         rawRow.createdAtCursor ||
                         formatMysqlDatetime6(createdAt),
                 };
+                scanCursor = { createdAt: row.createdAtCursor, id: row.id };
 
-                const currentGroup = rawGroups[rawGroups.length - 1];
-                const previousRow = currentGroup?.[currentGroup.length - 1];
+                const currentGroup = groups[groups.length - 1];
                 if (
                     currentGroup &&
-                    previousRow &&
-                    this.belongsToFeedGroup(previousRow, row)
+                    currentGroup.rows.length < CAPTURE_FEED_MAX_GROUP_SIZE &&
+                    this.belongsToFeedGroup(currentGroup.tail, row)
                 ) {
-                    currentGroup.push(row);
-                } else {
-                    rawGroups.push([row]);
+                    currentGroup.rows.push(row);
+                    currentGroup.tail = row;
+                    continue;
                 }
-
-                // Once the group after our requested slice starts, every group
-                // in [offset, offset + limit) is complete.
-                if (rawGroups.length >= targetGroupCount) {
+                groups.push({ rows: [row], head: row, tail: row });
+                // The start of the last requested group completes every group before it.
+                if (groups.length >= groupLimit) {
+                    exhausted = false;
                     break;
                 }
             }
+        }
 
-            if (rawGroups.length >= targetGroupCount) {
-                break;
-            }
-            if (batch.length < batchSize) {
-                exhausted = true;
-                break;
-            }
-
-            const tail = batch[batch.length - 1];
+        // The end of the scan can cut the last group; leave it unread. A batch is
+        // larger than a group, so at least one complete group always remains.
+        const lastGroup = groups[groups.length - 1];
+        if (
+            !exhausted &&
+            groups.length < groupLimit &&
+            lastGroup &&
+            lastGroup.rows.length < CAPTURE_FEED_MAX_GROUP_SIZE
+        ) {
+            groups.pop();
             scanCursor = {
-                createdAt:
-                    tail.createdAtCursor ||
-                    formatMysqlDatetime6(parseUtcDate(tail.createdAt)),
-                id: tail.id,
+                createdAt: lastGroup.head.createdAtCursor,
+                id: lastGroup.head.id,
             };
         }
 
-        const pageRawGroups = rawGroups.slice(offset, offset + limit);
-        const pageCaptureIds = pageRawGroups.flat().map((row) => row.id);
-        if (pageCaptureIds.length === 0) {
-            return {
-                data: [],
-                nextCursor: null,
-                hasNextPage: false,
-            };
-        }
+        return { groups, exhausted, scannedThrough: scanCursor };
+    }
 
-        // Phase 2: fetch full Capture rows only for the final page ids, then hydrate.
+    /** Phase 2: fetch full capture rows only for the selected groups and hydrate them. */
+    async hydrateFeedCaptureGroups(
+        groups: CaptureFeedLightGroup[],
+        viewerUserId?: string,
+    ): Promise<Map<string, CaptureFeedGroupDto>> {
+        const result = new Map<string, CaptureFeedGroupDto>();
+        const pageCaptureIds = groups.flatMap((group) =>
+            group.rows.map((row) => row.id),
+        );
+        if (pageCaptureIds.length === 0) return result;
+
         const pageCaptureRows = await this.captureRepository.find({
             where: { id: In(pageCaptureIds) },
         });
@@ -1883,15 +2002,13 @@ export class CapturesService {
             hydrated.map((capture) => [capture.id, capture]),
         );
 
-        const data: CaptureFeedGroupDto[] = [];
-        for (const group of pageRawGroups) {
-            const captures = group
+        for (const group of groups) {
+            const captures = group.rows
                 .map((raw) => hydratedById.get(raw.id))
                 .filter((item): item is CaptureResponseDto => Boolean(item));
             const head = captures[0];
             if (!head?.author) continue;
-
-            data.push({
+            result.set(group.head.id, {
                 id: `${head.profileUserId}:${head.game?.id ?? "none"}:${head.id}`,
                 author: head.author,
                 game: head.game,
@@ -1900,23 +2017,7 @@ export class CapturesService {
                 captures,
             });
         }
-
-        const hasNextPage = rawGroups.length >= targetGroupCount || !exhausted;
-        const lastRow =
-            pageRawGroups[pageRawGroups.length - 1]?.slice(-1)[0] ?? null;
-        const nextCursor =
-            hasNextPage && lastRow
-                ? encodeFeedCursor({
-                      createdAt: lastRow.createdAtCursor,
-                      id: lastRow.id,
-                  })
-                : null;
-
-        return {
-            data,
-            nextCursor,
-            hasNextPage,
-        };
+        return result;
     }
 
     /**
@@ -2160,35 +2261,48 @@ export class CapturesService {
             throw new NotFoundException("Capture not found.");
         }
 
+        // Writes only the edited columns: saving the loaded entity would also write back a stale
+        // `inLivePost` or `visibility` that a concurrent post create or delete has just changed.
+        const changes: QueryDeepPartialEntity<Capture> = {};
         if (dto.gameId !== undefined) {
-            capture.gameId = dto.gameId == null ? null : Number(dto.gameId);
-            capture.game = null;
+            changes.gameId = dto.gameId == null ? null : Number(dto.gameId);
         }
-        const previousCaption = capture.caption;
         if (dto.caption !== undefined) {
-            capture.caption = dto.caption?.trim() || null;
+            changes.caption = dto.caption?.trim() || null;
         }
         if (dto.moments !== undefined) {
-            capture.moments = dto.moments;
+            changes.moments = dto.moments;
         }
         if (dto.isSpoiler !== undefined) {
-            capture.isSpoiler = dto.isSpoiler;
+            changes.isSpoiler = dto.isSpoiler;
         }
         if (dto.spoilerThresholdMinutes !== undefined) {
-            capture.spoilerThresholdMinutes =
+            changes.spoilerThresholdMinutes =
                 dto.spoilerThresholdMinutes ?? null;
         }
         if (dto.visibility !== undefined) {
-            capture.visibility = dto.visibility;
+            // An edit form resends the current value; only a real change is the owner's choice.
+            // MySQL assigns left to right, so this must come before `visibility`.
+            changes.visibilityOutsidePost = () =>
+                `IF(visibility = '${dto.visibility}', visibilityOutsidePost, NULL)`;
+            changes.visibility = dto.visibility;
         }
         if (dto.crop !== undefined) {
-            capture.crop = dto.crop ?? null;
+            changes.crop = dto.crop ?? null;
         }
         if (dto.platformLabel !== undefined) {
-            capture.platformLabel = dto.platformLabel?.trim() || null;
+            changes.platformLabel = dto.platformLabel?.trim() || null;
         }
 
-        const saved = await this.captureRepository.save(capture);
+        const previousCaption = capture.caption;
+        let saved = capture;
+        if (Object.keys(changes).length > 0) {
+            await this.captureRepository.update(
+                { id: capture.id, profileUserId: userId },
+                changes,
+            );
+            saved = await this.findOwnedCaptureOrFail(userId, id);
+        }
         if (
             dto.caption !== undefined &&
             saved.caption &&
@@ -2355,7 +2469,7 @@ export class CapturesService {
                 }
                 const result = await this.captureRepository.update(
                     { id: In(captureIds), profileUserId: userId },
-                    { visibility: dto.visibility },
+                    { visibility: dto.visibility, visibilityOutsidePost: null },
                 );
                 return { affectedCount: result?.affected ?? captures.length };
             }
@@ -3036,7 +3150,12 @@ export class CapturesService {
                     spoilerThresholdMinutes:
                         body.spoilerThresholdMinutes ?? null,
                     communitySpoilerFlags: 0,
-                    visibility: body.visibility ?? CaptureVisibility.PUBLIC,
+                    visibility: body.forPost
+                        ? CaptureVisibility.PRIVATE
+                        : (body.visibility ?? CaptureVisibility.PUBLIC),
+                    visibilityOutsidePost: body.forPost
+                        ? CaptureVisibility.PRIVATE
+                        : null,
                     source: body.source ?? CaptureSource.UPLOAD,
                     externalId: body.externalId ?? null,
                     detectionNote: null,
@@ -3780,7 +3899,7 @@ export class CapturesService {
             });
     }
 
-    private async buildAuthorSummaries(
+    public async buildAuthorSummaries(
         userIds: string[],
     ): Promise<Map<string, CaptureAuthorSummaryDto>> {
         const uniqueIds = [...new Set(userIds)];
@@ -3804,6 +3923,25 @@ export class CapturesService {
                 profile.userId,
                 this.toAuthorSummary(profile, supporters.has(profile.userId)),
             ]),
+        );
+    }
+
+    public async buildGameSummaries(
+        gameIds: number[],
+    ): Promise<Map<number, CaptureGameSummaryDto>> {
+        const uniqueIds = [...new Set(gameIds)];
+        if (uniqueIds.length === 0) return new Map();
+        const games = await this.gameRepository.find({
+            select: {
+                id: true,
+                name: true,
+                cover: { id: true, url: true },
+            },
+            where: { id: In(uniqueIds) },
+            relations: { cover: true },
+        });
+        return new Map(
+            games.map((game) => [Number(game.id), this.toGameSummary(game)]),
         );
     }
 

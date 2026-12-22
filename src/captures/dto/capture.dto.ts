@@ -163,6 +163,17 @@ export class ReviewCaptureUsageDto {
     gameName: string;
 }
 
+export class PostCaptureUsageDto {
+    @ApiProperty()
+    postId: string;
+
+    @ApiProperty({ example: 1029 })
+    gameId: number;
+
+    @ApiProperty({ example: "Hollow Knight" })
+    gameName: string;
+}
+
 /** State of a capture linked to a review that has no renderable image yet. */
 export class ReviewCaptureStatusDto {
     @ApiProperty()
@@ -345,6 +356,20 @@ export class CaptureResponseDto {
             "Owner-only reviews that reference this capture, latest review first",
     })
     reviewUsages?: ReviewCaptureUsageDto[];
+
+    @ApiPropertyOptional({
+        type: () => [PostCaptureUsageDto],
+        description:
+            "Owner-only live posts that reference this capture, newest post first",
+    })
+    postUsages?: PostCaptureUsageDto[];
+
+    @ApiPropertyOptional({
+        type: Boolean,
+        description:
+            "Owner-only: uploaded for a post that is not published yet; the post publishes it without `makeCapturesPublic`",
+    })
+    isAwaitingPost?: boolean;
 }
 
 export class CaptureUploadAcceptedDto {
@@ -457,6 +482,17 @@ export class UploadCaptureBodyDto {
     @IsOptional()
     @IsEnum(CaptureVisibility)
     visibility?: CaptureVisibility;
+
+    @ApiPropertyOptional({
+        type: Boolean,
+        default: false,
+        description:
+            "Uploaded for a post: stays private, whatever `visibility` says, until the post is published",
+    })
+    @IsOptional()
+    @ToBoolean()
+    @IsBoolean()
+    forPost?: boolean;
 
     @ApiPropertyOptional({
         enum: CaptureSource,
@@ -1334,13 +1370,19 @@ export class CaptureFeedQueryDto {
     @MaxLength(256)
     cursor?: string;
 
-    @ApiPropertyOptional({ type: Number, default: 0, maximum: MAX_OFFSET })
+    @ApiPropertyOptional({
+        type: Number,
+        maximum: MAX_OFFSET,
+        description:
+            "To page by offset, send 0 on the first page. Without it, a page can hold fewer than `limit` groups: continue with `cursor`",
+    })
     @IsOptional()
     @OptionalNumber()
     @IsInt()
     @Min(0)
     @Max(MAX_OFFSET)
-    offset?: number = 0;
+    // No initializer: the service tells an offset client (0 included) from a cursor client.
+    offset?: number;
 
     @ApiPropertyOptional({
         type: Number,

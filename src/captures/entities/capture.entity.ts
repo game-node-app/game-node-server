@@ -84,14 +84,36 @@ const sizeBytesTransformer: ValueTransformer = {
     "likesCount",
     "createdAt",
 ])
-// SELECT * FROM capture WHERE visibility = 'public' ORDER BY createdAt DESC
-@Index("IDX_capture_visibility_created", ["visibility", "createdAt"])
-// Following feed ordered scan over (createdAt, id) filtering profileUserId + visibility in-index
+// Processing sweeper: SELECT * FROM capture WHERE processingStatus = ? AND createdAt < ? ORDER BY createdAt ASC
 @Index("IDX_capture_created_id_profile_vis", [
     "createdAt",
     "id",
     "profileUserId",
     "visibility",
+])
+// Combined feed: WHERE inLivePost = 0 AND visibility = 'public' AND processingStatus = 'ready' ORDER BY createdAt DESC, id DESC
+@Index("IDX_capture_inlive_vis_created", [
+    "inLivePost",
+    "visibility",
+    "processingStatus",
+    "createdAt",
+    "id",
+])
+// Captures feed: WHERE visibility = 'public' AND processingStatus = 'ready' ORDER BY createdAt DESC, id DESC
+@Index("IDX_capture_vis_status_created", [
+    "visibility",
+    "processingStatus",
+    "createdAt",
+    "id",
+])
+// Following feeds: newest rows of one author, inLivePost and visibility (see following-feed-query.util.ts).
+@Index("IDX_capture_profile_inlive_created", [
+    "profileUserId",
+    "inLivePost",
+    "visibility",
+    "processingStatus",
+    "createdAt",
+    "id",
 ])
 // Dedupes provider imports; MySQL allows many NULL externalId rows (normal uploads).
 @Index(
@@ -224,6 +246,17 @@ export class Capture {
     @Column({ type: "boolean", default: false })
     isSpoiler: boolean;
 
+    /**
+     * True while at least one live (not soft-deleted) post links this capture; the
+     * combined feed hides those captures. Denormalized from `post_capture` + `post.deletedAt`.
+     * Invariant: only PostsService.create and PostsService.delete write it, in the same
+     * transaction as the link or the soft delete and while holding the capture row lock.
+     * A new path that deletes or restores a post must go through them, and a capture edit
+     * must write only its own columns, because save() would write back a stale flag.
+     */
+    @Column({ type: "boolean", default: false })
+    inLivePost: boolean;
+
     /** Story progress (minutes) that the capture spoils, when the owner sets one. */
     @Column({ type: "int", nullable: true })
     spoilerThresholdMinutes: number | null;
@@ -238,6 +271,14 @@ export class Capture {
         default: CaptureVisibility.PUBLIC,
     })
     visibility: CaptureVisibility;
+
+    /**
+     * Visibility the capture has without its posts; null when no post changed it.
+     * Set by an upload made for a post and by the post that publishes the capture;
+     * deleting its last live post restores it, and an owner's own choice clears it.
+     */
+    @Column({ type: "varchar", length: 16, nullable: true })
+    visibilityOutsidePost: CaptureVisibility | null;
 
     @Column({ type: "varchar", length: 32, default: CaptureSource.UPLOAD })
     source: CaptureSource;

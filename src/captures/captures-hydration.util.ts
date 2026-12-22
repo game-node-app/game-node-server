@@ -11,6 +11,7 @@ import {
     CaptureVisibility,
 } from "./captures.constants";
 import { loadCaptureReviewUsages } from "./capture-review-usage.util";
+import { loadCapturePostUsages } from "./capture-post-usage.util";
 import type { CaptureCropDto, CaptureResponseDto } from "./dto/capture.dto";
 import { CaptureLike } from "./entities/capture-like.entity";
 import { CaptureSave } from "./entities/capture-save.entity";
@@ -52,6 +53,16 @@ export function isCaptureVisibleToViewer(
         default:
             return false;
     }
+}
+
+/** Uploaded for a post, or taken from it, and not published yet. */
+export function isCaptureAwaitingPost(
+    capture: Pick<Capture, "visibility" | "visibilityOutsidePost">,
+): boolean {
+    return (
+        capture.visibility !== CaptureVisibility.PUBLIC &&
+        capture.visibilityOutsidePost != null
+    );
 }
 
 /** Owner spoilers and community flags both hide the image. */
@@ -227,6 +238,7 @@ export class CapturesHydrationHelper {
             votes,
             playtimes,
             reviewUsagesByCapture,
+            postUsagesByCapture,
         ] = await Promise.all([
             authorIds.length > 0
                 ? this.dataSource.getRepository(Profile).find({
@@ -297,6 +309,7 @@ export class CapturesHydrationHelper {
                   })
                 : Promise.resolve([]),
             loadCaptureReviewUsages(this.dataSource, captures, viewerUserId),
+            loadCapturePostUsages(this.dataSource, captures, viewerUserId),
         ]);
 
         const profileById = new Map(
@@ -409,8 +422,13 @@ export class CapturesHydrationHelper {
                 hasViewerFlaggedSpoiler: votedIds.has(capture.id),
                 ...(viewerUserId === capture.profileUserId
                     ? {
+                          isAwaitingPost: isCaptureAwaitingPost(capture),
                           reviewUsages:
                               reviewUsagesByCapture.get(
+                                  capture.id.toLowerCase(),
+                              ) ?? [],
+                          postUsages:
+                              postUsagesByCapture.get(
                                   capture.id.toLowerCase(),
                               ) ?? [],
                       }

@@ -59,9 +59,9 @@ describe("Integrated end-to-end acceptance (Section 10)", () => {
 
         postsService = new PostsService(
             new PostsRepository(dataSource.manager),
-            {} as any,
             { register: jest.fn() } as any,
             { enqueue: jest.fn() } as any,
+            {} as any,
             lifecycleService,
         );
 

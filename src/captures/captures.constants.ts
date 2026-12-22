@@ -118,3 +118,8 @@ export const CAPTURE_MAX_SHOWCASE_SLOTS = 7;
 export const CAPTURE_FREE_ALBUM_LIMIT = 3;
 /** Spoiler votes needed before the community flag is shown. */
 export const CAPTURE_COMMUNITY_SPOILER_FLAG_THRESHOLD = 3;
+
+/** Maximum captures shown in one feed group card; larger bursts split from the group head. */
+export const CAPTURE_FEED_MAX_GROUP_SIZE = 50;
+/** Most captures one feed page scans and hydrates; bursts end the page early, with `hasNextPage` true. */
+export const CAPTURE_FEED_MAX_PAGE_CAPTURES = 10 * CAPTURE_FEED_MAX_GROUP_SIZE;
