@@ -1,4 +1,5 @@
 import {
+    BadRequestException,
     HttpException,
     HttpStatus,
     Injectable,
@@ -7,10 +8,7 @@ import {
 } from "@nestjs/common";
 import { FindCommentsCursorDto } from "./dto/find-comments-cursor.dto";
 import { FindCommentsCursorResponseDto } from "./dto/find-comments-cursor-response.dto";
-import {
-    decodeCommentCursor,
-    encodeCommentCursor,
-} from "./comment-cursor";
+import { decodeCommentCursor, encodeCommentCursor } from "./comment-cursor";
 import { ReviewComment } from "./entity/review-comment.entity";
 import { DataSource, EntityManager, In, IsNull, Repository } from "typeorm";
 import { CreateCommentDto } from "./dto/create-comment.dto";
@@ -50,6 +48,8 @@ import {
 } from "../libraries/library-visibility.constants";
 import { ContentTranslationQueueService } from "../translation/content-translation-queue.service";
 import { ContentTranslationSourceType } from "../translation/translation.registry";
+import { hasVisibleText } from "../translation/translation.text";
+import { sanitizeUserHtml } from "../utils/sanitize-user-html";
 
 const COMMENT_TRANSLATION_SOURCE = {
     [CommentSourceType.REVIEW]: ContentTranslationSourceType.REVIEW_COMMENT,
@@ -564,15 +564,16 @@ export class CommentService {
                 childrenByParent.set(child.childOfId, list);
             }
             for (const comment of page) {
-                (
-                    comment as unknown as { parentOf?: AnyComment[] }
-                ).parentOf = childrenByParent.get(comment.id) ?? [];
+                (comment as unknown as { parentOf?: AnyComment[] }).parentOf =
+                    childrenByParent.get(comment.id) ?? [];
             }
         }
         let nextCursor: string | null = null;
         if (hasNextPage && page.length > 0) {
             const lastComment = page[page.length - 1];
-            const lastRaw = raw.find((row) => row.comment_id === lastComment.id);
+            const lastRaw = raw.find(
+                (row) => row.comment_id === lastComment.id,
+            );
             const createdAt =
                 lastRaw?.comment_cursor_created_at ?? lastComment.createdAt;
             nextCursor = encodeCommentCursor({
@@ -668,8 +669,17 @@ export class CommentService {
         });
     }
 
+    private sanitizeContent(rawContent: string): string {
+        const content = sanitizeUserHtml(rawContent);
+        if (!hasVisibleText(content)) {
+            throw new BadRequestException("Comment must include visible text.");
+        }
+        return content;
+    }
+
     async create(userId: string, dto: CreateCommentDto) {
-        const { sourceType, sourceId, content, childOf } = dto;
+        const { sourceType, sourceId, childOf } = dto;
+        const content = this.sanitizeContent(dto.content);
 
         const targetEntity = match<CommentSourceType, any>(sourceType)
             .with(CommentSourceType.REVIEW, () => ReviewComment)
@@ -828,6 +838,7 @@ export class CommentService {
     }
 
     async update(userId: string, commentId: string, dto: UpdateCommentDto) {
+        const content = this.sanitizeContent(dto.content);
         const targetRepository = this.getTargetRepository(dto.sourceType);
 
         const result = await targetRepository.update(
@@ -836,7 +847,7 @@ export class CommentService {
                 id: commentId,
             },
             {
-                content: dto.content,
+                content,
             },
         );
         if (result.affected)
