@@ -12,7 +12,10 @@ import { HttpStatusCode } from "axios";
 import { ConnectionUserResolveDto } from "../../connection/dto/connection-user-resolve.dto";
 import { hours, minutes } from "@nestjs/throttler";
 import { Cacheable } from "../../utils/cacheable";
-import { uncancellableProviderCall } from "../player-sync-attempt";
+import {
+    cancellableProviderCall,
+    uncancellableProviderCall,
+} from "../player-sync-attempt";
 import {
     LibraryPrivateSyncError,
     providerFailure,
@@ -88,8 +91,14 @@ export class PsnSyncService {
     public async getGames(accountId: string, offset = 0, limit = 20) {
         const authorization = await this.authService.getValidAccessToken();
 
-        const response = await uncancellableProviderCall("PSN", () =>
-            this.fetchPlayedGames(authorization, accountId, offset, limit),
+        const response = await cancellableProviderCall("PSN", (signal) =>
+            this.fetchPlayedGames(
+                authorization,
+                accountId,
+                offset,
+                limit,
+                signal,
+            ),
         );
         if (
             !Array.isArray(response?.titles) ||
@@ -111,6 +120,7 @@ export class PsnSyncService {
         accountId: string,
         offset: number,
         limit: number,
+        signal: AbortSignal,
     ): Promise<UserPlayedGamesResponse> {
         const query = new URLSearchParams({
             offset: String(offset),
@@ -122,6 +132,7 @@ export class PsnSyncService {
                 headers: {
                     Authorization: `Bearer ${authorization.accessToken}`,
                 },
+                signal,
             },
         );
         const body = await response.json().catch(() => undefined);
@@ -135,8 +146,8 @@ export class PsnSyncService {
             code: typeof code === "number" ? code : null,
             offset,
         });
-        // An expired token is a 401. Without PSN's own error body, a 403/404 comes from its edge, not from the account.
-        if ((status === 403 || status === 404) && body?.error)
+        // An expired token is a 401. Without PSN's own error code, a 403/404 comes from its edge, not from the account.
+        if ((status === 403 || status === 404) && typeof code === "number")
             throw new LibraryPrivateSyncError("PSN played games are private");
         if (status >= 500)
             throw new ProviderSyncError(

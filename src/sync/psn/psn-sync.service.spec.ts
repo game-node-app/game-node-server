@@ -2,6 +2,7 @@ import { setPlayerProviderBudget } from "../player-provider-budget.service";
 import {
     runPlayerSyncAttempt,
     PLAYER_ATTEMPT_TIMEOUT_MS,
+    PLAYER_REQUEST_TIMEOUT_MS,
 } from "../player-sync-attempt";
 jest.mock("psn-api", () => ({
     getUserTitles: jest.fn(),
@@ -58,8 +59,37 @@ describe("PSN played-game failures", () => {
         await service.getAllGames("42");
         expect(fetchMock).toHaveBeenCalledWith(
             "https://m.np.playstation.com/api/gamelist/v2/users/42/titles?offset=0&limit=50",
-            { headers: { Authorization: "Bearer tok" } },
+            {
+                headers: { Authorization: "Bearer tok" },
+                signal: expect.any(AbortSignal),
+            },
         );
+    });
+
+    it("aborts a stalled request at the provider deadline", async () => {
+        jest.useFakeTimers();
+        try {
+            let signal: AbortSignal | undefined;
+            const requested = new Promise<void>((started) =>
+                fetchMock.mockImplementation(
+                    (_url, init) =>
+                        new Promise((_resolve, reject) => {
+                            signal = init.signal;
+                            init.signal.addEventListener("abort", () =>
+                                reject(new Error("aborted")),
+                            );
+                            started();
+                        }),
+                ),
+            );
+            const error = service.getAllGames("user").catch((e) => e);
+            await requested;
+            jest.advanceTimersByTime(PLAYER_REQUEST_TIMEOUT_MS);
+            expect(await error).toMatchObject({ outcome: "failed" });
+            expect(signal?.aborted).toBe(true);
+        } finally {
+            jest.useRealTimers();
+        }
     });
 
     it.each([403, 404])(
@@ -72,8 +102,12 @@ describe("PSN played-game failures", () => {
         },
     );
 
-    it("does not call the library private when the edge blocks the request", async () => {
-        failWith(403, "<html>Access Denied</html>");
+    it.each([
+        "<html>Access Denied</html>",
+        { error: "Forbidden" },
+        { error: { message: "Forbidden" } },
+    ])("does not call the library private without a PSN code", async (body) => {
+        failWith(403, body);
         const error = await service.getAllGames("user").catch((e) => e);
         expect(error).not.toBeInstanceOf(LibraryPrivateSyncError);
         expect(error).toMatchObject({ outcome: "unavailable", status: 403 });
