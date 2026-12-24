@@ -10,6 +10,8 @@ export enum UserPlaytimeSource {
     NWIIU = "nwiiu",
     NSWITCH = "nswitch",
     RETROACHIEVEMENTS = "retroachievements",
+    /** Measured by GameNode Desktop itself, for games without a store counter. */
+    DESKTOP = "desktop",
 }
 
 export enum PlaytimeFiterPeriod {

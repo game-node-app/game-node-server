@@ -1,0 +1,305 @@
+import { testEnvironment } from "../../test/igdb/helpers/test-environment";
+import "reflect-metadata";
+import { randomUUID } from "node:crypto";
+import { resolve } from "node:path";
+import { DataSource, Repository } from "typeorm";
+import {
+    addTransactionalDataSource,
+    deleteDataSourceByName,
+    initializeTransactionalContext,
+    StorageDriver,
+} from "typeorm-transactional";
+import { createBaselineTables } from "../../test/baseline-schema";
+import { setCacheManager } from "../utils/cacheable";
+import { AddPlaytimeStreamState1800500000000 } from "../migrations/1800500000000-AddPlaytimeStreamState";
+import { DesktopPlaytimeService } from "./desktop-playtime.service";
+import { UserPlaytime } from "./entity/user-playtime.entity";
+import { UserPlaytimeHistory } from "./entity/user-playtime-history.entity";
+import { UserPlaytimeStreamState } from "./entity/user-playtime-stream-state.entity";
+import { PlaytimeHistoryService } from "./playtime-history.service";
+import { PlaytimeService } from "./playtime.service";
+import { UserPlaytimeSource } from "./playtime.constants";
+
+const PC = 6;
+const LINUX = 3;
+const GAME = 100;
+const OTHER_GAME = 101;
+const LAPTOP = "laptop-0001";
+const TOWER = "tower-00001";
+const DAY = 24 * 3600 * 1000;
+
+describe("desktop playtime on disposable MySQL", () => {
+    const database = `desktop_playtime_test_${randomUUID().replaceAll("-", "")}`;
+    let source: DataSource;
+    let admin: DataSource;
+    let currentRepository: Repository<UserPlaytime>;
+    let historyRepository: Repository<UserPlaytimeHistory>;
+    let history: PlaytimeHistoryService;
+    let playtimes: PlaytimeService;
+    let desktop: DesktopPlaytimeService;
+
+    beforeAll(async () => {
+        setCacheManager({
+            get: jest.fn().mockResolvedValue(undefined),
+            set: jest.fn().mockResolvedValue(undefined),
+        } as any);
+        const options = {
+            type: "mysql" as const,
+            host: "127.0.0.1",
+            port: testEnvironment(process.env).mysql.port,
+            username: "root",
+            password: "igdb-test-root",
+            timezone: "Z",
+            connectTimeout: 5000,
+        };
+        initializeTransactionalContext({
+            storageDriver: StorageDriver.ASYNC_LOCAL_STORAGE,
+        });
+        admin = await new DataSource(options).initialize();
+        await admin.query(`CREATE DATABASE \`${database}\``);
+        source = await new DataSource({
+            ...options,
+            database,
+            entities: [resolve(__dirname, "..", "**/*.entity.ts")],
+        }).initialize();
+        addTransactionalDataSource(source);
+        await createBaselineTables(source, [
+            "profile",
+            "game",
+            "game_platform",
+            "user_playtime",
+            "user_playtime_history",
+        ]);
+        const runner = source.createQueryRunner();
+        try {
+            await new AddPlaytimeStreamState1800500000000().up(runner);
+            await runner.query("SET FOREIGN_KEY_CHECKS = 0");
+            await runner.query("SET SESSION sql_mode = ''");
+            for (const id of [GAME, OTHER_GAME])
+                await runner.query("INSERT INTO game (id) VALUES (?)", [id]);
+            for (const id of [PC, LINUX])
+                await runner.query(
+                    "INSERT IGNORE INTO game_platform (id) VALUES (?)",
+                    [id],
+                );
+        } finally {
+            await runner.query("SET FOREIGN_KEY_CHECKS = 1");
+            await runner.query("SET SESSION sql_mode = DEFAULT");
+            await runner.release();
+        }
+        currentRepository = source.getRepository(UserPlaytime);
+        historyRepository = source.getRepository(UserPlaytimeHistory);
+        history = new PlaytimeHistoryService(historyRepository, {} as any);
+        playtimes = new PlaytimeService(currentRepository, history);
+        desktop = new DesktopPlaytimeService(
+            source.getRepository(UserPlaytimeStreamState),
+            playtimes,
+        );
+    });
+
+    afterAll(async () => {
+        deleteDataSourceByName("default");
+        if (source?.isInitialized) await source.destroy();
+        if (admin?.isInitialized) {
+            await admin.query(`DROP DATABASE \`${database}\``);
+            await admin.destroy();
+        }
+    });
+
+    const newUser = async () => {
+        const userId = randomUUID();
+        await source.query(
+            "INSERT IGNORE INTO profile (userId, username) VALUES (?, ?)",
+            [userId, userId.slice(0, 20)],
+        );
+        return userId;
+    };
+    const counter = (
+        key: string,
+        totalPlaytimeSeconds: number,
+        gameId = GAME,
+        platformId = PC,
+    ) => ({
+        key,
+        gameId,
+        platformId,
+        totalPlaytimeSeconds,
+        firstPlayedDate: new Date(Date.now() - DAY),
+        lastPlayedDate: new Date(Date.now() - DAY / 2),
+    });
+    const send = (
+        userId: string,
+        deviceId: string,
+        ...counters: ReturnType<typeof counter>[]
+    ) => desktop.submit(userId, { deviceId, counters });
+    const totals = async (userId: string) =>
+        Object.fromEntries(
+            (await currentRepository.findBy({ profileUserId: userId })).map(
+                (row) => [
+                    `${row.source}:${row.gameId}:${row.platformId}`,
+                    row.totalPlaytimeSeconds,
+                ],
+            ),
+        );
+    const historyRows = (userId: string) =>
+        historyRepository.countBy({ profileUserId: userId });
+
+    it("adds up two devices and leaves the device that did not write alone", async () => {
+        const userId = await newUser();
+        await send(userId, LAPTOP, counter("a", 1000));
+        await send(userId, TOWER, counter("a", 500));
+        expect(await totals(userId)).toEqual({ "desktop:100:6": 1500 });
+        await send(userId, LAPTOP, counter("a", 1200));
+        expect(await totals(userId)).toEqual({ "desktop:100:6": 1700 });
+        const { counters } = await desktop.find(userId);
+        expect(
+            counters.map((c) => [c.deviceId, c.key, c.totalPlaytimeSeconds]),
+        ).toEqual([
+            [LAPTOP, "a", 1200],
+            [TOWER, "a", 500],
+        ]);
+    });
+
+    it("changes nothing when a request is repeated", async () => {
+        const userId = await newUser();
+        const first = counter("a", 1000);
+        await send(userId, LAPTOP, first);
+        const grown = { ...first, totalPlaytimeSeconds: 1300 };
+        await send(userId, LAPTOP, grown);
+        const before = [await totals(userId), await historyRows(userId)];
+        await send(userId, LAPTOP, grown);
+        expect([await totals(userId), await historyRows(userId)]).toEqual(
+            before,
+        );
+    });
+
+    it("adds two local copies of one game", async () => {
+        const userId = await newUser();
+        await send(userId, LAPTOP, counter("a", 100), counter("b", 50));
+        expect(await totals(userId)).toEqual({ "desktop:100:6": 150 });
+    });
+
+    it("corrects a total down and counts only later growth", async () => {
+        const userId = await newUser();
+        await send(userId, LAPTOP, counter("a", 10_000));
+        await send(userId, LAPTOP, counter("a", 4000));
+        expect(await totals(userId)).toEqual({ "desktop:100:6": 4000 });
+        const start = new Date();
+        await new Promise((done) => setTimeout(done, 5));
+        await send(userId, LAPTOP, counter("a", 4100));
+        const rows = await history.getTotalPlaytimeForPeriod({
+            userId,
+            startDate: start,
+            endDate: new Date(Date.now() + 1000),
+        });
+        expect(rows.map((row) => row.totalPlaytimeInPeriodSeconds)).toEqual([
+            100,
+        ]);
+    });
+
+    it("moves a counter to another game without touching the other device", async () => {
+        const userId = await newUser();
+        await send(userId, LAPTOP, counter("a", 1000));
+        await send(userId, TOWER, counter("a", 500));
+        const before = await historyRows(userId);
+        await send(userId, LAPTOP, counter("a", 1000, OTHER_GAME));
+        expect(await totals(userId)).toEqual({
+            "desktop:100:6": 500,
+            "desktop:101:6": 1000,
+        });
+        // A new match is no play time of its own.
+        expect(await historyRows(userId)).toBe(before);
+        await send(userId, TOWER, counter("a", 500, OTHER_GAME));
+        expect(await totals(userId)).toEqual({ "desktop:101:6": 1500 });
+    });
+
+    it("withdraws a counter and takes it back without new play time", async () => {
+        const userId = await newUser();
+        await send(userId, LAPTOP, counter("a", 1000));
+        await send(userId, TOWER, counter("a", 500));
+        const before = await historyRows(userId);
+        await send(userId, LAPTOP, counter("a", 0));
+        expect(await totals(userId)).toEqual({ "desktop:100:6": 500 });
+        await send(userId, TOWER, counter("a", 0));
+        expect(await totals(userId)).toEqual({});
+        expect((await desktop.find(userId)).counters).toEqual([]);
+        await send(userId, LAPTOP, counter("a", 1000));
+        expect(await totals(userId)).toEqual({ "desktop:100:6": 1000 });
+        expect(await historyRows(userId)).toBe(before);
+    });
+
+    it("answers for each counter and keeps the good ones", async () => {
+        const userId = await newUser();
+        const { results } = await send(
+            userId,
+            LAPTOP,
+            counter("a", 100, 999_999),
+            counter("b", 100),
+            counter("c", 100, GAME, 999_999),
+            counter("d", 0, 999_999),
+        );
+        expect(results).toEqual([
+            { key: "a", status: "unknown_game" },
+            { key: "b", status: "accepted" },
+            { key: "c", status: "unknown_platform" },
+            { key: "d", status: "accepted" },
+        ] as any);
+        expect(await totals(userId)).toEqual({ "desktop:100:6": 100 });
+    });
+
+    it("keeps platforms, stores and users apart", async () => {
+        const userId = await newUser();
+        const other = await newUser();
+        await playtimes.submit(userId, {
+            gameId: GAME,
+            platformId: PC,
+            source: UserPlaytimeSource.STEAM,
+            totalPlaytimeSeconds: 7000,
+            lastPlayedDate: null,
+        });
+        await send(
+            userId,
+            LAPTOP,
+            counter("a", 100),
+            counter("b", 50, GAME, LINUX),
+        );
+        expect(await totals(userId)).toEqual({
+            "steam:100:6": 7000,
+            "desktop:100:6": 100,
+            "desktop:100:3": 50,
+        });
+        await send(other, LAPTOP, counter("a", 0));
+        expect((await desktop.find(other)).counters).toEqual([]);
+        expect((await desktop.find(userId)).counters).toHaveLength(2);
+    });
+
+    it("loses nothing when devices write at the same time", async () => {
+        const userId = await newUser();
+        const devices = Array.from({ length: 6 }, (_, n) => `device-${n}-xx`);
+        await Promise.all(
+            devices.map((device) => send(userId, device, counter("a", 100))),
+        );
+        await Promise.all(
+            devices.map((device) => send(userId, device, counter("a", 250))),
+        );
+        expect(await totals(userId)).toEqual({ "desktop:100:6": 1500 });
+    });
+
+    it("spreads the first total between the first and the last session", async () => {
+        const userId = await newUser();
+        await send(userId, LAPTOP, {
+            ...counter("a", 3600),
+            firstPlayedDate: new Date(Date.now() - 4 * DAY),
+            lastPlayedDate: new Date(Date.now() - 2 * DAY),
+        });
+        const rows = await history.getTotalPlaytimeForPeriod({
+            userId,
+            startDate: new Date(Date.now() - 3 * DAY),
+            endDate: new Date(),
+        });
+        expect(rows).toHaveLength(1);
+        expect(
+            Math.abs(rows[0].totalPlaytimeInPeriodSeconds - 1800),
+        ).toBeLessThanOrEqual(1);
+    });
+});

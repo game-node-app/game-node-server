@@ -1,7 +1,15 @@
 import { ApiProperty, ApiPropertyOptional, OmitType } from "@nestjs/swagger";
 import { UserPlaytime } from "../entity/user-playtime.entity";
 import { Type } from "class-transformer";
-import { IsDate, IsEnum, IsInt, IsOptional, Max, Min } from "class-validator";
+import {
+    IsDate,
+    IsEnum,
+    IsInt,
+    IsOptional,
+    Max,
+    Min,
+    NotEquals,
+} from "class-validator";
 import { UserPlaytimeSource } from "../playtime.constants";
 
 export class CreateUserPlaytimeDto extends OmitType(UserPlaytime, [
@@ -38,6 +46,8 @@ export class SubmitUserPlaytimeDto extends OmitType(CreateUserPlaytimeDto, [
     platformId: number;
 
     @IsEnum(UserPlaytimeSource)
+    // Desktop time has a counter per device; one total would replace them all.
+    @NotEquals(UserPlaytimeSource.DESKTOP)
     source: UserPlaytimeSource;
 
     @ApiProperty({ type: "integer" })
