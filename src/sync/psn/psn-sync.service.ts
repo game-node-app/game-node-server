@@ -4,7 +4,6 @@ import { PsnSyncAuthService } from "./auth/psn-sync-auth.service";
 import {
     getTitleTrophies,
     getTitleTrophyGroups,
-    getUserPlayedGames,
     getUserTitles,
     getUserTrophiesEarnedForTitle,
     makeUniversalSearch,
@@ -13,8 +12,15 @@ import { HttpStatusCode } from "axios";
 import { ConnectionUserResolveDto } from "../../connection/dto/connection-user-resolve.dto";
 import { hours, minutes } from "@nestjs/throttler";
 import { Cacheable } from "../../utils/cacheable";
-import { uncancellableProviderCall } from "../player-sync-attempt";
-import { ProviderSyncError } from "../provider-sync.error";
+import {
+    cancellableProviderCall,
+    uncancellableProviderCall,
+} from "../player-sync-attempt";
+import {
+    LibraryPrivateSyncError,
+    providerFailure,
+    ProviderSyncError,
+} from "../provider-sync.error";
 import type {
     SocialAccountResult,
     UniversalSearchResponse,
@@ -22,6 +28,9 @@ import type {
     UserTitlesResponse,
 } from "psn-api";
 import type { PSNTokenInfo } from "./auth/psn-sync-auth.types";
+
+const PLAYED_GAMES_BASE_URL =
+    "https://m.np.playstation.com/api/gamelist/v2/users";
 
 @Injectable()
 export class PsnSyncService {
@@ -82,8 +91,14 @@ export class PsnSyncService {
     public async getGames(accountId: string, offset = 0, limit = 20) {
         const authorization = await this.authService.getValidAccessToken();
 
-        const response = await uncancellableProviderCall("PSN", () =>
-            getUserPlayedGames(authorization, accountId, { offset, limit }),
+        const response = await cancellableProviderCall("PSN", (signal) =>
+            this.fetchPlayedGames(
+                authorization,
+                accountId,
+                offset,
+                limit,
+                signal,
+            ),
         );
         if (
             !Array.isArray(response?.titles) ||
@@ -91,11 +106,92 @@ export class PsnSyncService {
             !Number.isSafeInteger(response.totalItemCount) ||
             response.totalItemCount < 0
         )
-            throw new ProviderSyncError(
-                "incomplete",
+            throw this.incompletePlayedGames(
                 "Incomplete PSN played-game response",
+                response,
+                offset,
             );
         return response;
+    }
+
+    /** `psn-api` drops the HTTP status, which is what tells a private library from an outage. */
+    private async fetchPlayedGames(
+        authorization: PSNTokenInfo,
+        accountId: string,
+        offset: number,
+        limit: number,
+        signal: AbortSignal,
+    ): Promise<UserPlayedGamesResponse> {
+        const query = new URLSearchParams({
+            offset: String(offset),
+            limit: String(limit),
+        });
+        const response = await fetch(
+            `${PLAYED_GAMES_BASE_URL}/${encodeURIComponent(accountId)}/titles?${query}`,
+            {
+                headers: {
+                    Authorization: `Bearer ${authorization.accessToken}`,
+                },
+                signal,
+            },
+        );
+        const body = await response.json().catch(() => undefined);
+        if (response.ok) return body;
+
+        const { status } = response;
+        const code = body?.error?.code;
+        this.logger.warn({
+            event: "psn-played-games-failure",
+            status,
+            code: typeof code === "number" ? code : null,
+            offset,
+        });
+        // An expired token is a 401. Without PSN's own error code, a 403/404 comes from its edge, not from the account.
+        if ((status === 403 || status === 404) && typeof code === "number")
+            throw new LibraryPrivateSyncError("PSN played games are private");
+        if (status >= 500)
+            throw new ProviderSyncError(
+                "unavailable",
+                "PSN request unavailable",
+                undefined,
+                status,
+            );
+        throw providerFailure("PSN", {
+            response: {
+                status,
+                headers: {
+                    "retry-after":
+                        response.headers.get("retry-after") ?? undefined,
+                },
+            },
+        });
+    }
+
+    /** Logs the shape of a rejected page (never titles, account or token) and returns the error to throw. */
+    private incompletePlayedGames(
+        invariant: string,
+        response: UserPlayedGamesResponse,
+        offset: number,
+        expectedTotal?: number,
+    ) {
+        const numberOrNull = (value: unknown) =>
+            typeof value === "number" ? value : null;
+        this.logger.warn({
+            event: "psn-played-games-incomplete",
+            invariant,
+            offset,
+            expectedTotal,
+            code: numberOrNull(
+                (response as { error?: { code?: unknown } } | undefined)?.error
+                    ?.code,
+            ),
+            titles: Array.isArray(response?.titles)
+                ? response.titles.length
+                : null,
+            totalItemCount: numberOrNull(response?.totalItemCount),
+            nextOffset: numberOrNull(response?.nextOffset),
+        });
+        return new ProviderSyncError("incomplete", invariant);
     }
 
     /**
@@ -129,17 +225,21 @@ export class PsnSyncService {
                 (expectedTotal != null &&
                     expectedTotal !== response.totalItemCount)
             ) {
-                throw new ProviderSyncError(
-                    "incomplete",
+                throw this.incompletePlayedGames(
                     "Incomplete PSN played-game response",
+                    response,
+                    currentOffset,
+                    expectedTotal,
                 );
             }
             expectedTotal = response.totalItemCount;
             for (const title of response.titles) {
                 if (!title?.titleId || seen.has(title.titleId)) {
-                    throw new ProviderSyncError(
-                        "incomplete",
+                    throw this.incompletePlayedGames(
                         "Repeated or invalid PSN played-game identity",
+                        response,
+                        currentOffset,
+                        expectedTotal,
                     );
                 }
                 seen.add(title.titleId);
@@ -147,24 +247,30 @@ export class PsnSyncService {
             totalTitles.push(...response.titles);
             const nextOffset = currentOffset + response.titles.length;
             if (nextOffset > expectedTotal)
-                throw new ProviderSyncError(
-                    "incomplete",
+                throw this.incompletePlayedGames(
                     "Invalid PSN played-game total",
+                    response,
+                    currentOffset,
+                    expectedTotal,
                 );
             if (
                 response.nextOffset != null &&
                 response.nextOffset !== nextOffset
             ) {
-                throw new ProviderSyncError(
-                    "incomplete",
+                throw this.incompletePlayedGames(
                     "Invalid PSN played-game continuation",
+                    response,
+                    currentOffset,
+                    expectedTotal,
                 );
             }
             if (nextOffset === expectedTotal) break;
             if (nextOffset === currentOffset)
-                throw new ProviderSyncError(
-                    "incomplete",
+                throw this.incompletePlayedGames(
                     "PSN played-game pagination made no progress",
+                    response,
+                    currentOffset,
+                    expectedTotal,
                 );
             currentOffset = nextOffset;
         }

@@ -2,35 +2,163 @@ import { setPlayerProviderBudget } from "../player-provider-budget.service";
 import {
     runPlayerSyncAttempt,
     PLAYER_ATTEMPT_TIMEOUT_MS,
+    PLAYER_REQUEST_TIMEOUT_MS,
 } from "../player-sync-attempt";
 jest.mock("psn-api", () => ({
     getUserTitles: jest.fn(),
-    getUserPlayedGames: jest.fn(),
     getTitleTrophies: jest.fn(),
     getUserTrophiesEarnedForTitle: jest.fn(),
     getTitleTrophyGroups: jest.fn(),
 }));
 import {
     getUserTitles,
-    getUserPlayedGames,
     getTitleTrophyGroups,
     getTitleTrophies,
     getUserTrophiesEarnedForTitle,
 } from "psn-api";
+import { Logger } from "@nestjs/common";
+import { LibraryPrivateSyncError } from "../provider-sync.error";
 import { PsnSyncService } from "./psn-sync.service";
 import { setCacheManager } from "../../utils/cacheable";
 
 const titlesRequest = jest.mocked(getUserTitles);
-const gamesRequest = jest.mocked(getUserPlayedGames);
+/** Body of the played-games endpoint, which is read over HTTP instead of through `psn-api`. */
+const gamesRequest = jest.fn();
+const fetchMock = jest.fn();
+const realFetch = globalThis.fetch;
 const auth = { getValidAccessToken: jest.fn().mockResolvedValue({}) };
 const service = new PsnSyncService(auth as any);
 
 beforeEach(() => {
     jest.clearAllMocks();
+    fetchMock.mockImplementation(async () =>
+        Response.json((await gamesRequest()) ?? null),
+    );
+    globalThis.fetch = fetchMock as any;
     setCacheManager({
         get: jest.fn().mockResolvedValue(undefined),
         set: jest.fn().mockResolvedValue(undefined),
     } as any);
+});
+
+afterAll(() => {
+    globalThis.fetch = realFetch;
+});
+
+describe("PSN played-game failures", () => {
+    const failWith = (status: number, body: unknown, headers = {}) =>
+        fetchMock.mockResolvedValue(
+            typeof body === "string"
+                ? new Response(body, { status, headers })
+                : Response.json(body, { status, headers }),
+        );
+
+    it("requests the page with explicit paging and the access token", async () => {
+        auth.getValidAccessToken.mockResolvedValueOnce({ accessToken: "tok" });
+        gamesRequest.mockResolvedValue({ titles: [], totalItemCount: 0 });
+        await service.getAllGames("42");
+        expect(fetchMock).toHaveBeenCalledWith(
+            "https://m.np.playstation.com/api/gamelist/v2/users/42/titles?offset=0&limit=50",
+            {
+                headers: { Authorization: "Bearer tok" },
+                signal: expect.any(AbortSignal),
+            },
+        );
+    });
+
+    it("aborts a stalled request at the provider deadline", async () => {
+        jest.useFakeTimers();
+        try {
+            let signal: AbortSignal | undefined;
+            const requested = new Promise<void>((started) =>
+                fetchMock.mockImplementation(
+                    (_url, init) =>
+                        new Promise((_resolve, reject) => {
+                            signal = init.signal;
+                            init.signal.addEventListener("abort", () =>
+                                reject(new Error("aborted")),
+                            );
+                            started();
+                        }),
+                ),
+            );
+            const error = service.getAllGames("user").catch((e) => e);
+            await requested;
+            jest.advanceTimersByTime(PLAYER_REQUEST_TIMEOUT_MS);
+            expect(await error).toMatchObject({ outcome: "failed" });
+            expect(signal?.aborted).toBe(true);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    it.each([403, 404])(
+        "reports a %i answered by PSN as a private library",
+        async (status) => {
+            failWith(status, { error: { code: 1, message: "secret" } });
+            const error = await service.getAllGames("user").catch((e) => e);
+            expect(error).toBeInstanceOf(LibraryPrivateSyncError);
+            expect(error.message).not.toContain("secret");
+        },
+    );
+
+    it.each([
+        "<html>Access Denied</html>",
+        { error: "Forbidden" },
+        { error: { message: "Forbidden" } },
+    ])("does not call the library private without a PSN code", async (body) => {
+        failWith(403, body);
+        const error = await service.getAllGames("user").catch((e) => e);
+        expect(error).not.toBeInstanceOf(LibraryPrivateSyncError);
+        expect(error).toMatchObject({ outcome: "unavailable", status: 403 });
+    });
+
+    it.each([
+        [401, "unavailable"],
+        [400, "failed"],
+        [500, "unavailable"],
+        [503, "unavailable"],
+    ])("maps status %i to %s", async (status, outcome) => {
+        failWith(status, { error: { code: 1 } });
+        const error = await service.getAllGames("user").catch((e) => e);
+        expect(error).not.toBeInstanceOf(LibraryPrivateSyncError);
+        expect(error).toMatchObject({ outcome, status });
+    });
+
+    it("keeps the retry delay of a throttled request", async () => {
+        failWith(429, { error: { code: 1 } }, { "Retry-After": "7" });
+        await expect(service.getAllGames("user")).rejects.toMatchObject({
+            outcome: "throttled",
+            retryAfterMs: 7000,
+        });
+    });
+
+    it("logs the failing invariant without titles, account or token", async () => {
+        const warn = jest
+            .spyOn(Logger.prototype, "warn")
+            .mockImplementation(() => undefined);
+        try {
+            gamesRequest.mockResolvedValue({
+                titles: [{ titleId: "secret-title" }],
+                totalItemCount: 3,
+                nextOffset: 2,
+            });
+            await expect(service.getAllGames("secret-user")).rejects.toThrow();
+            expect(warn).toHaveBeenCalledWith({
+                event: "psn-played-games-incomplete",
+                invariant: "Invalid PSN played-game continuation",
+                offset: 0,
+                expectedTotal: 3,
+                code: null,
+                titles: 1,
+                totalItemCount: 3,
+                nextOffset: 2,
+            });
+            expect(JSON.stringify(warn.mock.calls)).not.toContain("secret");
+        } finally {
+            warn.mockRestore();
+        }
+    });
 });
 
 describe("PSN trophy-title pages", () => {
