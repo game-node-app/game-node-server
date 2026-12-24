@@ -1400,6 +1400,33 @@ describe("importer playtime metadata", () => {
 });
 
 describe("provider sync error mapping", () => {
+    it.each([
+        [
+            new LibraryPrivateSyncError("PSN played games are private"),
+            400,
+            EImporterErrorCode.LIBRARY_PRIVATE,
+        ],
+        [
+            new ProviderSyncError("unavailable", "PSN request unavailable"),
+            503,
+            EImporterErrorCode.PROVIDER_UNAVAILABLE,
+        ],
+        [
+            new ProviderSyncError("incomplete", "Incomplete PSN response"),
+            502,
+            EImporterErrorCode.PROVIDER_SYNC_FAILED,
+        ],
+    ])("maps the PSN failure %s to %i %s", async (failure, status, code) => {
+        const service = buildImporterService({
+            psn: { getAllGames: jest.fn().mockRejectedValue(failure) },
+        });
+        const error = await service
+            .findUnprocessedCandidates("user", EImporterSource.PSN)
+            .catch((caught) => caught);
+        expect(error.getStatus()).toBe(status);
+        expect(error.getResponse()).toMatchObject({ errorCode: code });
+    });
+
     const discoverWith = (failure: Error, source = EImporterSource.STEAM) => {
         const registry = new ConnectionProviderRegistry();
         const service = buildImporterService({ registry });
