@@ -2,6 +2,7 @@ import { testEnvironment } from "../../test/igdb/helpers/test-environment";
 import "reflect-metadata";
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
+import { BadRequestException } from "@nestjs/common";
 import { DataSource, Repository } from "typeorm";
 import {
     addTransactionalDataSource,
@@ -226,6 +227,36 @@ describe("desktop playtime on disposable MySQL", () => {
         await send(userId, LAPTOP, counter("a", 1000));
         expect(await totals(userId)).toEqual({ "desktop:100:6": 1000 });
         expect(await historyRows(userId)).toBe(before);
+    });
+
+    it("keeps the checkpoint when a withdrawn counter returns on another game", async () => {
+        const userId = await newUser();
+        await send(userId, LAPTOP, counter("a", 3600));
+        await send(userId, LAPTOP, counter("a", 0));
+        const before = await historyRows(userId);
+        await send(userId, LAPTOP, counter("a", 3600, OTHER_GAME));
+        expect(await totals(userId)).toEqual({ "desktop:101:6": 3600 });
+        // Its time already moved with the counter, so no period estimate appears.
+        expect(await historyRows(userId)).toBe(before);
+        const rows = await history.getTotalPlaytimeForPeriod({
+            userId,
+            startDate: new Date(Date.now() - DAY),
+            endDate: new Date(),
+        });
+        // The only estimate is game A's own first observation.
+        expect(rows.map((row) => row.gameId)).toEqual([GAME]);
+    });
+
+    it("refuses a series total above the stored limit and changes nothing", async () => {
+        const userId = await newUser();
+        await send(userId, LAPTOP, counter("a", 1000));
+        const before = [await totals(userId), await historyRows(userId)];
+        await expect(
+            send(userId, LAPTOP, counter("a", 2147483647), counter("b", 1)),
+        ).rejects.toThrow(BadRequestException);
+        expect([await totals(userId), await historyRows(userId)]).toEqual(
+            before,
+        );
     });
 
     it("answers for each counter and keeps the good ones", async () => {

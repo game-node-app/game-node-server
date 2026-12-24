@@ -12,6 +12,11 @@ import {
 } from "class-validator";
 import { UserPlaytimeSource } from "../playtime.constants";
 
+// Desktop time has a counter per device; one total would replace them all.
+const MANUAL_SOURCES = Object.values(UserPlaytimeSource).filter(
+    (source) => source !== UserPlaytimeSource.DESKTOP,
+);
+
 export class CreateUserPlaytimeDto extends OmitType(UserPlaytime, [
     "id",
     "profile",
@@ -45,8 +50,8 @@ export class SubmitUserPlaytimeDto extends OmitType(CreateUserPlaytimeDto, [
     @Max(Number.MAX_SAFE_INTEGER)
     platformId: number;
 
+    @ApiProperty({ enum: MANUAL_SOURCES })
     @IsEnum(UserPlaytimeSource)
-    // Desktop time has a counter per device; one total would replace them all.
     @NotEquals(UserPlaytimeSource.DESKTOP)
     source: UserPlaytimeSource;
 

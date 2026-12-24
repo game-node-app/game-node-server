@@ -192,8 +192,8 @@ The system SHALL accept playtime that GameNode Desktop measured itself under the
 
 #### Scenario: Withdrawn counter
 - **WHEN** the only counter of a game is sent with a total of zero
-- **THEN** the current row of that game and source is removed while its history stays
+- **THEN** the current row of that game and source is removed while its history stays, and the withdrawal is accepted even when its game no longer exists
 
 #### Scenario: Unknown game in a batch
-- **WHEN** one of several counters names a game that does not exist
+- **WHEN** one of several counters reports a positive total and names a game that does not exist
 - **THEN** that counter is answered with `unknown_game` and the others are stored

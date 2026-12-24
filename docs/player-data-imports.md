@@ -647,6 +647,8 @@ Each `deviceId:key` is one logical stream. A lower total is a correction, anothe
 `gameId` moves the stream, and a total of 0 withdraws it. An import states all
 streams of the games that it names, so the service sends the stored streams of the
 other devices along; a row lock on the profile serializes the devices of one user.
+A withdrawn stream keeps its row at zero and stays out of the current totals and of
+`GET /v1/playtime/desktop`, so it can return without inventing play time.
 `GET /v1/playtime/desktop` returns all counters of the user, and a device leaves out
 its own to know the time from other computers.
 

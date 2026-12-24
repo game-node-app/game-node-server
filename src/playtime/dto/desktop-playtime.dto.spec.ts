@@ -51,6 +51,14 @@ describe("SubmitDesktopPlaytimeDto", () => {
             },
         ],
         ["a counter that is null", { deviceId: "pc-000001", counters: [null] }],
+        [
+            "a counter that is an empty array",
+            { deviceId: "pc-000001", counters: [[]] },
+        ],
+        [
+            "a counter wrapped in an array",
+            { deviceId: "pc-000001", counters: [[counter]] },
+        ],
     ])("refuses %s", (_name, body) => {
         expect(accepts(body)).toBe(false);
     });

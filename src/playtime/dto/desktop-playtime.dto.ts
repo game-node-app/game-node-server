@@ -7,6 +7,7 @@ import {
     IsArray,
     IsDate,
     IsInt,
+    IsObject,
     IsOptional,
     Matches,
     Max,
@@ -78,6 +79,7 @@ export class SubmitDesktopPlaytimeDto {
     @ArrayMinSize(1)
     @ArrayMaxSize(100)
     @ArrayUnique((counter: DesktopPlaytimeCounterDto) => counter?.key)
+    @IsObject({ each: true })
     @ValidateNested({ each: true })
     @Type(() => DesktopPlaytimeCounterDto)
     counters: DesktopPlaytimeCounterDto[];

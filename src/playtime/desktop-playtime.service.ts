@@ -1,6 +1,6 @@
-import { Injectable } from "@nestjs/common";
+import { BadRequestException, Injectable } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
-import { In, Repository } from "typeorm";
+import { In, MoreThan, Repository } from "typeorm";
 import { Transactional } from "typeorm-transactional";
 import { GamePlatform } from "../game/game-repository/entities/game-platform.entity";
 import { Game } from "../game/game-repository/entities/game.entity";
@@ -32,6 +32,8 @@ type Counter = Pick<
 const source = UserPlaytimeSource.DESKTOP;
 /** Neither id may contain it, so both can be read back. */
 const SEPARATOR = ":";
+/** `totalPlaytimeSeconds` is a signed int column. */
+const MAX_STORED_SECONDS = 2147483647;
 
 const seriesKey = (counter: Pick<Counter, "gameId" | "platformId">) =>
     `${Number(counter.gameId)}:${Number(counter.platformId)}`;
@@ -69,7 +71,11 @@ export class DesktopPlaytimeService {
 
     async find(userId: string): Promise<FindDesktopPlaytimeResponseDto> {
         const streams = await this.streamRepository.find({
-            where: { profileUserId: userId, source },
+            where: {
+                profileUserId: userId,
+                source,
+                totalPlaytimeSeconds: MoreThan(0),
+            },
             order: { id: "ASC" },
         });
         return {
@@ -143,8 +149,12 @@ export class DesktopPlaytimeService {
             profileUserId: userId,
             source,
         });
+        // A withdrawn counter keeps its row as a zero checkpoint, so its return
+        // on another game is no first observation. Zero counters are not active.
         const final = new Map<string, Counter>(
-            stored.map((stream) => [stream.streamKey, stream]),
+            stored
+                .filter((stream) => Number(stream.totalPlaytimeSeconds) > 0)
+                .map((stream) => [stream.streamKey, stream]),
         );
         const touched = new Set<string>();
         const withdrawn: string[] = [];
@@ -162,13 +172,11 @@ export class DesktopPlaytimeService {
                 withdrawn.push(streamKey);
             }
         });
-        // shortcut: a withdrawn stream is forgotten, so one that returns on another game starts a new first observation there; keep its state if that inflates periods.
         if (withdrawn.length > 0)
-            await this.streamRepository.delete({
-                profileUserId: userId,
-                source,
-                streamKey: In(withdrawn),
-            });
+            await this.streamRepository.update(
+                { profileUserId: userId, source, streamKey: In(withdrawn) },
+                { totalPlaytimeSeconds: 0 },
+            );
 
         // An import states every stream of the games it names, so the streams of
         // the other devices on these games go along unchanged.
@@ -194,6 +202,17 @@ export class DesktopPlaytimeService {
                 lastPlayedDate: undefined,
                 streams: [observation],
             });
+        }
+        // A series total, not each counter, must fit the signed int column.
+        for (const input of imports.values()) {
+            const total = input.streams!.reduce(
+                (sum, stream) => sum + stream.totalPlaytimeSeconds,
+                0,
+            );
+            if (total > MAX_STORED_SECONDS)
+                throw new BadRequestException(
+                    `The total of game ${input.gameId} exceeds ${MAX_STORED_SECONDS} seconds`,
+                );
         }
         const rows = await this.playtimeService.findForImport(
             userId,
