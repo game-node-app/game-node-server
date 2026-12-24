@@ -5,6 +5,7 @@ import {
     HttpCode,
     Param,
     Post,
+    Put,
     Query,
     UseGuards,
     UseInterceptors,
@@ -21,6 +22,12 @@ import { PaginationInterceptor } from "../interceptor/pagination.interceptor";
 import { FindAllPlaytimeFiltersDto } from "./dto/find-all-playtime-filters.dto";
 import { HttpStatusCode } from "axios";
 import { SubmitUserPlaytimeDto } from "./dto/create-user-playtime.dto";
+import {
+    FindDesktopPlaytimeResponseDto,
+    SubmitDesktopPlaytimeDto,
+    SubmitDesktopPlaytimeResponseDto,
+} from "./dto/desktop-playtime.dto";
+import { DesktopPlaytimeService } from "./desktop-playtime.service";
 import { Session } from "../auth/session.decorator";
 import { AuthGuard } from "../auth/auth.guard";
 import { Public } from "../auth/public.decorator";
@@ -34,6 +41,7 @@ export class PlaytimeController {
     constructor(
         private readonly playtimeService: PlaytimeService,
         private readonly libraryAccessService: LibraryAccessService,
+        private readonly desktopPlaytimeService: DesktopPlaytimeService,
     ) {}
 
     @Get("user/:userId/:gameId/accumulated")
@@ -96,6 +104,26 @@ export class PlaytimeController {
         @Body() dto: SubmitUserPlaytimeDto,
     ) {
         await this.playtimeService.submit(session.getUserId(), dto);
+    }
+
+    /** Counters of all GameNode Desktop installations of the signed-in user. */
+    @Get("desktop")
+    @ApiOkResponse({ type: FindDesktopPlaytimeResponseDto })
+    async findDesktop(@Session() session: SessionContainer) {
+        return this.desktopPlaytimeService.find(session.getUserId());
+    }
+
+    /**
+     * Sets the counters named in the request to their present lifetime totals.
+     * Counters that are not named stay as they are, so a retry changes nothing.
+     */
+    @Put("desktop")
+    @ApiOkResponse({ type: SubmitDesktopPlaytimeResponseDto })
+    async submitDesktop(
+        @Session() session: SessionContainer,
+        @Body() dto: SubmitDesktopPlaytimeDto,
+    ) {
+        return this.desktopPlaytimeService.submit(session.getUserId(), dto);
     }
 
     @Post("user/:userId")

@@ -1,5 +1,6 @@
 import { Module } from "@nestjs/common";
 import { PlaytimeService } from "./playtime.service";
+import { DesktopPlaytimeService } from "./desktop-playtime.service";
 import { PlaytimeController } from "./playtime.controller";
 import { TypeOrmModule } from "@nestjs/typeorm";
 import { UserPlaytime } from "./entity/user-playtime.entity";
@@ -25,7 +26,11 @@ import { GuildQueueModule } from "../guild/guild-queue/guild-queue.module";
         LibrariesModule,
         GuildQueueModule,
     ],
-    providers: [PlaytimeService, PlaytimeHistoryService],
+    providers: [
+        PlaytimeService,
+        PlaytimeHistoryService,
+        DesktopPlaytimeService,
+    ],
     controllers: [PlaytimeController],
     exports: [PlaytimeService, PlaytimeHistoryService],
 })

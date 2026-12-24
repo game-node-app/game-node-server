@@ -616,6 +616,47 @@ INT range (0–2,147,483,647), and invalid supplied dates with HTTP 400. Played 
 may be null or omitted. Client compatibility for these stricter inputs must be
 checked before rollout.
 
+## Playtime from GameNode Desktop
+
+GameNode Desktop measures games whose store has no counter: DRM-free games, Linux
+packages and games of community plugins. It sends them to `PUT /v1/playtime/desktop`
+under the source `desktop`; store counters still use `POST /v1/playtime` with their
+own source, which refuses `desktop`.
+
+```json
+{
+  "deviceId": "9b1c0f7e2a",
+  "counters": [
+    {
+      "key": "3f9a51",
+      "gameId": 1942,
+      "platformId": 6,
+      "totalPlaytimeSeconds": 5400,
+      "firstPlayedDate": "2026-12-01T19:00:00.000Z",
+      "lastPlayedDate": "2026-12-20T22:10:00.000Z"
+    }
+  ]
+}
+```
+
+The answer has one result per counter, in the order of the request: `accepted`,
+`unknown_game` or `unknown_platform`. A malformed body is 400 as a whole. Ids are
+lowercase because `streamKey` is unique without regard to case.
+
+Each `deviceId:key` is one logical stream. A lower total is a correction, another
+`gameId` moves the stream, and a total of 0 withdraws it. An import states all
+streams of the games that it names, so the service sends the stored streams of the
+other devices along; a row lock on the profile serializes the devices of one user.
+A withdrawn stream keeps its row at zero and stays out of the current totals and of
+`GET /v1/playtime/desktop`, so it can return without inventing play time.
+`GET /v1/playtime/desktop` returns all counters of the user, and a device leaves out
+its own to know the time from other computers.
+
+Limits: played dates of a stream only widen, so the last-played date can stay later
+than the truth after a correction. History is not rewritten by a correction. The
+first total of a second device on a game that already has history is a baseline and
+adds no period time. As with manual submissions, the totals are the user's own claim.
+
 ## Measured local import work
 
 The disposable-MySQL playtime fixture imports 1,001 PSN games with null played

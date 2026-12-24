@@ -99,6 +99,7 @@ const PROVIDER_DATED_SOURCES = new Set<UserPlaytimeSource>([
     UserPlaytimeSource.NWII,
     UserPlaytimeSource.NWIIU,
     UserPlaytimeSource.RETROACHIEVEMENTS,
+    UserPlaytimeSource.DESKTOP,
 ]);
 
 const createChecksum = (
@@ -1327,6 +1328,15 @@ export class PlaytimeService {
             saved,
             changed: prepared.filter((item) => item.changed).length,
         };
+    }
+
+    /** Removes current totals whose last stream is gone. Their history stays. */
+    async deleteCurrent(userId: string, ids: number[]) {
+        if (ids.length === 0) return;
+        await this.userPlaytimeRepository.delete({
+            id: In(ids),
+            profileUserId: userId,
+        });
     }
 
     async submit(userId: string, dto: SubmitUserPlaytimeDto) {

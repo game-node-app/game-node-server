@@ -164,7 +164,7 @@ The system SHALL preserve existing history rows and enforce validation of manual
 - **THEN** migration preserves their data and documents the estimation limit rather than rewriting them into invented exact sessions
 
 ### Requirement: Validated manual submissions
-Manual HTTP submissions SHALL require positive safe-integer game/platform IDs, a supported UserPlaytimeSource value, and integer seconds from 0 through 2,147,483,647. Played dates MAY be absent or null; supplied dates SHALL be valid. The persisted user identity SHALL come from the authenticated session.
+Manual HTTP submissions SHALL require positive safe-integer game/platform IDs, a supported UserPlaytimeSource value other than `desktop`, and integer seconds from 0 through 2,147,483,647. Played dates MAY be absent or null; supplied dates SHALL be valid. The persisted user identity SHALL come from the authenticated session.
 
 #### Scenario: Manual submission
 - **WHEN** a user submits invalid playtime through an existing manual endpoint
@@ -174,3 +174,26 @@ Manual HTTP submissions SHALL require positive safe-integer game/platform IDs, a
 #### Scenario: Optional date and authenticated ownership
 - **WHEN** an authenticated user submits valid playtime with an absent or null played date and includes another user identity in the body
 - **THEN** persistence accepts the date and uses only the authenticated session identity
+
+### Requirement: Playtime measured by GameNode Desktop
+The system SHALL accept playtime that GameNode Desktop measured itself under the source `desktop`, through an authenticated `PUT /v1/playtime/desktop` with one opaque device id and 1 to 100 counters. Each counter SHALL have an opaque key, a game, a platform, a lifetime total and optional played dates. Every pair of device and key SHALL be its own additive stream, so devices and local copies of one game add up. A request SHALL change only the counters it names and SHALL answer for each counter, so one unknown game does not refuse the others. A total of zero SHALL withdraw the counter from the current total without a negative or later invented period value. Writes of one user SHALL be serialized. `GET /v1/playtime/desktop` SHALL return only the counters of the signed-in user.
+
+#### Scenario: Two installations
+- **WHEN** two devices of one user report 1,000 and 500 seconds for the same game and the first then reports 1,200
+- **THEN** the current total is 1,700 seconds and the second device's counter is unchanged
+
+#### Scenario: Repeated request
+- **WHEN** a device sends the same totals again after a lost answer
+- **THEN** no total changes and no history observation is created
+
+#### Scenario: New match
+- **WHEN** a counter arrives with another game and the same total
+- **THEN** its time moves to that game, the other devices' time stays, and no period playtime is created
+
+#### Scenario: Withdrawn counter
+- **WHEN** the only counter of a game is sent with a total of zero
+- **THEN** the current row of that game and source is removed while its history stays, and the withdrawal is accepted even when its game no longer exists
+
+#### Scenario: Unknown game in a batch
+- **WHEN** one of several counters reports a positive total and names a game that does not exist
+- **THEN** that counter is answered with `unknown_game` and the others are stored
