@@ -1,11 +1,12 @@
 import {
     Inject,
     Injectable,
+    Logger,
     NotFoundException,
     Optional,
 } from "@nestjs/common";
 import { CACHE_MANAGER, Cache } from "@nestjs/cache-manager";
-import { minutes } from "@nestjs/throttler";
+import { hours, minutes, seconds } from "@nestjs/throttler";
 import { BlogCmsService } from "./blog-cms.service";
 import { BlogPresentationService } from "./blog-presentation.service";
 import {
@@ -16,8 +17,21 @@ import type { BlogLocale } from "./blog-selection";
 
 type Presented = Awaited<ReturnType<BlogPresentationService["present"]>>;
 
+type CachedPresented = {
+    articles: Presented[];
+    freshUntil: number;
+};
+
+const FRESH_TTL_MS = minutes(10);
+const STALE_TTL_MS = hours(24);
+const REFRESH_RETRY_COOLDOWN_MS = seconds(30);
+
 @Injectable()
 export class BlogDeliveryService {
+    private readonly logger = new Logger(BlogDeliveryService.name);
+    private readonly inFlight = new Map<BlogLocale, Promise<Presented[]>>();
+    private readonly retryAfter = new Map<BlogLocale, number>();
+
     constructor(
         private readonly cms: BlogCmsService,
         private readonly presentation: BlogPresentationService,
@@ -83,27 +97,70 @@ export class BlogDeliveryService {
         return { article: shared, translation, availableLocales };
     }
 
-    // One sanitized, media-verified dataset per locale is shared by list, detail and tags; failures are never cached.
+    // One sanitized, media-verified dataset per locale is shared by list, detail and tags;
+    // stale entries serve immediately while refreshing in the background, and cold failures are never cached.
     private async presented(locale: BlogLocale): Promise<Presented[]> {
-        const key = `blog:presented:v1:${locale}`;
+        const key = `blog:presented:v2:${locale}`;
         const cached = await this.cache
-            ?.get<Presented[]>(key)
+            ?.get<CachedPresented>(key)
             .catch(() => undefined);
-        if (cached != null) return cached;
-        const articles = await Promise.all(
-            selectPublishedArticles(await this.cms.articles(), locale).map(
-                (row) =>
-                    this.presentation.present(
-                        row.article,
-                        row.translation,
-                        row.requestedLocale,
-                        row.availableLocales,
-                    ),
-            ),
-        );
-        await this.cache
-            ?.set(key, articles, minutes(10))
-            .catch(() => undefined);
-        return articles;
+        if (
+            cached &&
+            Array.isArray(cached.articles) &&
+            typeof cached.freshUntil === "number"
+        ) {
+            const now = Date.now();
+            if (
+                now >= cached.freshUntil &&
+                now >= (this.retryAfter.get(locale) ?? 0)
+            ) {
+                this.refreshInBackground(locale, key);
+            }
+            return cached.articles;
+        }
+        return this.refresh(locale, key);
+    }
+
+    private refresh(locale: BlogLocale, key: string): Promise<Presented[]> {
+        const pending = this.inFlight.get(locale);
+        if (pending) return pending;
+
+        const load = (async () => {
+            const articles = await Promise.all(
+                selectPublishedArticles(await this.cms.articles(), locale).map(
+                    (row) =>
+                        this.presentation.present(
+                            row.article,
+                            row.translation,
+                            row.requestedLocale,
+                            row.availableLocales,
+                        ),
+                ),
+            );
+            const entry: CachedPresented = {
+                articles,
+                freshUntil: Date.now() + FRESH_TTL_MS,
+            };
+            await this.cache
+                ?.set(key, entry, STALE_TTL_MS)
+                .catch(() => undefined);
+            this.retryAfter.delete(locale);
+            return articles;
+        })().finally(() => {
+            this.inFlight.delete(locale);
+        });
+
+        this.inFlight.set(locale, load);
+        return load;
+    }
+
+    private refreshInBackground(locale: BlogLocale, key: string): void {
+        if (this.inFlight.has(locale)) return;
+        void this.refresh(locale, key).catch((error: unknown) => {
+            this.retryAfter.set(locale, Date.now() + REFRESH_RETRY_COOLDOWN_MS);
+            this.logger.warn(
+                `Background blog refresh failed for ${locale}: ${error instanceof Error ? error.message : String(error)}`,
+            );
+        });
     }
 }

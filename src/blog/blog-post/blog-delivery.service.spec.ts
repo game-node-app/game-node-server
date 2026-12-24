@@ -118,19 +118,22 @@ describe("blog delivery", () => {
         expect(cms.articles).toHaveBeenCalledTimes(1);
         expect(presentation.present).toHaveBeenCalledTimes(2);
         expect(cache.set).toHaveBeenCalledWith(
-            "blog:presented:v1:en",
-            expect.any(Array),
-            600000,
+            "blog:presented:v2:en",
+            {
+                articles: expect.any(Array),
+                freshUntil: expect.any(Number),
+            },
+            86_400_000,
         );
-        expect([...stored.keys()]).toEqual(["blog:presented:v1:en"]);
+        expect([...stored.keys()]).toEqual(["blog:presented:v2:en"]);
     });
     it("keys the presentation cache per locale", async () => {
         await delivery.list("en", undefined, 0, 10);
         await delivery.list("pt-BR", undefined, 0, 10);
         expect(presentation.present).toHaveBeenCalledTimes(4);
         expect(cache.set.mock.calls.map(([key]) => key)).toEqual([
-            "blog:presented:v1:en",
-            "blog:presented:v1:pt-BR",
+            "blog:presented:v2:en",
+            "blog:presented:v2:pt-BR",
         ]);
     });
     it("filters tag pages without mutating the cached dataset", async () => {
@@ -144,9 +147,10 @@ describe("blog delivery", () => {
         expect((await delivery.list("en", undefined, 0, 10))[0]).toHaveLength(
             2,
         );
-        expect((stored.get("blog:presented:v1:en") as unknown[]).length).toBe(
-            2,
-        );
+        expect(
+            (stored.get("blog:presented:v2:en") as { articles: unknown[] })
+                .articles.length,
+        ).toBe(2);
     });
     it("previews the exact requested translation live, bypassing the public cache", async () => {
         const row = await delivery.preview("b", "pt-BR");
@@ -263,5 +267,127 @@ describe("blog delivery", () => {
         const [rows] = await delivery.list("en", undefined, 0, 10);
         expect(rows).toHaveLength(2);
         expect(cache.set).toHaveBeenCalledTimes(1);
+    });
+    it("coalesces concurrent cold misses for the same locale into one CMS fetch and presentation pass", async () => {
+        const stored = new Map<string, unknown>();
+        cache.get.mockImplementation(async (key: string) => stored.get(key));
+        cache.set.mockImplementation(async (key: string, value: unknown) => {
+            stored.set(key, value);
+        });
+        let resolveCms!: (value: CmsArticle[]) => void;
+        const cmsPending = new Promise<CmsArticle[]>((resolve) => {
+            resolveCms = resolve;
+        });
+        cms.articles.mockReturnValueOnce(cmsPending);
+        const isolated = new BlogDeliveryService(
+            cms as unknown as BlogCmsService,
+            presentation as unknown as BlogPresentationService,
+            cache as unknown as Cache,
+        );
+        const first = isolated.list("en", undefined, 0, 10);
+        const second = isolated.tags("en");
+        const third = isolated.one("a", "en");
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        resolveCms([
+            article("a", [translation("en", "published")], "review"),
+            article("b", [translation("en", "published")], "news"),
+        ]);
+        const [[rows, total], tags, one] = await Promise.all([
+            first,
+            second,
+            third,
+        ]);
+        expect(total).toBe(2);
+        expect(rows).toHaveLength(2);
+        expect(tags).toEqual([
+            { id: "news", name: "news" },
+            { id: "review", name: "review" },
+        ]);
+        expect(one.id).toBe("a");
+        expect(cms.articles).toHaveBeenCalledTimes(1);
+        expect(presentation.present).toHaveBeenCalledTimes(2);
+        expect(cache.set).toHaveBeenCalledTimes(1);
+    });
+    it("serves stale cached articles immediately and refreshes once in the background", async () => {
+        const stored = new Map<string, unknown>();
+        const staleArticles = [
+            await present(
+                article("stale", [translation("en", "published")], "review"),
+                translation("en", "published"),
+                "en",
+                ["en"],
+            ),
+        ];
+        presentation.present.mockClear();
+        stored.set("blog:presented:v2:en", {
+            articles: staleArticles,
+            freshUntil: Date.now() - 1,
+        });
+        cache.get.mockImplementation(async (key: string) => stored.get(key));
+        cache.set.mockImplementation(async (key: string, value: unknown) => {
+            stored.set(key, value);
+        });
+        let resolveCms!: (value: CmsArticle[]) => void;
+        cms.articles.mockImplementationOnce(
+            () =>
+                new Promise<CmsArticle[]>((resolve) => {
+                    resolveCms = resolve;
+                }),
+        );
+        const isolated = new BlogDeliveryService(
+            cms as unknown as BlogCmsService,
+            presentation as unknown as BlogPresentationService,
+            cache as unknown as Cache,
+        );
+
+        const [firstRows] = await isolated.list("en", undefined, 0, 10);
+        const [secondRows] = await isolated.list("en", undefined, 0, 10);
+        expect(firstRows.map((row) => row.id)).toEqual(["stale"]);
+        expect(secondRows.map((row) => row.id)).toEqual(["stale"]);
+        expect(cms.articles).toHaveBeenCalledTimes(1);
+
+        resolveCms([
+            article("fresh", [translation("en", "published")], "news"),
+        ]);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+
+        const [refreshedRows] = await isolated.list("en", undefined, 0, 10);
+        expect(refreshedRows.map((row) => row.id)).toEqual(["fresh"]);
+        expect(cms.articles).toHaveBeenCalledTimes(1);
+        expect(cache.set).toHaveBeenCalledTimes(1);
+    });
+    it("keeps serving stale articles and cools down retries when background refresh fails", async () => {
+        const stored = new Map<string, unknown>();
+        const staleArticles = [
+            await present(
+                article("stale", [translation("en", "published")], "review"),
+                translation("en", "published"),
+                "en",
+                ["en"],
+            ),
+        ];
+        stored.set("blog:presented:v2:en", {
+            articles: staleArticles,
+            freshUntil: Date.now() - 1,
+        });
+        cache.get.mockImplementation(async (key: string) => stored.get(key));
+        cache.set.mockImplementation(async (key: string, value: unknown) => {
+            stored.set(key, value);
+        });
+        cms.articles.mockRejectedValueOnce(new Error("cms down"));
+        const isolated = new BlogDeliveryService(
+            cms as unknown as BlogCmsService,
+            presentation as unknown as BlogPresentationService,
+            cache as unknown as Cache,
+        );
+
+        const [firstRows] = await isolated.list("en", undefined, 0, 10);
+        expect(firstRows.map((row) => row.id)).toEqual(["stale"]);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+
+        const [secondRows] = await isolated.list("en", undefined, 0, 10);
+        expect(secondRows.map((row) => row.id)).toEqual(["stale"]);
+        expect(cms.articles).toHaveBeenCalledTimes(1);
+        expect(cache.set).not.toHaveBeenCalled();
     });
 });
