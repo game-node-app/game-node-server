@@ -1,8 +1,4 @@
-import {
-    BadRequestException,
-    HttpException,
-    HttpStatus,
-} from "@nestjs/common";
+import { BadRequestException, HttpException, HttpStatus } from "@nestjs/common";
 import { DataSource } from "typeorm";
 import { LibraryAccessService } from "../libraries/library-access.service";
 import {
@@ -503,15 +499,33 @@ describe("CommentService cursor pagination", () => {
             createdAt: new Date("2026-12-15T12:00:30Z"),
         };
         reviewRepo.find.mockResolvedValue([child]);
-        const first = { id: "comment-2", createdAt: new Date("2026-12-15T12:00:00Z") };
-        const second = { id: "comment-3", createdAt: new Date("2026-12-15T12:01:00Z") };
-        const third = { id: "comment-4", createdAt: new Date("2026-12-15T12:02:00Z") };
+        const first = {
+            id: "comment-2",
+            createdAt: new Date("2026-12-15T12:00:00Z"),
+        };
+        const second = {
+            id: "comment-3",
+            createdAt: new Date("2026-12-15T12:01:00Z"),
+        };
+        const third = {
+            id: "comment-4",
+            createdAt: new Date("2026-12-15T12:02:00Z"),
+        };
         queryBuilder.getRawAndEntities.mockResolvedValue({
             entities: [first, second, third],
             raw: [
-                { comment_id: "comment-2", comment_cursor_created_at: "2026-12-15 12:00:00.000000" },
-                { comment_id: "comment-3", comment_cursor_created_at: "2026-12-15 12:01:00.500000" },
-                { comment_id: "comment-4", comment_cursor_created_at: "2026-12-15 12:02:00.000000" },
+                {
+                    comment_id: "comment-2",
+                    comment_cursor_created_at: "2026-12-15 12:00:00.000000",
+                },
+                {
+                    comment_id: "comment-3",
+                    comment_cursor_created_at: "2026-12-15 12:01:00.500000",
+                },
+                {
+                    comment_id: "comment-4",
+                    comment_cursor_created_at: "2026-12-15 12:02:00.000000",
+                },
             ],
         });
 
@@ -519,9 +533,9 @@ describe("CommentService cursor pagination", () => {
             {
                 sourceType: CommentSourceType.REVIEW,
                 sourceId: "review-1",
-                cursor: Buffer.from("2026-12-15 12:00:00.000000|comment-1").toString(
-                    "base64url",
-                ),
+                cursor: Buffer.from(
+                    "2026-12-15 12:00:00.000000|comment-1",
+                ).toString("base64url"),
                 limit: 2,
             },
             "viewer-1",
@@ -577,7 +591,9 @@ describe("CommentService cursor pagination", () => {
                 {
                     sourceType: CommentSourceType.ACTIVITY,
                     sourceId: "hidden-activity",
-                    cursor: Buffer.from("missing-separator").toString("base64url"),
+                    cursor: Buffer.from("missing-separator").toString(
+                        "base64url",
+                    ),
                 },
                 undefined,
             ),
@@ -631,5 +647,116 @@ describe("CommentController viewer forwarding", () => {
             {},
             "viewer-1",
         );
+    });
+});
+
+describe("CommentService HTML sanitization", () => {
+    function makeWriteHarness() {
+        const savedComments: any[] = [];
+        const reviewRepo = {
+            findOneBy: jest.fn(async () => ({
+                id: "review-1",
+                profileUserId: "author-1",
+            })),
+        };
+        const reviewCommentRepo = {
+            create: jest.fn((value: any) => value),
+            save: jest.fn(async (value: any) => {
+                const saved = { id: "comment-1", ...value };
+                savedComments.push(saved);
+                return saved;
+            }),
+            update: jest.fn(async () => ({ affected: 1 })),
+        };
+        const manager = {
+            queryRunner: { isTransactionActive: true },
+            connection: { options: {} },
+            query: jest.fn(async () => ({ insertId: 1 })),
+            getRepository: jest.fn((entity: unknown) => {
+                if (entity === ReviewComment) return reviewCommentRepo;
+                return reviewRepo;
+            }),
+        };
+        const dataSource = {
+            getRepository: jest.fn((entity: unknown) => {
+                if (entity === ReviewComment) return reviewCommentRepo;
+                throw new Error(`Unexpected repository: ${String(entity)}`);
+            }),
+            transaction: jest.fn(async (run: (m: any) => Promise<any>) =>
+                run(manager),
+            ),
+        };
+        const enqueue = jest.fn(async () => undefined);
+        const service = new CommentService(
+            dataSource as unknown as DataSource,
+            {} as LibraryAccessService,
+            { enqueue } as any,
+        );
+        return {
+            service,
+            dataSource,
+            reviewCommentRepo,
+            enqueue,
+            savedComments,
+        };
+    }
+
+    it("strips dangerous HTML on create while preserving allowed formatting", async () => {
+        const { service, reviewCommentRepo } = makeWriteHarness();
+
+        await service.create("author-1", {
+            sourceType: CommentSourceType.REVIEW,
+            sourceId: "11111111-1111-4111-8111-111111111111",
+            content:
+                '<p>Great <strong>review</strong> <a href="javascript:alert(1)" onclick="evil()">bad</a> <a href="https://example.com" title="ok" onmouseover="evil()">link</a></p><script>alert(1)</script><img src="x" onerror="alert(1)"><iframe src="https://evil.test"></iframe>',
+        });
+
+        expect(reviewCommentRepo.create).toHaveBeenCalledWith(
+            expect.objectContaining({
+                content:
+                    '<p>Great <strong>review</strong> <a>bad</a> <a href="https://example.com" title="ok">link</a></p>',
+            }),
+        );
+    });
+
+    it("rejects create payloads with no visible text after sanitization", async () => {
+        const { service, dataSource } = makeWriteHarness();
+
+        await expect(
+            service.create("author-1", {
+                sourceType: CommentSourceType.REVIEW,
+                sourceId: "11111111-1111-4111-8111-111111111111",
+                content: '<script>alert(1)</script><img src="x" onerror="x">',
+            }),
+        ).rejects.toThrow(BadRequestException);
+        expect(dataSource.transaction).not.toHaveBeenCalled();
+    });
+
+    it("strips dangerous HTML on update and rejects empty sanitized content", async () => {
+        const { service, reviewCommentRepo, enqueue } = makeWriteHarness();
+
+        await service.update("author-1", "comment-1", {
+            sourceType: CommentSourceType.REVIEW,
+            content:
+                '<p>Updated</p><svg onload="alert(1)"></svg><script>x()</script>',
+        });
+
+        expect(reviewCommentRepo.update).toHaveBeenCalledWith(
+            { profileUserId: "author-1", id: "comment-1" },
+            { content: "<p>Updated</p>" },
+        );
+        expect(enqueue).toHaveBeenCalledTimes(1);
+
+        reviewCommentRepo.update.mockClear();
+        enqueue.mockClear();
+
+        await expect(
+            service.update("author-1", "comment-1", {
+                sourceType: CommentSourceType.REVIEW,
+                content: '<img src="x" onerror="alert(1)">',
+            }),
+        ).rejects.toThrow(BadRequestException);
+        expect(reviewCommentRepo.update).not.toHaveBeenCalled();
+        expect(enqueue).not.toHaveBeenCalled();
     });
 });
