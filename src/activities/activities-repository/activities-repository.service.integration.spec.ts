@@ -1026,7 +1026,7 @@ describe("ActivitiesRepositoryService (behavioral integration)", () => {
                 "INSERT INTO collection_entry (id, libraryUserId, gameId, visibility) VALUES (?, ?, ?, ?)",
                 [entryId, owner, 99510001, LibraryVisibility.Private],
             );
-            await dataSource.getRepository(Activity).save(
+            const { id } = await dataSource.getRepository(Activity).save(
                 dataSource.getRepository(Activity).create({
                     type: ActivityType.COLLECTION_ENTRY,
                     profileUserId: owner,
@@ -1036,6 +1036,9 @@ describe("ActivitiesRepositoryService (behavioral integration)", () => {
             );
             const feed = createFeed([owner]);
             const other = randomUUID();
+            // Hidden after the scan: the load checks again.
+            expect((await service.findScanned([id], other)).size).toBe(0);
+            expect((await service.findScanned([id], owner)).size).toBe(1);
             expect((await feed.findGroups(other, following())).data).toEqual(
                 [],
             );

@@ -267,7 +267,7 @@ export class FeedService {
             [...likers.values()].flat(),
         );
         for (const capture of captures) {
-            capture.likedByFollowing = (likers.get(capture.id) ?? []).flatMap(
+            capture.likedByFollowing = (likers.get(capture.id.toLowerCase()) ?? []).flatMap(
                 (userId) => people.get(userId) ?? [],
             );
         }

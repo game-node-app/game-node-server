@@ -29,7 +29,8 @@ export async function findLikedByFollowing(
             [viewerUserId, ids, LIKERS_PER_ITEM],
         );
     for (const row of rows) {
-        const key = String(row.itemId);
+        // A like keeps the capture id as the client spelled it.
+        const key = String(row.itemId).toLowerCase();
         likers.set(key, [...(likers.get(key) ?? []), row.userId]);
     }
     return likers;

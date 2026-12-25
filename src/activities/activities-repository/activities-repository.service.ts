@@ -878,7 +878,7 @@ export class ActivitiesRepositoryService {
         }));
     }
 
-    /** Loads scanned activities. Visibility is checked by the scan, not here. */
+    /** Loads scanned activities, leaving out what the viewer lost access to since the scan. */
     async findScanned(
         ids: string[],
         viewerUserId?: string,
@@ -890,7 +890,19 @@ export class ActivitiesRepositoryService {
             relationLoadStrategy: "query",
         });
         const hydrated = await this.hydrate(activities, viewerUserId);
-        return new Map(hydrated.map((activity) => [activity.id, activity]));
+        // Checked after the load, so nothing hidden in between is returned.
+        const visibleQuery = this.activitiesRepository
+            .createQueryBuilder("activity")
+            .select("activity.id", "id")
+            .where("activity.id IN (:...ids)", { ids });
+        this.applyViewerVisibility(visibleQuery, viewerUserId);
+        const visibleRows = await visibleQuery.getRawMany<{ id: string }>();
+        const visibleIds = new Set(visibleRows.map((row) => row.id));
+        return new Map(
+            hydrated
+                .filter((activity) => visibleIds.has(activity.id))
+                .map((activity) => [activity.id, activity]),
+        );
     }
 
     async findAllBy(by: FindManyOptions<Activity>) {

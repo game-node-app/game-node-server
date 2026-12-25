@@ -31,6 +31,12 @@ const recipientAchievementActivityVisibilitySql = (activityAlias: string) =>
         "recipient",
     ).replaceAll(":recipient", "inbox.recipientUserId");
 
+/** SQL twin of `isCaptureVisibleToViewer`; `viewer` is a column or a placeholder used twice. */
+const captureVisibilitySql = (capture: string, viewer: string) =>
+    `(${capture}.visibility = 'public' OR ${capture}.profileUserId = ${viewer}
+        OR (${capture}.visibility = 'followers' AND EXISTS (SELECT 1 FROM user_follow cf
+            WHERE cf.followerUserId = ${viewer} AND cf.followedUserId = ${capture}.profileUserId)))`;
+
 // Only existence/access metadata is consulted; presentation comes from the inbox.
 // Reviews are public. The collection activity check relies on the entry rule above it for the
 // library ceiling, since a collection activity and its entry share the owner.
@@ -38,7 +44,7 @@ export const NOTIFICATION_ELIGIBILITY_SQL = `
     (COALESCE(inbox.rootType, '') NOT IN ('post', 'review', 'activity', 'capture')
      OR (inbox.rootType = 'post' AND EXISTS (SELECT 1 FROM post p WHERE p.id = inbox.rootId AND p.deletedAt IS NULL))
      OR (inbox.rootType = 'review' AND EXISTS (SELECT 1 FROM review r WHERE r.id = inbox.rootId))
-     OR (inbox.rootType = 'capture' AND EXISTS (SELECT 1 FROM capture cap WHERE cap.id = inbox.rootId AND cap.processingStatus = 'ready'))
+     OR (inbox.rootType = 'capture' AND EXISTS (SELECT 1 FROM capture cap WHERE cap.id = inbox.rootId AND cap.processingStatus = 'ready' AND ${captureVisibilitySql("cap", "inbox.recipientUserId")}))
      OR (inbox.rootType = 'activity' AND EXISTS (SELECT 1 FROM activity a WHERE a.id = inbox.rootId
         AND (a.postId IS NULL OR EXISTS (SELECT 1 FROM post p WHERE p.id = a.postId AND p.deletedAt IS NULL))
         AND (a.reviewId IS NULL OR EXISTS (SELECT 1 FROM review r WHERE r.id = a.reviewId))
@@ -71,9 +77,13 @@ export async function lockNotificationRoot(
         return rows[0] || null;
     }
     if (type === "capture") {
+        // The recipient may have lost access since the event was recorded.
+        const viewerId = access?.viewerId;
         const rows = await manager.query(
-            "SELECT id, profileUserId, gameId FROM capture WHERE id = ? AND processingStatus = 'ready' FOR UPDATE",
-            [id],
+            `SELECT cap.id, cap.profileUserId, cap.gameId FROM capture cap
+            WHERE cap.id = ? AND cap.processingStatus = 'ready'
+            ${viewerId ? `AND ${captureVisibilitySql("cap", "?")}` : ""} FOR UPDATE OF cap`,
+            viewerId ? [id, viewerId, viewerId] : [id],
         );
         return rows[0] || null;
     }

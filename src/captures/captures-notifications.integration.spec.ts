@@ -297,4 +297,52 @@ describe("Capture like and comment notifications", () => {
             }),
         ).rejects.toThrow("not part of this capture");
     });
+
+    it("keeps a capture reply from someone who lost access to the capture", async () => {
+        const setVisibility = (visibility: string) =>
+            source.query("UPDATE capture SET visibility = ? WHERE id = ?", [
+                visibility,
+                captureId,
+            ]);
+        const read = async () =>
+            (await notifications.findAll(actor, { limit: 10 })).data.length;
+        const first = await service.addComment(actor, captureId, {
+            content: "First",
+        });
+        const reply = () =>
+            service.addComment(owner, captureId, {
+                content: "@first secret",
+                replyToId: first.id,
+            });
+
+        // Already delivered, then hidden: it follows the current access.
+        await reply();
+        await projectPending(actor);
+        expect(await read()).toBe(1);
+        await setVisibility("private");
+        expect(await read()).toBe(0);
+        await setVisibility("followers");
+        expect(await read()).toBe(0);
+        await source.query(
+            "INSERT INTO user_follow (followerUserId, followedUserId) VALUES (?, ?)",
+            [actor, owner],
+        );
+        expect(await read()).toBe(1);
+
+        // Written after the access was lost: never stored for the recipient.
+        await setVisibility("private");
+        await reply();
+        await projectPending(actor);
+        await setVisibility("public");
+        const page = await notifications.findAll(actor, { limit: 10 });
+        expect(page.data).toHaveLength(1);
+        expect(page.data[0].eventCount).toBe(1);
+
+        // The owner still hears about a private capture of their own.
+        await projectPending(owner);
+        await setVisibility("private");
+        expect(
+            (await notifications.findAll(owner, { limit: 10 })).data,
+        ).toHaveLength(1);
+    });
 });

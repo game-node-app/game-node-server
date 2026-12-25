@@ -1313,7 +1313,8 @@ describe("combined feed (MySQL 8.4)", () => {
             );
             await source.query(
                 "INSERT INTO capture_like (captureId, profileUserId, createdAt) VALUES (?, ?, ?)",
-                [capture.id, userId, at],
+                // The like endpoint stores the id as the client wrote it.
+                [capture.id.toUpperCase(), userId, at],
             );
         }
         const read = async (userId?: string) => {
