@@ -7,12 +7,14 @@ import {
     ParseIntPipe,
     Post,
     Query,
+    UnauthorizedException,
     UseGuards,
     UseInterceptors,
 } from "@nestjs/common";
 import { AuthGuard } from "../../auth/auth.guard";
 import { parseRoles } from "../../auth/auth.service";
 import { Session } from "../../auth/session.decorator";
+import { Public } from "../../auth/public.decorator";
 import { ExternalGameService } from "./external-game.service";
 import { Roles } from "../../auth/roles.decorator";
 import { EUserRoles } from "../../utils/constants";
@@ -35,19 +37,21 @@ export class ExternalGameController {
     constructor(private readonly externalGameService: ExternalGameService) {}
 
     /**
-     * Any signed-in user may look up exact category + store IDs (`category` with `uids`);
-     * the unfiltered catalog listing stays limited to moderators and admins.
+     * Anyone may look up exact category + store IDs (`category` with `uids`);
+     * the unfiltered catalog listing stays limited to signed-in moderators and admins.
      */
     @Get()
+    @Public()
     @UseInterceptors(PaginationInterceptor)
     @ApiOkResponse({
         type: FindExternalGamesResponseDto,
     })
     public async findAll(
         @Query() dto: FindExternalGamesRequestDto,
-        @Session() session: SessionContainer,
+        @Session() session: SessionContainer | undefined,
     ) {
         if (dto.uids === undefined) {
+            if (!session) throw new UnauthorizedException();
             const roles = parseRoles(session.user.role);
             if (
                 ![EUserRoles.MOD, EUserRoles.ADMIN].some((role) =>
