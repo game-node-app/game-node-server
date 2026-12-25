@@ -71,8 +71,11 @@ export interface CommentCreatedPayload {
 
 export interface CommentRepliedPayload {
     commentId: string;
+    /** Top-level comment of the thread; on captures, the comment answered. */
     parentCommentId: string;
-    rootType: "review" | "post" | "activity";
+    /** Set when the recipient wrote a reply of the thread, not its top-level comment. */
+    repliedCommentId?: string;
+    rootType: "review" | "post" | "activity" | "capture";
     rootId: string;
 }
 

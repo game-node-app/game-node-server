@@ -3,6 +3,7 @@ import { DataSource } from "typeorm";
 import { CapturesService } from "../captures/captures.service";
 import type {
     CaptureAuthorSummaryDto,
+    CaptureFeedGroupDto,
     CaptureGameSummaryDto,
 } from "../captures/dto/capture.dto";
 import type { Post } from "../posts/entity/post.entity";
@@ -15,9 +16,21 @@ import {
     encodeFeedCursor,
 } from "./feed-cursor.util";
 import { mergeFeedSources } from "./feed-merge.util";
+import { findLikedByFollowing } from "./liked-by-following.util";
 import { FeedCriteria, GetFeedDto } from "./dto/get-feed.dto";
 import { GetFeedPostsDto } from "./dto/get-feed-posts.dto";
-import { FeedItemDto, FeedPostDto, FeedResponseDto } from "./dto/feed-response.dto";
+import {
+    FeedHighlightAuthorDto,
+    FeedHighlightGameDto,
+    FeedHighlightsResponseDto,
+    FeedItemDto,
+    FeedPostDto,
+    FeedResponseDto,
+} from "./dto/feed-response.dto";
+
+/** Recent feed items the highlights are taken from. */
+const HIGHLIGHTS_SCAN = 50;
+const MAX_HIGHLIGHTS = 5;
 
 function resolveLimit(value: number | undefined): number {
     const limit = Number(value ?? 10);
@@ -44,7 +57,54 @@ export class FeedService {
         private readonly capturesService: CapturesService,
     ) {}
 
+    /** Never answers an empty page that has a next one, so clients do not have to chase cursors. */
     async getFeed(
+        dto: GetFeedDto,
+        viewerUserId?: string,
+    ): Promise<FeedResponseDto> {
+        let page = await this.getFeedPage(dto, viewerUserId);
+        while (page.data.length === 0 && page.nextCursor) {
+            page = await this.getFeedPage(
+                { ...dto, cursor: page.nextCursor },
+                viewerUserId,
+            );
+        }
+        return page;
+    }
+
+    async getHighlights(
+        criteria?: FeedCriteria,
+        viewerUserId?: string,
+    ): Promise<FeedHighlightsResponseDto> {
+        const { data } = await this.getFeed(
+            { criteria, limit: HIGHLIGHTS_SCAN },
+            viewerUserId,
+        );
+        const games = new Map<number, FeedHighlightGameDto>();
+        const authors = new Map<string, FeedHighlightAuthorDto>();
+        for (const item of data) {
+            const { game, author } = item.post ?? item.captureGroup ?? {};
+            if (game) {
+                const entry = games.get(game.id) ?? { game, itemsCount: 0 };
+                entry.itemsCount++;
+                games.set(game.id, entry);
+            }
+            if (author && !authors.has(author.userId)) {
+                authors.set(author.userId, {
+                    author,
+                    gameName: game?.name ?? null,
+                });
+            }
+        }
+        return {
+            games: [...games.values()]
+                .sort((a, b) => b.itemsCount - a.itemsCount)
+                .slice(0, MAX_HIGHLIGHTS),
+            authors: [...authors.values()].slice(0, MAX_HIGHLIGHTS),
+        };
+    }
+
+    private async getFeedPage(
         dto: GetFeedDto,
         viewerUserId?: string,
     ): Promise<FeedResponseDto> {
@@ -123,7 +183,10 @@ export class FeedService {
             ),
         ]);
 
-        const postDtos = await this.hydrateFeedPosts(posts, viewerUserId);
+        const [postDtos] = await Promise.all([
+            this.hydrateFeedPosts(posts, viewerUserId),
+            this.attachCaptureLikers([...hydratedGroups.values()], viewerUserId),
+        ]);
         const data: FeedItemDto[] = [];
         for (const item of merged.items) {
             if (item.type === "post") {
@@ -188,6 +251,28 @@ export class FeedService {
         };
     }
 
+    private async attachCaptureLikers(
+        groups: CaptureFeedGroupDto[],
+        viewerUserId?: string,
+    ): Promise<void> {
+        const captures = groups.flatMap((group) => group.captures);
+        const likers = await findLikedByFollowing(
+            this.dataSource.manager,
+            "capture",
+            captures.map((capture) => capture.id),
+            viewerUserId,
+        );
+        if (likers.size === 0) return;
+        const people = await this.capturesService.buildAuthorSummaries(
+            [...likers.values()].flat(),
+        );
+        for (const capture of captures) {
+            capture.likedByFollowing = (likers.get(capture.id.toLowerCase()) ?? []).flatMap(
+                (userId) => people.get(userId) ?? [],
+            );
+        }
+    }
+
     private async hydrateFeedPosts(
         posts: Post[],
         viewerUserId?: string,
@@ -202,12 +287,21 @@ export class FeedService {
             .map((post) => post.statisticsTargetId)
             .filter((id): id is number => id != null);
 
+        const likers = await findLikedByFollowing(
+            this.dataSource.manager,
+            "post",
+            targetIds,
+            viewerUserId,
+        );
         const hydrateCaptures = this.postsService.hydratePostCaptures(
             posts,
             viewerUserId,
         );
         const [authors, games, likes, commentRows] = await Promise.all([
-            this.capturesService.buildAuthorSummaries(userIds),
+            this.capturesService.buildAuthorSummaries([
+                ...userIds,
+                ...[...likers.values()].flat(),
+            ]),
             this.capturesService.buildGameSummaries(gameIds),
             findLikeSummaries(this.dataSource.manager, targetIds, viewerUserId),
             this.dataSource.query<
@@ -250,6 +344,9 @@ export class FeedService {
                 likesCount: likeSummary?.likesCount ?? 0,
                 commentsCount: commentsByPost.get(post.id.toLowerCase()) ?? 0,
                 isLiked: likeSummary?.isLiked ?? false,
+                likedByFollowing: (
+                    likers.get(String(post.statisticsTargetId)) ?? []
+                ).flatMap((userId) => authors.get(userId) ?? []),
             });
         }
         return result;

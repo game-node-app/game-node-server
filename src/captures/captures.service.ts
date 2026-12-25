@@ -2654,6 +2654,17 @@ export class CapturesService {
                 { manager, lock: true },
             );
             const commentRepository = manager.getRepository(CaptureComment);
+            const answered = dto.replyToId
+                ? await commentRepository.findOneBy({
+                      id: dto.replyToId,
+                      captureId,
+                  })
+                : null;
+            if (dto.replyToId && !answered) {
+                throw new BadRequestException(
+                    "Replied comment is not part of this capture.",
+                );
+            }
             const inserted = await commentRepository.save(
                 commentRepository.create({
                     captureId,
@@ -2661,7 +2672,25 @@ export class CapturesService {
                     content: dto.content,
                 }),
             );
-            if (capture.profileUserId !== userId) {
+            if (answered && answered.profileUserId !== userId) {
+                await appendNotificationIntent(manager, {
+                    eventType: "comment.replied",
+                    eventVersion: 1,
+                    occurredAt: inserted.createdAt ?? new Date(),
+                    recipientUserId: answered.profileUserId,
+                    actorUserId: userId,
+                    payload: {
+                        commentId: inserted.id,
+                        parentCommentId: answered.id,
+                        rootType: "capture",
+                        rootId: captureId,
+                    },
+                });
+            }
+            if (
+                capture.profileUserId !== userId &&
+                capture.profileUserId !== answered?.profileUserId
+            ) {
                 await appendNotificationIntent(manager, {
                     eventType: "comment.created",
                     eventVersion: 1,

@@ -42,6 +42,12 @@ export class FeedPostDto {
 
     @ApiProperty()
     isLiked: boolean;
+
+    @ApiProperty({
+        type: () => [CaptureAuthorSummaryDto],
+        description: "Up to two people the viewer follows who liked it",
+    })
+    likedByFollowing: CaptureAuthorSummaryDto[];
 }
 
 export class FeedItemDto {
@@ -61,6 +67,30 @@ export class FeedItemDto {
 
     @ApiPropertyOptional({ type: () => CaptureFeedGroupDto, nullable: true })
     captureGroup: CaptureFeedGroupDto | null;
+}
+
+export class FeedHighlightGameDto {
+    @ApiProperty({ type: () => CaptureGameSummaryDto })
+    game: CaptureGameSummaryDto;
+
+    @ApiProperty({ description: "Recent feed items about the game" })
+    itemsCount: number;
+}
+
+export class FeedHighlightAuthorDto {
+    @ApiProperty({ type: () => CaptureAuthorSummaryDto })
+    author: CaptureAuthorSummaryDto;
+
+    @ApiPropertyOptional({ type: String, nullable: true })
+    gameName: string | null;
+}
+
+export class FeedHighlightsResponseDto {
+    @ApiProperty({ type: [FeedHighlightGameDto] })
+    games: FeedHighlightGameDto[];
+
+    @ApiProperty({ type: [FeedHighlightAuthorDto] })
+    authors: FeedHighlightAuthorDto[];
 }
 
 export class FeedResponseDto {

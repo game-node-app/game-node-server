@@ -678,7 +678,7 @@ export class CommentService {
     }
 
     async create(userId: string, dto: CreateCommentDto) {
-        const { sourceType, sourceId, childOf } = dto;
+        const { sourceType, sourceId, childOf, replyToId } = dto;
         const content = this.sanitizeContent(dto.content);
 
         const targetEntity = match<CommentSourceType, any>(sourceType)
@@ -772,6 +772,24 @@ export class CommentService {
                     }
                 }
 
+                let repliedComment = parentComment;
+                if (replyToId && replyToId !== childOf) {
+                    repliedComment = childOf
+                        ? await manager
+                              .getRepository<AnyComment>(targetEntity)
+                              .findOneBy({
+                                  id: replyToId,
+                                  childOfId: childOf,
+                              } as any)
+                        : null;
+                    if (!repliedComment) {
+                        throw new HttpException(
+                            "Replied comment is not part of this thread",
+                            HttpStatus.BAD_REQUEST,
+                        );
+                    }
+                }
+
                 const commentRepo =
                     manager.getRepository<AnyComment>(targetEntity);
                 const newComment = commentRepo.create({
@@ -789,8 +807,18 @@ export class CommentService {
                 )) as AnyComment;
 
                 if (childOf && parentComment) {
-                    const recipientUserId = parentComment.profileUserId;
-                    if (recipientUserId && recipientUserId !== userId) {
+                    // The person answered and the thread's author, once each.
+                    const answered = new Map<string, AnyComment>();
+                    for (const comment of [repliedComment, parentComment]) {
+                        if (
+                            comment?.profileUserId &&
+                            comment.profileUserId !== userId &&
+                            !answered.has(comment.profileUserId)
+                        ) {
+                            answered.set(comment.profileUserId, comment);
+                        }
+                    }
+                    for (const [recipientUserId, comment] of answered) {
                         await appendNotificationIntent(manager, {
                             eventType: "comment.replied",
                             eventVersion: 1,
@@ -800,6 +828,9 @@ export class CommentService {
                             payload: {
                                 commentId: savedComment.id,
                                 parentCommentId: parentComment.id,
+                                ...(comment.id !== parentComment.id && {
+                                    repliedCommentId: comment.id,
+                                }),
                                 rootType,
                                 rootId: sourceId,
                             },

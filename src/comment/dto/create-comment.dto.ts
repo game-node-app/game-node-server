@@ -4,6 +4,7 @@ import {
     IsNotEmpty,
     IsOptional,
     IsString,
+    IsUUID,
     Length,
     MaxLength,
     MinLength,
@@ -30,4 +31,11 @@ export class CreateCommentDto {
     @IsOptional()
     @Length(36)
     childOf?: string;
+    /**
+     * Comment of the `childOf` thread being answered, when it is itself a reply.
+     * The thread stays one level deep; this only decides who is notified.
+     */
+    @IsOptional()
+    @IsUUID()
+    replyToId?: string;
 }

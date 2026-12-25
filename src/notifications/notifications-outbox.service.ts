@@ -133,20 +133,18 @@ export function validateNotificationIntent(
         case "comment.created":
         case "comment.replied": {
             allowed = ["commentId", "rootType", "rootId"];
-            const acceptedRootTypes =
-                intent.eventType === "comment.created"
-                    ? commentRootTypes
-                    : rootTypes;
             valid =
                 identity(payload.commentId) &&
-                acceptedRootTypes.includes(payload.rootType) &&
+                commentRootTypes.includes(payload.rootType) &&
                 identity(payload.rootId);
             if (intent.eventType === "comment.replied") {
-                allowed.push("parentCommentId");
+                allowed.push("parentCommentId", "repliedCommentId");
                 valid =
                     valid &&
                     identity(payload.parentCommentId) &&
-                    payload.parentCommentId !== payload.commentId;
+                    payload.parentCommentId !== payload.commentId &&
+                    (payload.repliedCommentId === undefined ||
+                        identity(payload.repliedCommentId));
             }
             break;
         }

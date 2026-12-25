@@ -177,7 +177,7 @@ describe("NotificationsOutboxService appendNotificationIntent", () => {
         ).not.toThrow();
     });
 
-    it("rejects a capture reply and a non-positive capture likeId", () => {
+    it("accepts a capture reply and rejects a non-positive capture likeId", () => {
         expect(() =>
             validateNotificationIntent({
                 eventType: "comment.replied",
@@ -191,7 +191,7 @@ describe("NotificationsOutboxService appendNotificationIntent", () => {
                     rootId: "capture-1",
                 },
             } as any),
-        ).toThrow(NotificationIntentValidationError);
+        ).not.toThrow();
         expect(() =>
             validateNotificationIntent({
                 eventType: "content.liked",

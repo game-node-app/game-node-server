@@ -253,4 +253,96 @@ describe("Capture like and comment notifications", () => {
         expect(page.data).toHaveLength(0);
         expect(page.unreadCount).toBe(0);
     });
+
+    it("notifies the answered person and the owner of a capture reply", async () => {
+        const first = await service.addComment(actor, captureId, {
+            content: "First",
+        });
+        await projectPending(owner);
+        const reply = await service.addComment(otherActor, captureId, {
+            content: "@first hi",
+            replyToId: first.id,
+        });
+        await projectPending(actor);
+        await projectPending(owner);
+
+        const answered = await notifications.findAll(actor, { limit: 10 });
+        expect(answered.data).toHaveLength(1);
+        expect(answered.data[0]).toMatchObject({
+            type: "comment.replied",
+            preview: { text: "@first hi" },
+            target: { type: "capture", id: captureId, focusId: reply.id },
+        });
+        const owners = await notifications.findAll(owner, { limit: 10 });
+        expect(owners.data[0]).toMatchObject({
+            type: "comment.created",
+            eventCount: 2,
+        });
+
+        // The owner is the one answered: one notification, not two.
+        const owned = await service.addComment(owner, captureId, {
+            content: "Thanks",
+        });
+        await service.addComment(actor, captureId, {
+            content: "@owner np",
+            replyToId: owned.id,
+        });
+        const rows = await projectPending(owner);
+        expect(rows.map((row) => row.eventType)).toEqual(["comment.replied"]);
+
+        await expect(
+            service.addComment(actor, captureId, {
+                content: "x",
+                replyToId: randomUUID(),
+            }),
+        ).rejects.toThrow("not part of this capture");
+    });
+
+    it("keeps a capture reply from someone who lost access to the capture", async () => {
+        const setVisibility = (visibility: string) =>
+            source.query("UPDATE capture SET visibility = ? WHERE id = ?", [
+                visibility,
+                captureId,
+            ]);
+        const read = async () =>
+            (await notifications.findAll(actor, { limit: 10 })).data.length;
+        const first = await service.addComment(actor, captureId, {
+            content: "First",
+        });
+        const reply = () =>
+            service.addComment(owner, captureId, {
+                content: "@first secret",
+                replyToId: first.id,
+            });
+
+        // Already delivered, then hidden: it follows the current access.
+        await reply();
+        await projectPending(actor);
+        expect(await read()).toBe(1);
+        await setVisibility("private");
+        expect(await read()).toBe(0);
+        await setVisibility("followers");
+        expect(await read()).toBe(0);
+        await source.query(
+            "INSERT INTO user_follow (followerUserId, followedUserId) VALUES (?, ?)",
+            [actor, owner],
+        );
+        expect(await read()).toBe(1);
+
+        // Written after the access was lost: never stored for the recipient.
+        await setVisibility("private");
+        await reply();
+        await projectPending(actor);
+        await setVisibility("public");
+        const page = await notifications.findAll(actor, { limit: 10 });
+        expect(page.data).toHaveLength(1);
+        expect(page.data[0].eventCount).toBe(1);
+
+        // The owner still hears about a private capture of their own.
+        await projectPending(owner);
+        await setVisibility("private");
+        expect(
+            (await notifications.findAll(owner, { limit: 10 })).data,
+        ).toHaveLength(1);
+    });
 });

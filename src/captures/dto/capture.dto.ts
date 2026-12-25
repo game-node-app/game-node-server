@@ -327,6 +327,13 @@ export class CaptureResponseDto {
     @ApiProperty()
     isLikedByViewer: boolean;
 
+    @ApiPropertyOptional({
+        type: () => [CaptureAuthorSummaryDto],
+        description:
+            "Up to two people the viewer follows who liked it; only in the feed",
+    })
+    likedByFollowing?: CaptureAuthorSummaryDto[];
+
     @ApiProperty()
     isSavedByViewer: boolean;
 
@@ -968,6 +975,16 @@ export class CreateCaptureCommentDto {
     @IsString()
     @MaxLength(MAX_CAPTURE_COMMENT_LENGTH)
     content: string;
+
+    @ApiPropertyOptional({
+        type: String,
+        format: "uuid",
+        description:
+            "Comment of the same capture being answered; its author is notified",
+    })
+    @IsOptional()
+    @IsUUID()
+    replyToId?: string;
 }
 
 export class PaginatedCaptureCommentsResponseDto {

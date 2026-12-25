@@ -1,4 +1,4 @@
-import { ApiPropertyOptional } from "@nestjs/swagger";
+import { ApiPropertyOptional, PickType } from "@nestjs/swagger";
 import { IsEnum, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min } from "class-validator";
 import { ClampLimit } from "../../utils/request-bounds";
 
@@ -49,3 +49,5 @@ export class GetFeedDto {
     @IsUUID()
     postId?: string;
 }
+
+export class GetFeedHighlightsDto extends PickType(GetFeedDto, ["criteria"]) {}
