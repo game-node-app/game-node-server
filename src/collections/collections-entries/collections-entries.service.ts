@@ -56,6 +56,7 @@ import type {
 import type { CollectionEntryStatusHistorySource } from "./collections-entries.constants";
 import type { LibraryAccess } from "../../libraries/library-visibility.constants";
 import type { CollectionEntriesScope } from "./collection-entries-query.builder";
+import { countedPlaytimeSql } from "../../playtime/counted-playtime";
 
 const LISTING_SELECT: FindOptionsSelect<CollectionEntry> = {
     id: true,
@@ -512,7 +513,7 @@ export class CollectionsEntriesService {
                 [entryIds],
             ),
             manager.query(
-                "SELECT `gameId`, SUM(`totalPlaytimeSeconds`) AS `seconds` FROM `user_playtime` WHERE `profileUserId` = ? AND `gameId` IN (?) GROUP BY `gameId`",
+                `SELECT up.gameId, SUM(up.totalPlaytimeSeconds) AS seconds FROM user_playtime up WHERE up.profileUserId = ? AND up.gameId IN (?) AND ${countedPlaytimeSql("up")} GROUP BY up.gameId`,
                 [ownerId, gameIds],
             ),
         ]);

@@ -657,6 +657,20 @@ than the truth after a correction. History is not rewritten by a correction. The
 first total of a second device on a game that already has history is a baseline and
 adds no period time. As with manual submissions, the totals are the user's own claim.
 
+### Emulated games
+
+The desktop also measures emulated games, with the platform of their console, and
+RetroAchievements measures the same play. Of these two sources only the larger total
+counts for one user, game and platform. `src/playtime/counted-playtime.ts` has the
+rule for lists (`countedPlaytimes`) and for SQL (`countedPlaytimeSql`). **Every new
+query that adds `user_playtime` rows of more than one source must use it.** Both rows
+stay stored, because the larger one can change. Endpoints that list the sources of a
+game leave out the other row, so a client that adds the list gets the right total.
+
+Period sums pick the source with more seconds in the period instead: a first import
+of a new RetroAchievements connection has no known period and must not hide the time
+that the desktop measured.
+
 ## Measured local import work
 
 The disposable-MySQL playtime fixture imports 1,001 PSN games with null played
@@ -1066,3 +1080,16 @@ minimum 1500 ms hold per permit). Achievements share the same per-game endpoint
 for both catalogue details (`points`, `globalPercentage`) and unlocks
 (`DateEarned` or `DateEarnedHardcore`), and are queued from the playtime handler
 using a progress fingerprint.
+
+GameNode Desktop reads two endpoints under `/v1/retroachievements`, both signed in:
+
+- `GET consoles/:consoleId/hashes` gives the games of a console that have achievements,
+  with the hashes of their files (`API_GetGameList.php`). The table is read at most once
+  a day per console, only when somebody asks, and is kept for 90 days. When
+  RetroAchievements does not answer, the older table is served and the next try is after
+  15 minutes. Express answers `If-None-Match` with 304.
+- `GET games/:gameId/progress` gives the achievements of one RetroAchievements game for
+  the connected account. Answers are shared for a minute. It uses the same provider
+  budget as the imports; after 20 seconds in the queue it answers 429 with `Retry-After`,
+  and the late answer serves the next request. Without a connection it answers 409 with
+  `code: "not_connected"`.

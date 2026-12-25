@@ -103,6 +103,7 @@ import {
 } from "./review-captures.util";
 import { isCaptureVisibleToViewer } from "../captures/captures-hydration.util";
 import { sanitizeReviewHtml } from "./review-html";
+import { countedPlaytimeSql } from "../playtime/counted-playtime";
 
 export class ReviewsService {
     private readonly logger = new Logger(ReviewsService.name);
@@ -871,6 +872,7 @@ export class ReviewsService {
                 .andWhere("pt.gameId IN (:...gameIds)", {
                     gameIds: visibleGameIds,
                 })
+                .andWhere(countedPlaytimeSql("pt"))
                 .groupBy("pt.profileUserId")
                 .addGroupBy("pt.gameId")
                 .addGroupBy("pt.platformId")

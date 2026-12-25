@@ -20,6 +20,7 @@ import {
     LibraryVisibility,
 } from "../../libraries/library-visibility.constants";
 import type { LibraryAccess } from "../../libraries/library-visibility.constants";
+import { countedPlaytimeSql } from "../../playtime/counted-playtime";
 
 interface YearRow {
     year: number | string;
@@ -151,6 +152,7 @@ export class ProfileMetricsDistributionService {
                                 AND entry.visibility IN (${placeholders(hiddenLevels)})
                                WHERE up.profileUserId = ?
                                  AND entry.id IS NULL
+                                 AND ${countedPlaytimeSql("up")}
                                GROUP BY YEAR(up.createdAt)
                                ORDER BY year ASC`,
                               [...hiddenLevels, userId],
@@ -160,6 +162,7 @@ export class ProfileMetricsDistributionService {
                                       COALESCE(SUM(up.totalPlaytimeSeconds), 0) AS count
                                FROM user_playtime up
                                WHERE up.profileUserId = ?
+                                 AND ${countedPlaytimeSql("up")}
                                GROUP BY YEAR(up.createdAt)
                                ORDER BY year ASC`,
                               [userId],

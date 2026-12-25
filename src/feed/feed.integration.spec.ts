@@ -23,6 +23,7 @@ import { UserFollow } from "../follow/entity/user-follow.entity";
 import { GameExternalGame } from "../game/external-game/entity/game-external-game.entity";
 import { Game } from "../game/game-repository/entities/game.entity";
 import { UserPlaytime } from "../playtime/entity/user-playtime.entity";
+import { ReviewsService } from "../reviews/reviews.service";
 import { Profile } from "../profile/entities/profile.entity";
 import { Post } from "../posts/entity/post.entity";
 import { PostsFeedService } from "../posts/posts-feed/posts-feed.service";
@@ -198,6 +199,55 @@ describe("combined feed (MySQL 8.4)", () => {
             [value, id],
         );
     }
+
+    it("shows time that two sources measured once in posts, captures and reviews", async () => {
+        const userId = await createUser();
+        await source.query(
+            "INSERT INTO user_playtime (source, profileUserId, gameId, totalPlaytimeSeconds, platformId) VALUES ('desktop', ?, ?, 5400, 6), ('retroachievements', ?, ?, 5000, 6)",
+            [userId, GAME_A, userId, GAME_A],
+        );
+        const entryId = randomUUID();
+        await source.query("INSERT INTO library (userId) VALUES (?)", [userId]);
+        await source.query(
+            "INSERT INTO collection_entry (id, gameId, libraryUserId, status, visibility) VALUES (?, ?, ?, 'playing', 'public')",
+            [entryId, GAME_A, userId],
+        );
+
+        const captures = capturesService as any;
+        expect(await captures.resolvePlaytime(userId, GAME_A)).toEqual({
+            minutes: 90,
+            source: "desktop",
+        });
+        expect(
+            await captures.loadViewerPlaytimeMinutes(userId, [GAME_A]),
+        ).toEqual(new Map([[GAME_A, 90]]));
+        expect(
+            await (postsService as any).resolvePostPlaytimeMinutes(
+                source.manager,
+                userId,
+                GAME_A,
+            ),
+        ).toBe(90);
+        const contexts = await (
+            ReviewsService.prototype as any
+        ).resolveFeedAuthorContexts.call(
+            {
+                libraryAccessService: {
+                    resolve: async () => ({
+                        audience: "owner",
+                        libraryVisibility: "public",
+                    }),
+                },
+                reviewsRepository: { manager: source.manager },
+            },
+            [{ profileUserId: userId, gameId: GAME_A, profile: { userId } }],
+            userId,
+        );
+        expect(contexts.get(`${userId}:${GAME_A}`)).toMatchObject({
+            playtimeSeconds: 5400,
+            platform: "PC",
+        });
+    });
 
     async function walkFeed(
         options: {

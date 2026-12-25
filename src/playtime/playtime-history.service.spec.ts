@@ -37,7 +37,11 @@ test("stores the attempt observation time in the existing history timestamp", as
 });
 
 test("counts sessions from the first positive observation and later increases", async () => {
-    const query = jest.fn().mockResolvedValue([{ total: "3" }]);
+    const query = jest.fn().mockResolvedValue([
+        { source: "psn", platformId: 7, total: "2" },
+        { source: "desktop", platformId: 19, total: "1" },
+        { source: "retroachievements", platformId: 19, total: "1" },
+    ]);
     const service = new PlaytimeHistoryService({ query } as any, {} as any);
 
     await expect(service.countSessionsForUserAndGame("user", 7)).resolves.toBe(
@@ -463,7 +467,7 @@ test("daily period grouping attributes increments to the observed UTC day", asyn
         { day: "2026-11-15", gameId: 3, platformId: 7, seconds: 120 },
     ]);
     expect(queryBuilder.groupBy).toHaveBeenCalledWith(
-        "DATE_FORMAT(ph.createdAt, '%Y-%m-%d'), ph.gameId, ph.platformId",
+        "DATE_FORMAT(ph.createdAt, '%Y-%m-%d'), ph.gameId, ph.platformId, ph.source",
     );
     expect(queryBuilder.where).toHaveBeenCalledWith(
         "observation.createdAt > :startDate AND observation.createdAt <= :endDate",

@@ -21,6 +21,7 @@ import {
 import { FindAllPlaytimeFiltersDto } from "./dto/find-all-playtime-filters.dto";
 import { getPreviousDate } from "../statistics/statistics.utils";
 import { PlaytimeHistoryService } from "./playtime-history.service";
+import { countedPlaytimeSql } from "./counted-playtime";
 import { toCumulativePlaytime } from "./playtime.util";
 import { UserPlaytimeDto } from "./dto/user-playtime.dto";
 import { generateChecksum } from "../utils/checksum";
@@ -174,6 +175,8 @@ export class PlaytimeService {
         );
         if (source) {
             qb.andWhere("up.source = :source", { source });
+        } else {
+            qb.andWhere(countedPlaytimeSql("up"));
         }
         if (platformId) {
             qb.andWhere("up.platformId = :platformId", { platformId });
@@ -202,7 +205,8 @@ export class PlaytimeService {
             .createQueryBuilder("up")
             .leftJoinAndSelect("up.platform", "platform")
             .where("up.profileUserId = :userId", { userId })
-            .andWhere("up.gameId = :gameId", { gameId });
+            .andWhere("up.gameId = :gameId", { gameId })
+            .andWhere(countedPlaytimeSql("up"));
 
         if (!this.applyLibraryVisibility(qb, userId, access)) return [];
 
@@ -244,6 +248,7 @@ export class PlaytimeService {
             .createQueryBuilder("up")
             .leftJoinAndSelect("up.platform", "platform")
             .where("up.profileUserId = :userId", { userId })
+            .andWhere(countedPlaytimeSql("up"))
             .orderBy("up.lastPlayedDate", "DESC")
             .skip(baseFindOptions.skip)
             .take(baseFindOptions.take);
@@ -269,6 +274,7 @@ export class PlaytimeService {
             .createQueryBuilder("up")
             .where("up.profileUserId = :profileUserId")
             .andWhere("up.lastPlayedDate >= :lastPlayedDate")
+            .andWhere(countedPlaytimeSql("up"))
             .leftJoinAndSelect("up.platform", "platform")
             .skip(baseFindOptions.skip)
             .limit(baseFindOptions.take);

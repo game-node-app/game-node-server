@@ -3,6 +3,7 @@ import { InjectRepository } from "@nestjs/typeorm";
 import { UserPlaytimeHistory } from "./entity/user-playtime-history.entity";
 import { Repository, SelectQueryBuilder } from "typeorm";
 import { CreateUserPlaytimeDto } from "./dto/create-user-playtime.dto";
+import { countedPlaytimes } from "./counted-playtime";
 import { UserPlaytimeSource } from "./playtime.constants";
 import { GetTotalPlaytimePeriodDto } from "./dto/get-total-playtime-period.dto";
 import { Cache } from "@nestjs/cache-manager";
@@ -192,10 +193,16 @@ export class PlaytimeHistoryService {
         userId: string,
         gameId: number,
     ): Promise<number> {
-        const rows = await this.playtimeHistoryRepository.query(
-            `SELECT COUNT(*) AS total
+        const rows: Array<{
+            source: UserPlaytimeSource;
+            platformId: number;
+            total: number | string;
+        }> = await this.playtimeHistoryRepository.query(
+            `SELECT source, platformId, COUNT(*) AS total
              FROM (
                  SELECT
+                     source,
+                     platformId,
                      totalPlaytimeSeconds,
                      LAG(totalPlaytimeSeconds) OVER (
                          PARTITION BY source, platformId ORDER BY createdAt, id
@@ -204,10 +211,14 @@ export class PlaytimeHistoryService {
                  WHERE profileUserId = ? AND gameId = ?
              ) observations
              WHERE (previous IS NULL AND totalPlaytimeSeconds > 0)
-                 OR totalPlaytimeSeconds > previous`,
+                 OR totalPlaytimeSeconds > previous
+             GROUP BY source, platformId`,
             [userId, gameId],
         );
-        return Number(rows[0]?.total ?? 0);
+        return countedPlaytimes(rows, (row) => row.total).reduce(
+            (sum, row) => sum + Number(row.total),
+            0,
+        );
     }
 
     private previousPlaytimeSubQuery(qb: SelectQueryBuilder<any>) {
@@ -351,7 +362,11 @@ export class PlaytimeHistoryService {
                 } as PlaytimeInPeriod);
             }
         }
-        return [...merged.values()];
+        // Of a game that two sources measured, the one with more time in the period.
+        return countedPlaytimes(
+            [...merged.values()],
+            (row) => row.totalPlaytimeInPeriodSeconds,
+        );
     }
 
     /**
@@ -533,24 +548,58 @@ export class PlaytimeHistoryService {
         qb.select(dayExpression, "day")
             .addSelect("ph.gameId", "gameId")
             .addSelect("ph.platformId", "platformId")
+            .addSelect("ph.source", "source")
             .addSelect(
                 // Same attribution rule as getTotalPlaytimeForPeriod, split per observed day.
                 `COALESCE(SUM(GREATEST(ph.totalPlaytimeSeconds - ${previous}, 0)), 0)`,
                 "seconds",
             )
-            .groupBy(`${dayExpression}, ph.gameId, ph.platformId`);
+            .groupBy(`${dayExpression}, ph.gameId, ph.platformId, ph.source`);
         if (options.excludeInitialObservations) {
             qb.where(`${previous} IS NOT NULL`);
         }
 
-        const rows = await qb.getRawMany<DailyPlaytime>();
-        // MySQL returns SUM as a decimal string, while callers add numeric seconds.
-        return rows.map((row) => ({
-            ...row,
-            gameId: Number(row.gameId),
-            platformId: Number(row.platformId),
-            seconds: Number(row.seconds),
-        }));
+        const rows = await qb.getRawMany<
+            DailyPlaytime & { source: UserPlaytimeSource }
+        >();
+        // The whole period picks the source, so the days add up to its total.
+        const series = new Map<
+            string,
+            { row: (typeof rows)[number]; seconds: number }
+        >();
+        const seriesKey = (row: (typeof rows)[number]) =>
+            `${row.gameId}:${row.platformId}:${row.source}`;
+        for (const row of rows) {
+            const key = seriesKey(row);
+            const current = series.get(key) ?? { row, seconds: 0 };
+            // MySQL returns SUM as a decimal string, while callers add numeric seconds.
+            current.seconds += Number(row.seconds);
+            series.set(key, current);
+        }
+        const counted = new Set(
+            countedPlaytimes(
+                [...series.values()].map(({ row, seconds }) => ({
+                    ...row,
+                    seconds,
+                })),
+                (row) => row.seconds,
+            ).map(seriesKey),
+        );
+        const merged = new Map<string, DailyPlaytime>();
+        for (const row of rows) {
+            if (!counted.has(seriesKey(row))) continue;
+            const key = `${row.day}:${row.gameId}:${row.platformId}`;
+            const current = merged.get(key);
+            if (current) current.seconds += Number(row.seconds);
+            else
+                merged.set(key, {
+                    day: row.day,
+                    gameId: Number(row.gameId),
+                    platformId: Number(row.platformId),
+                    seconds: Number(row.seconds),
+                });
+        }
+        return [...merged.values()];
     }
 
     public async save(playtime: CreateUserPlaytimeDto, observedAt: Date) {
