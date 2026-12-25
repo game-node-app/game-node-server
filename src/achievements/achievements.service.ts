@@ -366,7 +366,15 @@ export class AchievementsService {
                 ? null
                 : this.libraryAccessService.resolve(viewerId, userId),
         ]);
-        const hideLibrary = access != null && !access.canViewLibrary;
+        const hideLibrary =
+            access != null &&
+            (!access.canViewLibrary ||
+                (
+                    await this.libraryAccessService.hiddenGameIds(
+                        userId,
+                        access.visibleEntryLevels,
+                    )
+                ).length > 0);
         const obtainedTiers = new Map<string, AchievementObtainedTierDto[]>();
         for (const row of obtained.sort((a, b) => a.tier - b.tier)) {
             obtainedTiers.set(row.achievementId, [
@@ -387,7 +395,7 @@ export class AchievementsService {
                         .filter((row) => row.achievementId === definition.id)
                         .map((row) => row.tier),
                 );
-                // A hidden library shows only what the public badges already imply.
+                // A hidden library or hidden entries show only what the public badges already imply.
                 const value =
                     hideLibrary && LIBRARY_METRICS.has(definition.metric)
                         ? (definition.tiers.find((t) => t.level === tier)
