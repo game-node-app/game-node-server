@@ -70,6 +70,8 @@ describe("playtime stream identity on disposable MySQL", () => {
             "user_playtime",
             "user_playtime_history",
         ]);
+        // On its own, so that no foreign key asks for a row of each fixture user.
+        await createBaselineTables(source, ["profile"]);
         const runner = source.createQueryRunner();
         try {
             await new AddPlaytimeStreamState1800500000000().up(runner);
