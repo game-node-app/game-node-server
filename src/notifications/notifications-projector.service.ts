@@ -507,6 +507,7 @@ export class NotificationsProjectorService {
             case "comment.replied": {
                 const { commentId, parentCommentId, rootType, rootId } =
                     payload;
+                const answeredId = payload.repliedCommentId ?? parentCommentId;
                 const comment = await lockNotificationComment(
                     manager,
                     rootType,
@@ -522,24 +523,28 @@ export class NotificationsProjectorService {
                 const isReply = outbox.eventType === "comment.replied";
                 let recipient = comment.root.profileUserId;
                 if (isReply) {
-                    if (comment.childOfId !== parentCommentId)
+                    // Capture comments are flat: the reply has no stored parent.
+                    if (
+                        rootType !== "capture" &&
+                        comment.childOfId !== parentCommentId
+                    )
                         return {
                             isSuppressed: true,
                             suppressionReason: "invalid_reply_parent",
                         } as ResolvedEventDetails;
-                    const parent = await lockNotificationComment(
+                    const answered = await lockNotificationComment(
                         manager,
                         rootType,
                         rootId,
-                        parentCommentId,
+                        answeredId,
                         access,
                     );
-                    if (!parent)
+                    if (!answered)
                         return {
                             isSuppressed: true,
                             suppressionReason: "source_inaccessible",
                         } as ResolvedEventDetails;
-                    recipient = parent.profileUserId;
+                    recipient = answered.profileUserId;
                 } else if (comment.childOfId)
                     return {
                         isSuppressed: true,
@@ -549,7 +554,7 @@ export class NotificationsProjectorService {
                     recipientUserId: recipient,
                     actorUserId,
                     subjectType: isReply ? "comment" : rootType,
-                    subjectId: isReply ? parentCommentId : rootId,
+                    subjectId: isReply ? answeredId : rootId,
                     rootType,
                     rootId,
                     preview: {

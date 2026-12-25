@@ -40,6 +40,8 @@ import {
 } from "../../libraries/library-visibility.constants";
 import { Profile } from "../../profile/entities/profile.entity";
 import { CollectionEntry } from "../../collections/collections-entries/entities/collection-entry.entity";
+import type { FeedCursorPosition } from "../../feed/feed-cursor.util";
+import type { Post } from "../../posts/entity/post.entity";
 import type {
     FindManyOptions,
     FindOneOptions,
@@ -59,6 +61,26 @@ const ACTIVITY_HYDRATION_RELATIONS: FindOptionsRelations<Activity> = {
         definition: true,
     },
 };
+
+/** Grouping columns only: enough to build a feed page before loading anything. */
+export interface ActivityScanRow {
+    id: string;
+    type: ActivityType;
+    profileUserId: string;
+    /** MySQL DATETIME(6) string, in UTC. */
+    createdAtCursor: string;
+    gameId: number | null;
+    /** Achievements obtained by an OBTAINED_GAME_ACHIEVEMENT activity. */
+    obtained: number;
+}
+
+export interface ActivityScanOptions {
+    cursor: FeedCursorPosition | null;
+    limit: number;
+    /** Limits the scan to these people (following). */
+    profileUserIds?: string[];
+    viewerUserId?: string;
+}
 
 @Injectable()
 export class ActivitiesRepositoryService {
@@ -397,6 +419,15 @@ export class ActivitiesRepositoryService {
             ),
         );
 
+        // The post relation comes without its captures; an image-only post would be empty.
+        const posts = activities
+            .map((activity) => activity.post)
+            .filter((post): post is Post => post != null);
+        const hydrateCaptures =
+            posts.length > 0
+                ? this.postsService.hydratePostCaptures(posts, viewerUserId)
+                : undefined;
+
         const [games, likeSummaries, ownerAccessEntries] = await Promise.all([
             gameIds.length > 0
                 ? this.gameRepositoryService
@@ -436,6 +467,7 @@ export class ActivitiesRepositoryService {
                     ],
                 ),
             ),
+            hydrateCaptures,
         ]);
         const gamesById = new Map<number, Game>(
             games.map((game) => [Number(game.id), game]),
@@ -789,6 +821,76 @@ export class ActivitiesRepositoryService {
             : await activityQuery.getManyAndCount();
         const hydrated = await this.hydrate(activities, viewerUserId);
         return [hydrated, count];
+    }
+
+    /** Light keyset scan of what the viewer may see, newest first. */
+    async scanVisible({
+        cursor,
+        limit,
+        profileUserIds,
+        viewerUserId,
+    }: ActivityScanOptions): Promise<ActivityScanRow[]> {
+        if (profileUserIds?.length === 0) return [];
+        const query = this.activitiesRepository.createQueryBuilder("activity");
+        this.applyViewerVisibility(query, viewerUserId);
+        query
+            .leftJoin("activity.review", "review")
+            .leftJoin("activity.post", "post")
+            .leftJoin("activity.obtainedGameAchievementActivity", "oga")
+            .leftJoin("oga.externalGame", "externalGame")
+            .select("activity.id", "id")
+            .addSelect("activity.type", "type")
+            .addSelect("activity.profileUserId", "profileUserId")
+            .addSelect(
+                "DATE_FORMAT(activity.createdAt, '%Y-%m-%d %H:%i:%s.%f')",
+                "createdAtCursor",
+            )
+            .addSelect(
+                "COALESCE(entry.gameId, review.gameId, post.gameId, externalGame.gameId)",
+                "gameId",
+            )
+            .addSelect("oga.totalObtained", "obtained")
+            // Deleting a post is a soft delete, so its activity row stays.
+            .andWhere(
+                "(activity.type <> :postActivityType OR (post.id IS NOT NULL AND post.deletedAt IS NULL))",
+                { postActivityType: ActivityType.POST },
+            )
+            .orderBy("activity.createdAt", "DESC")
+            .addOrderBy("activity.id", "DESC")
+            .limit(limit);
+        if (profileUserIds) {
+            query.andWhere("activity.profileUserId IN (:...profileUserIds)", {
+                profileUserIds,
+            });
+        }
+        if (cursor) {
+            // MySQL cannot seek an index with a row constructor; the explicit `createdAt <=` can.
+            query.andWhere(
+                "activity.createdAt <= :cursorCreatedAt AND (activity.createdAt < :cursorCreatedAt OR activity.id < :cursorId)",
+                { cursorCreatedAt: cursor.createdAt, cursorId: cursor.id },
+            );
+        }
+        const rows = await query.getRawMany<ActivityScanRow>();
+        return rows.map((row) => ({
+            ...row,
+            gameId: row.gameId == null ? null : Number(row.gameId),
+            obtained: Number(row.obtained ?? 0),
+        }));
+    }
+
+    /** Loads scanned activities. Visibility is checked by the scan, not here. */
+    async findScanned(
+        ids: string[],
+        viewerUserId?: string,
+    ): Promise<Map<string, ActivityResponseDto>> {
+        if (ids.length === 0) return new Map();
+        const activities = await this.activitiesRepository.find({
+            where: { id: In(ids) },
+            relations: ACTIVITY_HYDRATION_RELATIONS,
+            relationLoadStrategy: "query",
+        });
+        const hydrated = await this.hydrate(activities, viewerUserId);
+        return new Map(hydrated.map((activity) => [activity.id, activity]));
     }
 
     async findAllBy(by: FindManyOptions<Activity>) {

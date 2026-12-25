@@ -8,6 +8,8 @@ import { createNotificationTestDataSource } from "../../../test/notifications/no
 import { Activity } from "./entities/activity.entity";
 import { ActivitiesRepositoryService } from "./activities-repository.service";
 import { ActivityType } from "../activities-queue/activities-queue.constants";
+import { ActivitiesFeedService } from "../activities-feed/activities-feed.service";
+import { ActivityFeedCriteria } from "../activities-feed/dto/activities-feed-request.dto";
 import { StatisticsTarget } from "../../statistics/entity/statistics-target.entity";
 import { MetricTotal } from "../../statistics/entity/metric-total.entity";
 import { EngagementState } from "../../statistics/entity/engagement-state.entity";
@@ -36,6 +38,9 @@ describe("ActivitiesRepositoryService (behavioral integration)", () => {
                 id,
                 gameId: 1,
             })),
+            hydratePostCaptures: jest.fn(async (posts: any[]) => {
+                for (const post of posts) post.captures = [{ id: "capture" }];
+            }),
         };
         getLockoutStates = jest.fn().mockResolvedValue(new Map());
         findAllByIds = jest.fn(async (dto: GameRepositoryFindAllDto) => {
@@ -877,5 +882,224 @@ describe("ActivitiesRepositoryService (behavioral integration)", () => {
         });
         expect(missingGameItems).toHaveLength(1);
         expect(missingGameItems[0].game).toBeNull();
+    });
+
+    describe("grouped feed", () => {
+        /** `following` keeps each test to its own people. */
+        const createFeed = (people: string[]) =>
+            new ActivitiesFeedService(service, {
+                getFollowerInfo: async () => [people, people.length],
+            } as any);
+
+        async function addFollows(
+            userId: string,
+            day: string,
+            count: number,
+            firstHour = 1,
+        ): Promise<string[]> {
+            const ids: string[] = [];
+            for (let i = 0; i < count; i++) {
+                const followed = randomUUID();
+                await ensureProfile(followed);
+                const follow = await dataSource.query(
+                    "INSERT INTO user_follow (followerUserId, followedUserId) VALUES (?, ?)",
+                    [userId, followed],
+                );
+                const { id } = await dataSource.getRepository(Activity).save(
+                    dataSource.getRepository(Activity).create({
+                        type: ActivityType.FOLLOW,
+                        profileUserId: userId,
+                        userFollowId: Number(follow.insertId),
+                        statisticsTargetId: null,
+                    }),
+                );
+                // Pairs share a timestamp, so the id decides the order.
+                await dataSource.query(
+                    "UPDATE activity SET createdAt = ? WHERE id = ?",
+                    [
+                        `${day} ${String(firstHour + Math.floor(i / 2)).padStart(2, "0")}:00:00.000000`,
+                        id,
+                    ],
+                );
+                ids.push(id);
+            }
+            return ids;
+        }
+
+        async function addPost(userId: string, createdAt: string) {
+            const postId = randomUUID();
+            await ensurePost(postId, userId);
+            const { id } = await dataSource.getRepository(Activity).save(
+                dataSource.getRepository(Activity).create({
+                    type: ActivityType.POST,
+                    profileUserId: userId,
+                    postId,
+                    statisticsTargetId: null,
+                }),
+            );
+            await dataSource.query(
+                "UPDATE activity SET createdAt = ? WHERE id = ?",
+                [createdAt, id],
+            );
+            return { id, postId };
+        }
+
+        const following = (extra: object = {}) => ({
+            criteria: ActivityFeedCriteria.FOLLOWING,
+            ...extra,
+        });
+
+        it("walks every activity once and keeps the pages stable when new ones arrive", async () => {
+            const [a, b] = [randomUUID(), randomUUID()];
+            await ensureProfile(a);
+            await ensureProfile(b);
+            const first = await addFollows(a, "2026-01-01", 5);
+            const second = await addFollows(b, "2026-01-02", 3);
+            const third = await addFollows(a, "2026-01-03", 4);
+            const feed = createFeed([a, b]);
+
+            const page1 = await feed.findGroups(
+                "viewer",
+                following({ limit: 1 }),
+            );
+            expect(page1.data).toHaveLength(1);
+            expect(page1.data[0]).toMatchObject({
+                day: "2026-01-03",
+                totalCount: 4,
+            });
+            expect(page1.hasNextPage).toBe(true);
+
+            const [added] = await addFollows(a, "2026-01-03", 1, 20);
+            const refreshed = await feed.findGroups(
+                "viewer",
+                following({ limit: 1 }),
+            );
+            // Likes and comments are stored on `id`: it must survive the new activity.
+            expect(refreshed.data[0].id).toBe(page1.data[0].id);
+            expect(refreshed.data[0].activities[0].id).toBe(added);
+            expect(refreshed.data[0].totalCount).toBe(5);
+
+            const seen = page1.data.flatMap((g) =>
+                g.activities.map((x) => x.id),
+            );
+            let cursor = page1.nextCursor;
+            while (cursor) {
+                const page = await feed.findGroups(
+                    "viewer",
+                    following({ limit: 1, cursor }),
+                );
+                seen.push(
+                    ...page.data.flatMap((g) => g.activities.map((x) => x.id)),
+                );
+                cursor = page.nextCursor;
+            }
+            expect(seen).toHaveLength(12);
+            expect(new Set(seen)).toEqual(
+                new Set([...first, ...second, ...third]),
+            );
+        });
+
+        it("brings post captures and leaves deleted posts out", async () => {
+            const author = randomUUID();
+            await ensureProfile(author);
+            const kept = await addPost(author, "2026-01-01 10:00:00.000000");
+            const deleted = await addPost(author, "2026-01-01 11:00:00.000000");
+            await dataSource.query(
+                "UPDATE post SET deletedAt = NOW(6) WHERE id = ?",
+                [deleted.postId],
+            );
+
+            const { data } = await createFeed([author]).findGroups(
+                "viewer",
+                following(),
+            );
+            expect(data.map((group) => group.id)).toEqual([kept.id]);
+            expect(data[0].activities[0].post?.captures).toHaveLength(1);
+        });
+
+        it("hides private library entries from other people", async () => {
+            const owner = randomUUID();
+            await ensureProfile(owner);
+            await ensureGameWithCover(99510001, "Hidden game");
+            const entryId = randomUUID();
+            await dataSource.query(
+                "INSERT INTO collection_entry (id, libraryUserId, gameId, visibility) VALUES (?, ?, ?, ?)",
+                [entryId, owner, 99510001, LibraryVisibility.Private],
+            );
+            await dataSource.getRepository(Activity).save(
+                dataSource.getRepository(Activity).create({
+                    type: ActivityType.COLLECTION_ENTRY,
+                    profileUserId: owner,
+                    collectionEntryId: entryId,
+                    statisticsTargetId: null,
+                }),
+            );
+            const feed = createFeed([owner]);
+            const other = randomUUID();
+            expect((await feed.findGroups(other, following())).data).toEqual(
+                [],
+            );
+            expect(
+                await feed.findHighlights(
+                    other,
+                    ActivityFeedCriteria.FOLLOWING,
+                ),
+            ).toEqual({ games: [], people: [] });
+            expect(
+                (await feed.findGroups(owner, following())).data,
+            ).toHaveLength(1);
+        });
+
+        it("ranks highlighted games by people and leaves the viewer out of the people", async () => {
+            const [a, b] = [randomUUID(), randomUUID()];
+            await ensureProfile(a);
+            await ensureProfile(b);
+            for (const id of [99510002, 99510003])
+                await ensureGameWithCover(id, `Game ${id}`);
+            const review = async (userId: string, gameId: number) => {
+                const entryId = randomUUID();
+                const reviewId = randomUUID();
+                await dataSource.query(
+                    "INSERT INTO collection_entry (id, libraryUserId, gameId) VALUES (?, ?, ?)",
+                    [entryId, userId, gameId],
+                );
+                await dataSource.query(
+                    "INSERT INTO review (id, profileUserId, gameId, content, rating, collectionEntryId) VALUES (?, ?, ?, 'Review', 4, ?)",
+                    [reviewId, userId, gameId, entryId],
+                );
+                await dataSource.getRepository(Activity).save(
+                    dataSource.getRepository(Activity).create({
+                        type: ActivityType.REVIEW,
+                        profileUserId: userId,
+                        reviewId,
+                        statisticsTargetId: null,
+                    }),
+                );
+            };
+            await review(a, 99510002);
+            await review(b, 99510002);
+            await review(b, 99510003);
+
+            const highlights = await createFeed([a, b]).findHighlights(
+                a,
+                ActivityFeedCriteria.FOLLOWING,
+            );
+            expect(
+                highlights.games.map(({ game, playersCount }) => [
+                    Number(game.id),
+                    playersCount,
+                ]),
+            ).toEqual([
+                [99510002, 2],
+                [99510003, 1],
+            ]);
+            expect(highlights.people.map((p) => p.profile.userId)).toEqual([b]);
+        });
+
+        it("rejects the following feed without a session", async () => {
+            await expect(
+                createFeed([]).findGroups(undefined, following()),
+            ).rejects.toThrow(HttpException);
+        });
     });
 });

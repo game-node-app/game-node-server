@@ -1258,4 +1258,93 @@ describe("combined feed (MySQL 8.4)", () => {
         const ids = all.items.map((item) => item.id);
         expect(new Set(ids).size).toBe(ids.length);
     }, 120_000);
+
+    it("continues past pages whose posts all dropped out", async () => {
+        const author = await createUser("empty_page");
+        const captures = [await seedCapture(author), await seedCapture(author)];
+        for (const [index, capture] of captures.entries()) {
+            const post = await postsService.create(author, {
+                content: "",
+                gameId: GAME_A,
+                captureIds: [capture.id],
+            });
+            await setCreatedAt("post", post.id, `2026-02-0${index + 2} 00:00:00.000000`);
+        }
+        await source.query("UPDATE capture SET visibility = ?", [
+            CaptureVisibility.PRIVATE,
+        ]);
+        const kept = await postsService.create(author, {
+            content: "<p>kept</p>",
+            gameId: GAME_A,
+        });
+        await setCreatedAt("post", kept.id, "2026-02-01 00:00:00.000000");
+
+        const page = await feedService.getFeed({ limit: 1 });
+        expect(postIdsFromItems(page.data)).toEqual([kept.id]);
+    }, 120_000);
+
+    it("names followed people who liked posts and captures, only to their follower", async () => {
+        const [author, viewer, stranger] = [
+            await createUser("lk_auth"),
+            await createUser("lk_view"),
+            await createUser("lk_str"),
+        ];
+        const friends = [
+            await createUser("friend_a"),
+            await createUser("friend_b"),
+            await createUser("friend_c"),
+        ];
+        const post = await postsService.create(author, {
+            content: "<p>liked</p>",
+            gameId: GAME_A,
+        });
+        const capture = await seedCapture(author);
+        for (const [index, userId] of [...friends, stranger].entries()) {
+            const at = `2026-01-0${index + 1} 00:00:00.000000`;
+            if (userId !== stranger) {
+                await source.query(
+                    "INSERT INTO user_follow (followerUserId, followedUserId) VALUES (?, ?)",
+                    [viewer, userId],
+                );
+            }
+            await source.query(
+                "INSERT INTO engagement_state (targetId, profileUserId, likedAt) VALUES (?, ?, ?)",
+                [post.statisticsTargetId, userId, at],
+            );
+            await source.query(
+                "INSERT INTO capture_like (captureId, profileUserId, createdAt) VALUES (?, ?, ?)",
+                [capture.id, userId, at],
+            );
+        }
+        const read = async (userId?: string) => {
+            const { data } = await feedService.getFeed({ limit: 10 }, userId);
+            const names = (people?: { userId: string }[]) =>
+                (people ?? []).map((person) => person.userId);
+            return [
+                names(data.find((i) => i.post)?.post?.likedByFollowing),
+                names(
+                    data.find((i) => i.captureGroup)?.captureGroup?.captures[0]
+                        .likedByFollowing,
+                ),
+            ];
+        };
+        const latest = [friends[2], friends[1]];
+        expect(await read(viewer)).toEqual([latest, latest]);
+        expect(await read(stranger)).toEqual([[], []]);
+        expect(await read()).toEqual([[], []]);
+    }, 120_000);
+
+    it("ranks highlighted games over posts and captures", async () => {
+        const author = await createUser("highlight");
+        await seedCapture(author, { gameId: GAME_B });
+        for (const gameId of [GAME_A, GAME_B]) {
+            await postsService.create(author, { content: "<p>x</p>", gameId });
+        }
+        const { games, authors } = await feedService.getHighlights();
+        expect(games.map(({ game, itemsCount }) => [game.id, itemsCount])).toEqual([
+            [GAME_B, 2],
+            [GAME_A, 1],
+        ]);
+        expect(authors.map((entry) => entry.author.userId)).toEqual([author]);
+    }, 120_000);
 });

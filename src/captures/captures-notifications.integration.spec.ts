@@ -253,4 +253,48 @@ describe("Capture like and comment notifications", () => {
         expect(page.data).toHaveLength(0);
         expect(page.unreadCount).toBe(0);
     });
+
+    it("notifies the answered person and the owner of a capture reply", async () => {
+        const first = await service.addComment(actor, captureId, {
+            content: "First",
+        });
+        await projectPending(owner);
+        const reply = await service.addComment(otherActor, captureId, {
+            content: "@first hi",
+            replyToId: first.id,
+        });
+        await projectPending(actor);
+        await projectPending(owner);
+
+        const answered = await notifications.findAll(actor, { limit: 10 });
+        expect(answered.data).toHaveLength(1);
+        expect(answered.data[0]).toMatchObject({
+            type: "comment.replied",
+            preview: { text: "@first hi" },
+            target: { type: "capture", id: captureId, focusId: reply.id },
+        });
+        const owners = await notifications.findAll(owner, { limit: 10 });
+        expect(owners.data[0]).toMatchObject({
+            type: "comment.created",
+            eventCount: 2,
+        });
+
+        // The owner is the one answered: one notification, not two.
+        const owned = await service.addComment(owner, captureId, {
+            content: "Thanks",
+        });
+        await service.addComment(actor, captureId, {
+            content: "@owner np",
+            replyToId: owned.id,
+        });
+        const rows = await projectPending(owner);
+        expect(rows.map((row) => row.eventType)).toEqual(["comment.replied"]);
+
+        await expect(
+            service.addComment(actor, captureId, {
+                content: "x",
+                replyToId: randomUUID(),
+            }),
+        ).rejects.toThrow("not part of this capture");
+    });
 });

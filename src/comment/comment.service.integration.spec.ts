@@ -410,4 +410,66 @@ describe("CommentService integration (Task 5.1)", () => {
             comment.id,
         );
     });
+
+    it("notifies both the answered person and the thread's author, once each", async () => {
+        const [owner, threadAuthor, answered, writer] = Array.from(
+            { length: 4 },
+            () => randomUUID(),
+        );
+        for (const id of [owner, threadAuthor, answered, writer])
+            await createMockProfile(id);
+        const postId = randomUUID();
+        await dataSource.query(
+            `INSERT INTO post (id, profileUserId, gameId, content, createdAt, updatedAt)
+             VALUES (?, ?, 1, 'Post', NOW(), NOW())`,
+            [postId, owner],
+        );
+        const base = { sourceType: CommentSourceType.POST, sourceId: postId };
+        const thread = await service.create(threadAuthor, {
+            ...base,
+            content: "Thread",
+        });
+        const first = await service.create(answered, {
+            ...base,
+            content: "First reply",
+            childOf: thread.id,
+        });
+        await service.create(writer, {
+            ...base,
+            content: "@answered hi",
+            childOf: thread.id,
+            replyToId: first.id,
+        });
+
+        const intents = await dataSource
+            .getRepository(NotificationOutbox)
+            .find({
+                where: { actorUserId: writer },
+            });
+        expect(
+            intents.map((intent) => [
+                intent.recipientUserId,
+                intent.payload.repliedCommentId,
+            ]),
+        ).toEqual(
+            expect.arrayContaining([
+                [answered, first.id],
+                [threadAuthor, undefined],
+            ]),
+        );
+        expect(intents).toHaveLength(2);
+
+        const otherThread = await service.create(threadAuthor, {
+            ...base,
+            content: "Other thread",
+        });
+        await expect(
+            service.create(writer, {
+                ...base,
+                content: "Wrong thread",
+                childOf: otherThread.id,
+                replyToId: first.id,
+            }),
+        ).rejects.toThrow("not part of this thread");
+    });
 });

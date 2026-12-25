@@ -48,7 +48,8 @@ export const NOTIFICATION_ELIGIBILITY_SQL = `
     AND (COALESCE(inbox.subjectType, '') <> 'comment'
       OR (inbox.rootType = 'post' AND EXISTS (SELECT 1 FROM post_comment c WHERE c.id = inbox.subjectId AND c.postId = inbox.rootId))
       OR (inbox.rootType = 'review' AND EXISTS (SELECT 1 FROM review_comment c WHERE c.id = inbox.subjectId AND c.reviewId = inbox.rootId))
-      OR (inbox.rootType = 'activity' AND EXISTS (SELECT 1 FROM activity_comment c WHERE c.id = inbox.subjectId AND c.activityId = inbox.rootId)))
+      OR (inbox.rootType = 'activity' AND EXISTS (SELECT 1 FROM activity_comment c WHERE c.id = inbox.subjectId AND c.activityId = inbox.rootId))
+      OR (inbox.rootType = 'capture' AND EXISTS (SELECT 1 FROM capture_comment c WHERE c.id = inbox.subjectId AND c.captureId = inbox.rootId)))
     AND (JSON_EXTRACT(inbox.target, '$.focusId') IS NULL
       OR (inbox.rootType = 'post' AND EXISTS (SELECT 1 FROM post_comment c WHERE c.id = JSON_UNQUOTE(JSON_EXTRACT(inbox.target, '$.focusId')) AND c.postId = inbox.rootId))
       OR (inbox.rootType = 'review' AND EXISTS (SELECT 1 FROM review_comment c WHERE c.id = JSON_UNQUOTE(JSON_EXTRACT(inbox.target, '$.focusId')) AND c.reviewId = inbox.rootId))
