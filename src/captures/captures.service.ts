@@ -145,7 +145,6 @@ import type {
     ProcessedCaptureImage,
 } from "./captures-image.service";
 import type { ShowcaseSlotData } from "./entities/capture-showcase.entity";
-import { countedPlaytimes } from "../playtime/counted-playtime";
 
 /** Feed groups only merge shot bursts taken inside this window. */
 const CAPTURE_FEED_GROUP_WINDOW_MS = 2 * 60 * 60 * 1000;
@@ -260,7 +259,10 @@ const decodeFeedCursor = (raw: string): FeedCursor => {
         throw new BadRequestException("Invalid feed cursor.");
     }
     const [createdAt, id] = parts;
-    if (!isValidCursorDateTime(createdAt) || !FEED_CURSOR_ID_RE.test(id)) {
+    if (
+        !isValidCursorDateTime(createdAt) ||
+        !FEED_CURSOR_ID_RE.test(id)
+    ) {
         throw new BadRequestException("Invalid feed cursor.");
     }
     return { createdAt, id };
@@ -3286,12 +3288,7 @@ export class CapturesService {
         gameIds: number[],
     ): Promise<Map<number, number>> {
         const rows = await this.playtimeRepository.find({
-            select: {
-                gameId: true,
-                totalPlaytimeSeconds: true,
-                source: true,
-                platformId: true,
-            },
+            select: { gameId: true, totalPlaytimeSeconds: true },
             where: {
                 profileUserId: viewerUserId,
                 gameId: In(gameIds),
@@ -3299,7 +3296,7 @@ export class CapturesService {
         });
 
         const secondsByGame = new Map<number, number>();
-        for (const row of countedPlaytimes(rows)) {
+        for (const row of rows) {
             const gameId = Number(row.gameId);
             secondsByGame.set(
                 gameId,
@@ -3322,16 +3319,10 @@ export class CapturesService {
         userId: string,
         gameId: number,
     ): Promise<{ minutes: number | null; source: string | null }> {
-        const rows = countedPlaytimes(
-            await this.playtimeRepository.find({
-                select: {
-                    totalPlaytimeSeconds: true,
-                    source: true,
-                    platformId: true,
-                },
-                where: { profileUserId: userId, gameId },
-            }),
-        );
+        const rows = await this.playtimeRepository.find({
+            select: { totalPlaytimeSeconds: true, source: true },
+            where: { profileUserId: userId, gameId },
+        });
         if (rows.length === 0) return { minutes: null, source: null };
 
         const totalSeconds = rows.reduce(

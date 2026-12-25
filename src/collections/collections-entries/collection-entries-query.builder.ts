@@ -10,7 +10,6 @@ import { LibraryVisibility } from "../../libraries/library-visibility.constants"
 import { normalizeGameSearchQuery } from "../../search/search.service";
 import type { ObjectLiteral } from "typeorm";
 import type { LibraryAccess } from "../../libraries/library-visibility.constants";
-import { countedPlaytimeSql } from "../../playtime/counted-playtime";
 
 const DEFAULT_GAME_FILTER_CATEGORIES = [
     EGameCategory.Main,
@@ -392,7 +391,7 @@ export function ensurePlaytimeAggregate(
     if (hasJoin(query, "pt")) return;
     // shortcut: aggregates playtime per request, denormalize onto collection_entry when a library passes 20k entries or listing p95 exceeds 150 ms
     query.leftJoin(
-        `(SELECT owned.gameId, SUM(IF(${countedPlaytimeSql("owned")}, owned.totalPlaytimeSeconds, 0)) AS seconds, MAX(owned.lastPlayedDate) AS lastPlayed FROM user_playtime owned WHERE owned.profileUserId = :playtimeOwnerId GROUP BY owned.gameId)`,
+        "(SELECT gameId, SUM(totalPlaytimeSeconds) AS seconds, MAX(lastPlayedDate) AS lastPlayed FROM user_playtime WHERE profileUserId = :playtimeOwnerId GROUP BY gameId)",
         "pt",
         "pt.gameId = ce.gameId",
     );

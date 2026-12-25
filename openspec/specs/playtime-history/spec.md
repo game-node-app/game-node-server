@@ -176,19 +176,27 @@ Manual HTTP submissions SHALL require positive safe-integer game/platform IDs, a
 - **THEN** persistence accepts the date and uses only the authenticated session identity
 
 ### Requirement: Emulated time counts once
-GameNode Desktop and RetroAchievements both measure an emulated game. For the same user, game and platform the system SHALL count only the larger total of the sources `desktop` and `retroachievements`, and `retroachievements` when they are equal. This SHALL hold for every total, list of sources, order, statistic and progress that adds playtime. For a period, the source with more seconds in that period SHALL count, and the days of the period SHALL come from that same source. Both sources SHALL stay stored, and a query that names one source SHALL return that source.
+GameNode Desktop and RetroAchievements both measure an emulated game. For the same user, game and platform the system SHALL count only the larger total of the sources `desktop` and `retroachievements`, and `retroachievements` when they are equal. This SHALL be settled when playtime is written: only the source that counts SHALL have a current row, history SHALL grow only by the growth of the larger total, and readers SHALL need no rule of their own. The raw totals of both sources SHALL stay stored, so that the other source counts again after a correction, a withdrawal or a move to another game.
 
 #### Scenario: Both sources measured a game
 - **WHEN** the desktop total is 12 hours and the RetroAchievements total is 10 hours for one game and platform
-- **THEN** the game, the library, the profile and the lists of sources show 12 hours, whichever arrived first
+- **THEN** only the row of the desktop is current with 12 hours, whichever arrived first
+
+#### Scenario: The other source grows larger
+- **WHEN** the desktop total is 12 hours and the RetroAchievements total grows from 11 to 13 hours
+- **THEN** the current row is of RetroAchievements with 13 hours, and the period gets 1 hour
 
 #### Scenario: Different platforms
 - **WHEN** the two sources measured the game on different platforms
 - **THEN** both totals count
 
 #### Scenario: New RetroAchievements connection
-- **WHEN** a connection imports a lifetime total larger than the desktop total, without a known period for it
-- **THEN** the period keeps the time that the desktop measured in it
+- **WHEN** a connection imports a first lifetime total larger than the desktop total
+- **THEN** the total of the game is the imported one, and the period keeps only the time that the desktop measured in it
+
+#### Scenario: The larger total is withdrawn
+- **WHEN** the desktop withdraws its counter of a game that RetroAchievements also measured
+- **THEN** the RetroAchievements total is current again, and the period gets no time
 
 ### Requirement: Playtime measured by GameNode Desktop
 The system SHALL accept playtime that GameNode Desktop measured itself under the source `desktop`, through an authenticated `PUT /v1/playtime/desktop` with one opaque device id and 1 to 100 counters. Each counter SHALL have an opaque key, a game, a platform, a lifetime total and optional played dates. Every pair of device and key SHALL be its own additive stream, so devices and local copies of one game add up. A request SHALL change only the counters it names and SHALL answer for each counter, so one unknown game does not refuse the others. A total of zero SHALL withdraw the counter from the current total without a negative or later invented period value. Writes of one user SHALL be serialized. `GET /v1/playtime/desktop` SHALL return only the counters of the signed-in user.

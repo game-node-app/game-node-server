@@ -65,17 +65,8 @@ describe("Awards play context", () => {
 
         await source.query(
             `INSERT INTO user_playtime (profileUserId, gameId, source, platformId, totalPlaytimeSeconds)
-             VALUES (?, ?, 'steam', 1, 300000),
-                    (?, ?, 'desktop', 1, 9600),
-                    (?, ?, 'retroachievements', 1, 9000)`,
-            [
-                USER_A,
-                GAME_PLAYTIME,
-                USER_A,
-                GAME_PLAYTIME,
-                USER_A,
-                GAME_PLAYTIME,
-            ],
+             VALUES (?, ?, 'steam', 1, 309600)`,
+            [USER_A, GAME_PLAYTIME],
         );
 
         const entries: Array<[string, number, string, Date | null]> = [

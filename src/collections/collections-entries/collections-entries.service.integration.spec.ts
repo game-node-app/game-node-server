@@ -1675,15 +1675,9 @@ describe("CollectionsEntriesService permissions (MySQL)", () => {
             ]);
             await seedPlaytime(playtimeOwner, 911062, [
                 {
-                    source: UserPlaytimeSource.DESKTOP,
+                    source: UserPlaytimeSource.STEAM,
                     platformId: PLATFORM_PC,
                     seconds: 3600,
-                },
-                // The same time, measured twice: only the larger one counts.
-                {
-                    source: UserPlaytimeSource.RETROACHIEVEMENTS,
-                    platformId: PLATFORM_PC,
-                    seconds: 3500,
                 },
             ]);
 

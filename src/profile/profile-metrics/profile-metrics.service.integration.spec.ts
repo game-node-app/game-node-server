@@ -9,8 +9,6 @@ import { CollectionsService } from "../../collections/collections.service";
 import { Collection } from "../../collections/entities/collection.entity";
 import { PlaytimeService } from "../../playtime/playtime.service";
 import { UserPlaytime } from "../../playtime/entity/user-playtime.entity";
-import { ProfileMetricsDistributionService } from "./profile-metrics-distribution.service";
-import { ProfileMetricsYearDistributionBy } from "./dto/profile-metrics-year-distribution.dto";
 import { Profile } from "../entities/profile.entity";
 import { UserFollow } from "../../follow/entity/user-follow.entity";
 import { LibraryAccessService } from "../../libraries/library-access.service";
@@ -130,7 +128,7 @@ describe("ProfileMetricsService overview access (MySQL)", () => {
             [randomUUID(), ownerId, randomUUID(), ownerId],
         );
         await source.query(
-            "INSERT INTO user_playtime (source, profileUserId, gameId, platformId, totalPlaytimeSeconds) VALUES ('desktop', ?, ?, ?, ?), ('steam', ?, ?, ?, ?), ('steam', ?, ?, ?, ?), ('retroachievements', ?, ?, ?, ?)",
+            "INSERT INTO user_playtime (source, profileUserId, gameId, platformId, totalPlaytimeSeconds) VALUES ('steam', ?, ?, ?, ?), ('steam', ?, ?, ?, ?), ('steam', ?, ?, ?, ?)",
             [
                 ownerId,
                 PUBLIC_GAME,
@@ -144,11 +142,6 @@ describe("ProfileMetricsService overview access (MySQL)", () => {
                 PLAYTIME_ONLY_GAME,
                 PLATFORM,
                 25,
-                // Measured twice with the first row: only the larger one counts.
-                ownerId,
-                PUBLIC_GAME,
-                PLATFORM,
-                90,
             ],
         );
         await source.query(
@@ -206,26 +199,6 @@ describe("ProfileMetricsService overview access (MySQL)", () => {
             totalPlayedGames: 2,
             totalPlayedGamesInYear: 2,
         });
-    });
-
-    it("counts time that two sources measured once by year", async () => {
-        const distribution = new ProfileMetricsDistributionService(source);
-        const total = async (access?: any) =>
-            (
-                await distribution.getYearDistribution(
-                    ownerId,
-                    { by: ProfileMetricsYearDistributionBy.PLAYTIME } as any,
-                    access,
-                )
-            ).distribution.reduce((sum, row) => sum + Number(row.count), 0);
-
-        expect(await total()).toBe(175);
-        expect(
-            await total({
-                canViewLibrary: true,
-                visibleEntryLevels: [LibraryVisibility.Public],
-            }),
-        ).toBe(125);
     });
 
     it("returns zeros to a viewer who may not see the library", async () => {

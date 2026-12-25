@@ -1273,6 +1273,12 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
             UserPlaytimeSource.RETROACHIEVEMENTS,
             [...new Set([...groups.values()].map((group) => group.gameId))],
         );
+        // The desktop can have the current row of a game; the streams still say
+        // when RetroAchievements last saw it.
+        const lastSeen = await this.playtimeService.findLastPlayedByStreams(
+            userId,
+            UserPlaytimeSource.RETROACHIEVEMENTS,
+        );
         const selected = [...groups.values()]
             .map((group) => {
                 const groupEntries = [...group.entries.values()];
@@ -1289,17 +1295,19 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
                         lastAwardedAt = entry.lastAwardedAt;
                 }
                 const existingPlaytimeInfo = existing.get(group.key);
+                const seenAt = lastSeen.has(group.key)
+                    ? lastSeen.get(group.key)
+                    : existingPlaytimeInfo?.lastPlayedDate;
                 return {
                     ...group,
                     groupEntries,
                     activity: recentDate ?? lastAwardedAt,
                     existingPlaytimeInfo,
                     needsFetch:
-                        existingPlaytimeInfo == undefined ||
+                        (existingPlaytimeInfo == undefined &&
+                            !lastSeen.has(group.key)) ||
                         (recentDate != undefined &&
-                            (existingPlaytimeInfo.lastPlayedDate == undefined ||
-                                recentDate >
-                                    existingPlaytimeInfo.lastPlayedDate)),
+                            (seenAt == undefined || recentDate > seenAt)),
                 };
             })
             .filter((group) => group.needsFetch)

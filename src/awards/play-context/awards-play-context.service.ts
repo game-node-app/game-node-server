@@ -5,7 +5,6 @@ import { UserPlaytime } from "../../playtime/entity/user-playtime.entity";
 import { CollectionEntry } from "../../collections/collections-entries/entities/collection-entry.entity";
 import { CollectionEntryStatus } from "../../collections/collections-entries/collections-entries.constants";
 import { Review } from "../../reviews/entities/review.entity";
-import { countedPlaytimeSql } from "../../playtime/counted-playtime";
 
 export type AwardsPlayStatus = "played" | "planned" | "not_played";
 
@@ -56,7 +55,6 @@ export class AwardsPlayContextService {
                 .addSelect("SUM(up.totalPlaytimeSeconds)", "seconds")
                 .where("up.profileUserId = :userId", { userId })
                 .andWhere("up.gameId IN (:...gameIds)", { gameIds: ids })
-                .andWhere(countedPlaytimeSql("up"))
                 .groupBy("up.gameId")
                 .getRawMany<{ gameId: number; seconds: string }>(),
             this.collectionEntryRepository.find({

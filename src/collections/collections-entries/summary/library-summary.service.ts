@@ -16,7 +16,6 @@ import { buildCollectionEntriesQuery } from "../collection-entries-query.builder
 import { LibraryAccessService } from "../../../libraries/library-access.service";
 import { normalizeGameSearchQuery } from "../../../search/search.service";
 import type { CollectionEntriesQueryParams } from "../collection-entries-query.builder";
-import { countedPlaytimeSql } from "../../../playtime/counted-playtime";
 
 @Injectable()
 export class LibrarySummaryService {
@@ -173,7 +172,7 @@ export class LibrarySummaryService {
             // a playtime row.
             extraParameters.push(params.scope.ownerId);
             branches.push(
-                `SELECT '${LibrarySummaryFacet.TotalPlaytime}' AS facet, CAST(NULL AS CHAR CHARACTER SET utf8mb4) AS value, COALESCE(SUM(summaryPlaytime.totalPlaytimeSeconds), 0) AS count, CAST(NULL AS CHAR CHARACTER SET utf8mb4) AS gameIds FROM user_playtime summaryPlaytime STRAIGHT_JOIN filtered f ON f.gameId = summaryPlaytime.gameId WHERE summaryPlaytime.profileUserId = ? AND ${countedPlaytimeSql("summaryPlaytime")}`,
+                `SELECT '${LibrarySummaryFacet.TotalPlaytime}' AS facet, CAST(NULL AS CHAR CHARACTER SET utf8mb4) AS value, COALESCE(SUM(summaryPlaytime.totalPlaytimeSeconds), 0) AS count, CAST(NULL AS CHAR CHARACTER SET utf8mb4) AS gameIds FROM user_playtime summaryPlaytime STRAIGHT_JOIN filtered f ON f.gameId = summaryPlaytime.gameId WHERE summaryPlaytime.profileUserId = ?`,
             );
         }
 

@@ -391,7 +391,7 @@ describe("LibrarySummaryService (MySQL)", () => {
         );
 
         await source.query(
-            `INSERT INTO user_playtime (profileUserId, gameId, source, platformId, totalPlaytimeSeconds) VALUES (?, ?, 'steam', ?, 3600), (?, ?, 'psn', ?, 1800), (?, ?, 'steam', ?, 100), (?, ?, 'retroachievements', ?, 7200), (?, ?, 'desktop', ?, 7000)`,
+            `INSERT INTO user_playtime (profileUserId, gameId, source, platformId, totalPlaytimeSeconds) VALUES (?, ?, 'steam', ?, 3600), (?, ?, 'psn', ?, 1800), (?, ?, 'steam', ?, 100), (?, ?, 'steam', ?, 7200)`,
             [
                 owner,
                 game.played,
@@ -402,10 +402,6 @@ describe("LibrarySummaryService (MySQL)", () => {
                 owner,
                 game.finished2024,
                 platform.pc,
-                owner,
-                game.finished2025,
-                platform.pc,
-                // Measured twice on one platform: only the larger one counts.
                 owner,
                 game.finished2025,
                 platform.pc,

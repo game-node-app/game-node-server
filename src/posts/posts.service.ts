@@ -38,7 +38,6 @@ import {
     validatePostCaptureIds,
 } from "./post-captures.util";
 import { sanitizeUserHtml } from "../utils/sanitize-user-html";
-import { countedPlaytimes } from "../playtime/counted-playtime";
 
 @Injectable()
 export class PostsService {
@@ -280,14 +279,10 @@ export class PostsService {
         gameId: number,
     ): Promise<number | null> {
         const rows = await manager.getRepository(UserPlaytime).find({
-            select: {
-                totalPlaytimeSeconds: true,
-                source: true,
-                platformId: true,
-            },
+            select: { totalPlaytimeSeconds: true },
             where: { profileUserId: userId, gameId },
         });
-        const totalSeconds = countedPlaytimes(rows).reduce(
+        const totalSeconds = rows.reduce(
             (sum, row) => sum + Number(row.totalPlaytimeSeconds ?? 0),
             0,
         );
@@ -389,12 +384,10 @@ export class PostsService {
                     "SELECT p.id FROM post_capture pc INNER JOIN post p ON p.id = pc.postId WHERE pc.captureId = ? AND p.deletedAt IS NULL FOR SHARE",
                     [captureId],
                 );
-                await manager
-                    .getRepository(Capture)
-                    .update(
-                        { id: captureId },
-                        { inLivePost: liveLinks.length > 0 },
-                    );
+                await manager.getRepository(Capture).update(
+                    { id: captureId },
+                    { inLivePost: liveLinks.length > 0 },
+                );
                 if (liveLinks.length > 0) continue;
                 // A review also makes its captures public, so it keeps them that way.
                 await manager.query(

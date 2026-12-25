@@ -661,15 +661,22 @@ adds no period time. As with manual submissions, the totals are the user's own c
 
 The desktop also measures emulated games, with the platform of their console, and
 RetroAchievements measures the same play. Of these two sources only the larger total
-counts for one user, game and platform. `src/playtime/counted-playtime.ts` has the
-rule for lists (`countedPlaytimes`) and for SQL (`countedPlaytimeSql`). **Every new
-query that adds `user_playtime` rows of more than one source must use it.** Both rows
-stay stored, because the larger one can change. Endpoints that list the sources of a
-game leave out the other row, so a client that adds the list gets the right total.
+counts for one user, game and platform. `PlaytimeService` settles this when it writes
+(`TWIN_PLAYTIME_SOURCES`), so **no reader of `user_playtime` or of its history needs a
+rule**:
 
-Period sums pick the source with more seconds in the period instead: a first import
-of a new RetroAchievements connection has no known period and must not hide the time
-that the desktop measured.
+- The stream states keep the raw total of both sources. `GET /v1/playtime/desktop`
+  answers from them.
+- Only the source with the larger total has a current row; the other one has none.
+  RetroAchievements wins when they are equal.
+- History grows only by what the larger total grew. When a source takes over, its first
+  delta is only the part above the old row. A first import of a new connection adds no
+  period time, because nobody knows when it was played.
+- After a correction, a withdrawal or a move to another game, the other source gets its
+  current row back from its stream states.
+
+The import of RetroAchievements reads from the streams when it last saw a game, so a game
+whose row is of the desktop is not asked for again in every run.
 
 ## Measured local import work
 

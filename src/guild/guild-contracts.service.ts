@@ -74,7 +74,6 @@ import {
 import { LinaReceptionService } from "./lina-reception.service";
 import { evaluateGuildBonusObjective } from "./evaluators";
 import { gameMatchesGuildCriteria } from "./evaluators/game-criteria";
-import { countedPlaytimeSql } from "../playtime/counted-playtime";
 
 const CONTRACT_RELATIONS = {
     targetGame: true,
@@ -1303,11 +1302,10 @@ export class GuildContractsService {
 
         const [rows, cached] = await Promise.all([
             (manager ?? this.dataSource).query(
-                `SELECT up.gameId, COALESCE(SUM(up.totalPlaytimeSeconds), 0) AS playedSeconds
-                 FROM user_playtime up
-                 WHERE up.profileUserId = ? AND up.gameId IN (${gameIds.map(() => "?").join(",")})
-                   AND ${countedPlaytimeSql("up")}
-                 GROUP BY up.gameId`,
+                `SELECT gameId, COALESCE(SUM(totalPlaytimeSeconds), 0) AS playedSeconds
+                 FROM user_playtime
+                 WHERE profileUserId = ? AND gameId IN (${gameIds.map(() => "?").join(",")})
+                 GROUP BY gameId`,
                 [userId, ...gameIds],
             ),
             this.guildTimeToBeatService.getForGameIds(gameIds, now),

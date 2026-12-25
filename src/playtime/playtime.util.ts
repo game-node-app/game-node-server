@@ -2,7 +2,6 @@ import { EConnectionType } from "../connection/connections.constants";
 import { UserPlaytimeSource } from "./playtime.constants";
 import { UserCumulativePlaytimeDto } from "./dto/user-cumulative-playtime.dto";
 import { UserPlaytime } from "./entity/user-playtime.entity";
-import { countedPlaytimes } from "./counted-playtime";
 import { match } from "ts-pattern";
 
 export function connectionToPlaytimeImportSource(
@@ -63,7 +62,7 @@ export const toCumulativePlaytime = (
         return cumulativePlaytime;
     }
 
-    for (const userPlaytime of countedPlaytimes(userPlaytimes)) {
+    for (const userPlaytime of userPlaytimes) {
         cumulativePlaytime.recentPlaytimeSeconds +=
             userPlaytime.recentPlaytimeSeconds;
         cumulativePlaytime.totalPlaytimeSeconds +=

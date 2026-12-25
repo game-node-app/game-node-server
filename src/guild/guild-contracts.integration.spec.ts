@@ -2075,15 +2075,7 @@ describe("Guild contracts (integration)", () => {
                 status: CollectionEntryStatus.PLAYING,
             });
             await timeToBeat(gameId, 104_400);
-            await playtime(userId, gameId, 60_000);
-            // Measured twice: only the larger one counts.
-            const twinPlatform = await platform();
-            await source.query(
-                `INSERT INTO user_playtime
-                    (source, profileUserId, gameId, totalPlaytimeSeconds, platformId)
-                 VALUES ('desktop', ?, ?, 4700, ?), ('retroachievements', ?, ?, 4800, ?)`,
-                [userId, gameId, twinPlatform, userId, gameId, twinPlatform],
-            );
+            await playtime(userId, gameId, 64_800);
 
             const quest = await boardEntry(userId, {
                 templateKey: "deep_dive",
@@ -2114,7 +2106,7 @@ describe("Guild contracts (integration)", () => {
 
             await source.query(
                 "UPDATE user_playtime SET totalPlaytimeSeconds = ? WHERE profileUserId = ? AND gameId = ?",
-                [100_000, userId, gameId],
+                [200_000, userId, gameId],
             );
             const clamped = await contracts.listContracts(
                 userId,
