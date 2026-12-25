@@ -43,6 +43,17 @@ When the IGDB catalog sync reconciles a game's external games, it SHALL compare 
 - **WHEN** a game has an `agent` Steam mapping and the IGDB sync processes that game with an external games list that does not contain it
 - **THEN** the `agent` mapping remains attached to the game
 
+### Requirement: External game lookup access
+`GET /v1/game/external` with both `category` and `uids` SHALL be available without a session. Without `uids`, the catalog listing SHALL remain restricted to signed-in `MOD` and `ADMIN` users.
+
+#### Scenario: Guest lookup
+- **WHEN** a request without a session supplies `category` and one or more `uids`
+- **THEN** the server returns the matching mappings
+
+#### Scenario: Guest catalog listing
+- **WHEN** a request without a session omits `uids`
+- **THEN** the server responds HTTP 401
+
 ### Requirement: Moderator mapping submission
 `POST /v1/game/external`, restricted to `MOD` and `ADMIN`, SHALL create or update a `curated` mapping keyed by source ID and category. Updating a non-IGDB mapping SHALL set its origin to `curated`. It SHALL NOT replace the game's other mappings of the same category. If an `igdb` row already maps that source ID and category, it SHALL respond HTTP 409. A matching active unmapped entry SHALL be deactivated.
 

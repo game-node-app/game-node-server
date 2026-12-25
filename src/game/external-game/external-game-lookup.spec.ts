@@ -7,7 +7,7 @@
  * - Without either field the original listing is unchanged, including its MOD/ADMIN restriction.
  * - Uses the existing (uid, category) index on GameExternalGame; no migration is needed.
  */
-import { ForbiddenException } from "@nestjs/common";
+import { ForbiddenException, UnauthorizedException } from "@nestjs/common";
 import { plainToInstance } from "class-transformer";
 import { validate } from "class-validator";
 import { ExternalGameController } from "./external-game.controller";
@@ -68,13 +68,19 @@ describe("ExternalGameController.findAll access", () => {
     });
     const session = (role?: string) => ({ user: { role } }) as any;
 
-    it("is no longer role-gated by metadata", () => {
+    it("is public and no longer role-gated by metadata", () => {
         expect(
             Reflect.getMetadata(
                 "roles",
                 ExternalGameController.prototype.findAll,
             ),
         ).toBeUndefined();
+        expect(
+            Reflect.getMetadata(
+                "isPublic",
+                ExternalGameController.prototype.findAll,
+            ),
+        ).toBe(true);
     });
 
     it("lets any signed-in user perform a lookup", async () => {
@@ -84,9 +90,19 @@ describe("ExternalGameController.findAll access", () => {
         expect(findAll).toHaveBeenCalledWith(dto);
     });
 
-    it("keeps the unfiltered listing for moderators and admins only", async () => {
+    it("lets a guest perform a lookup", async () => {
+        const { controller: c, findAll } = controller();
+        const dto = { category: 1, uids: ["570"] } as any;
+        await c.findAll(dto, undefined);
+        expect(findAll).toHaveBeenCalledWith(dto);
+    });
+
+    it("keeps the unfiltered listing for signed-in moderators and admins only", async () => {
         const { controller: c, findAll } = controller();
         const dto = { limit: 20, offset: 0 } as any;
+        await expect(c.findAll(dto, undefined)).rejects.toBeInstanceOf(
+            UnauthorizedException,
+        );
         await expect(c.findAll(dto, session(undefined))).rejects.toBeInstanceOf(
             ForbiddenException,
         );
