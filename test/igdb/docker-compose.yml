@@ -6,6 +6,7 @@ services:
     # Throwaway data: durability off, because schema creation dominates suite time.
     command:
       - --skip-log-bin
+      - --innodb-buffer-pool-size=256M
       - --innodb-flush-log-at-trx-commit=0
       - --innodb-doublewrite=OFF
     environment:
@@ -15,8 +16,10 @@ services:
       MYSQL_PASSWORD: igdb-test-password
     ports:
       - "127.0.0.1:${IGDB_TEST_MYSQL_PORT:-13306}:3306"
+    cpus: 2
+    mem_limit: 1g
     tmpfs:
-      - /var/lib/mysql:size=2g
+      - /var/lib/mysql:size=1g
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
       interval: 2s
