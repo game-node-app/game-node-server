@@ -69,6 +69,9 @@ describe("GameCatalogPagesController", () => {
     it("returns the company details", async () => {
         const response = await get("/game/companies/70").expect(200);
         expect(response.body).toEqual({ id: 70, name: "Nintendo" });
+        expect(response.headers["cache-control"]).toBe(
+            "public, max-age=300, stale-while-revalidate=3600",
+        );
         expect(findCompanyDetails).toHaveBeenCalledWith(70);
     });
 
@@ -138,8 +141,12 @@ describe("GameCatalogPagesController", () => {
         findFranchiseGames.mockRejectedValue(
             new NotFoundException("Franchise not found."),
         );
-        await get("/game/companies/999").expect(404);
-        await get("/game/franchises/999/games").expect(404);
+        const missingCompany = await get("/game/companies/999").expect(404);
+        const missingFranchise = await get("/game/franchises/999/games").expect(
+            404,
+        );
+        expect(missingCompany.headers["cache-control"]).toBeUndefined();
+        expect(missingFranchise.headers["cache-control"]).toBeUndefined();
     });
 
     it("returns the franchise details and games in the paginated shape", async () => {
