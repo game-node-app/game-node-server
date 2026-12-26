@@ -15,9 +15,17 @@ jobs:
     steps:
     - uses: actions/checkout@v4
     - uses: oven-sh/setup-bun@v2
+      id: bun
       with:
         bun-version: 1.5.0
+    - name: Restore installed dependencies
+      uses: actions/cache@v4
+      id: dependencies
+      with:
+        path: node_modules
+        key: modules-bun-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.bun.outputs.bun-version }}-${{ hashFiles('bun.lock', 'bunfig.toml', 'package.json') }}
     - run: bun install --frozen-lockfile
+      if: steps.dependencies.outputs.cache-hit != 'true'
     - run: bun run test:typecheck
     - run: bun run test
     - run: bun run build
@@ -28,9 +36,17 @@ jobs:
     steps:
     - uses: actions/checkout@v4
     - uses: oven-sh/setup-bun@v2
+      id: bun
       with:
         bun-version: 1.5.0
+    - name: Restore installed dependencies
+      uses: actions/cache@v4
+      id: dependencies
+      with:
+        path: node_modules
+        key: modules-bun-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.bun.outputs.bun-version }}-${{ hashFiles('bun.lock', 'bunfig.toml', 'package.json') }}
     - run: bun install --frozen-lockfile
+      if: steps.dependencies.outputs.cache-hit != 'true'
     # The profile video suites skip themselves without ffmpeg.
     - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
     - run: bun run test:services:up

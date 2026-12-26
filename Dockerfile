@@ -8,6 +8,14 @@ RUN bun install --frozen-lockfile
 COPY . .
 RUN rm -f .env && bun run build
 
+# Install runtime dependencies only so dev tools (typescript, oxlint, prettier,
+# @nestjs/cli, @types/*) are not copied into the production image.
+FROM oven/bun:1-debian AS prod-deps
+WORKDIR /app
+
+COPY package.json bun.lock ./
+RUN bun install --frozen-lockfile --production
+
 FROM oven/bun:1-debian
 WORKDIR /app
 
@@ -17,7 +25,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg util-linux coreutils curl \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=build /app/node_modules ./node_modules
+COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/public ./public
 # Migrations run from source (`bun scripts/migrate.ts`), so the TS sources and the
