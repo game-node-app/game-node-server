@@ -1479,6 +1479,7 @@ describe("RetroAchievements playtime", () => {
         entries,
         externalGames,
         existing = new Map(),
+        lastSeen = new Map(),
         recentlyPlayed = new Map(),
         getGameProgress = jest.fn().mockResolvedValue({ playtimeSeconds: 0 }),
         registerUnmappedGames = jest.fn().mockResolvedValue(undefined),
@@ -1488,6 +1489,7 @@ describe("RetroAchievements playtime", () => {
         const processor = new PlaytimeWatchProcessor(
             {
                 findForImport: jest.fn().mockResolvedValue(existing),
+                findLastPlayedByStreams: jest.fn().mockResolvedValue(lastSeen),
                 saveImported,
             } as any,
             {
@@ -1529,6 +1531,24 @@ describe("RetroAchievements playtime", () => {
             updateProgress,
         };
     };
+
+    it("asks for a game whose current row is of the desktop only after new play", async () => {
+        const seen = new Date("2026-12-02T00:00:00Z");
+        const run = async (played: Date) => {
+            const { processor, job, getGameProgress } = build({
+                entries: [entry()],
+                externalGames: [
+                    { id: 7, uid: "1441", gameId: 99, name: "Sonic" },
+                ],
+                lastSeen: new Map([["99:29", seen]]),
+                recentlyPlayed: new Map([[1441, played]]),
+            });
+            await processor.updateRetroAchievementsPlaytimeInfo(job);
+            return getGameProgress.mock.calls.length;
+        };
+        expect(await run(seen)).toBe(0);
+        expect(await run(new Date("2026-12-03T00:00:00Z"))).toBe(1);
+    });
 
     it("fetches and saves a new game on its console platform and queues achievements before playtime", async () => {
         const getGameProgress = jest

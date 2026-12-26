@@ -221,9 +221,9 @@ export class DesktopPlaytimeService {
         );
         const emptied = [...touched]
             .filter((key) => !imports.has(key))
-            .flatMap((key) => rows.get(key)?.id ?? []);
+            .flatMap((key) => rows.get(key) ?? []);
         await this.playtimeService.saveImported([...imports.values()], rows);
-        await this.playtimeService.deleteCurrent(userId, emptied);
+        await this.playtimeService.deleteCurrent(userId, source, emptied);
         return { results };
     }
 }

@@ -18,7 +18,7 @@ The system SHALL persist a changed playtime observation and its current aggregat
 - **THEN** no redundant changed-history entry is created
 
 ### Requirement: Provider stream identity and aliases
-The system SHALL track playtime by stable provider counter identity `(profileUserId, source, streamKey)` with per-platform/counter aliases, rather than by local game or platform rows alone. A stream MAY sum into a local game and MAY move its `gameId` or canonical `platformId` without becoming a new counter. Different sources SHALL remain independent additive streams even for the same local game. Within one source, independent counters SHALL be additive; a copied or continued history of the same counter SHALL share one logical stream and count only incremental growth per alias, never duplicate lifetime. Mirrored updates to multiple aliases at the same total SHALL count once. When continuation versus independent history is ambiguous, the conservative baseline SHALL prefer not summing duplicate history. The current `user_playtime` projection SHALL represent active streams, and a transferred stream SHALL keep only its new canonical platform row current while retaining prior history.
+The system SHALL track playtime by stable provider counter identity `(profileUserId, source, streamKey)` with per-platform/counter aliases, rather than by local game or platform rows alone. A stream MAY sum into a local game and MAY move its `gameId` or canonical `platformId` without becoming a new counter. Different sources SHALL remain independent additive streams even for the same local game, except `desktop` and `retroachievements` on one platform, of which only one counts. Within one source, independent counters SHALL be additive; a copied or continued history of the same counter SHALL share one logical stream and count only incremental growth per alias, never duplicate lifetime. Mirrored updates to multiple aliases at the same total SHALL count once. When continuation versus independent history is ambiguous, the conservative baseline SHALL prefer not summing duplicate history. The current `user_playtime` projection SHALL represent active streams, and a transferred stream SHALL keep only its new canonical platform row current while retaining prior history.
 
 #### Scenario: Same game across different sources
 - **WHEN** the same local game has playtime from PSN and Xbox
@@ -174,6 +174,29 @@ Manual HTTP submissions SHALL require positive safe-integer game/platform IDs, a
 #### Scenario: Optional date and authenticated ownership
 - **WHEN** an authenticated user submits valid playtime with an absent or null played date and includes another user identity in the body
 - **THEN** persistence accepts the date and uses only the authenticated session identity
+
+### Requirement: Emulated time counts once
+GameNode Desktop and RetroAchievements both measure an emulated game. For the same user, game and platform the system SHALL count only the larger total of the sources `desktop` and `retroachievements`, and `retroachievements` when they are equal. This SHALL be settled when playtime is written: only the source that counts SHALL have a current row, history SHALL grow only by the growth of the larger total, and readers SHALL need no rule of their own. The raw totals of both sources SHALL stay stored, so that the other source counts again after a correction, a withdrawal or a move to another game.
+
+#### Scenario: Both sources measured a game
+- **WHEN** the desktop total is 12 hours and the RetroAchievements total is 10 hours for one game and platform
+- **THEN** only the row of the desktop is current with 12 hours, whichever arrived first
+
+#### Scenario: The other source grows larger
+- **WHEN** the desktop total is 12 hours and the RetroAchievements total grows from 11 to 13 hours
+- **THEN** the current row is of RetroAchievements with 13 hours, and the period gets 1 hour
+
+#### Scenario: Different platforms
+- **WHEN** the two sources measured the game on different platforms
+- **THEN** both totals count
+
+#### Scenario: New RetroAchievements connection
+- **WHEN** a connection imports a first lifetime total larger than the desktop total
+- **THEN** the total of the game is the imported one, and the period keeps only the time that the desktop measured in it
+
+#### Scenario: The larger total is withdrawn
+- **WHEN** the desktop withdraws its counter of a game that RetroAchievements also measured
+- **THEN** the RetroAchievements total is current again, and the period gets no time
 
 ### Requirement: Playtime measured by GameNode Desktop
 The system SHALL accept playtime that GameNode Desktop measured itself under the source `desktop`, through an authenticated `PUT /v1/playtime/desktop` with one opaque device id and 1 to 100 counters. Each counter SHALL have an opaque key, a game, a platform, a lifetime total and optional played dates. Every pair of device and key SHALL be its own additive stream, so devices and local copies of one game add up. A request SHALL change only the counters it names and SHALL answer for each counter, so one unknown game does not refuse the others. A total of zero SHALL withdraw the counter from the current total without a negative or later invented period value. Writes of one user SHALL be serialized. `GET /v1/playtime/desktop` SHALL return only the counters of the signed-in user.

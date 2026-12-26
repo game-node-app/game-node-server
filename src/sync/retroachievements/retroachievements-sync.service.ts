@@ -11,6 +11,7 @@ import type {
     RetroAchievementsAchievement,
     RetroAchievementsGame,
     RetroAchievementsGameProgress,
+    RetroAchievementsHashedGame,
     RetroAchievementsProgressEntry,
 } from "./retroachievements-sync.types";
 
@@ -21,6 +22,7 @@ const RECENT_GAMES_LIMIT = 50;
 export const RETROACHIEVEMENTS_REQUEST_INTERVAL_MS = 1500;
 const USERNAME_PATTERN = /^[A-Za-z0-9_]{2,20}$/;
 const ULID_PATTERN = /^[0-9A-HJKMNP-TV-Z]{26}$/i;
+const HASH_PATTERN = /^[0-9a-f]{32}$/i;
 const SUBSET_TITLE = "[Subset - ";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -412,6 +414,48 @@ export class RetroAchievementsSyncService {
                 isRecord(data) ? data.UserTotalPlaytime : undefined,
             ) ?? 0;
         return { ...game, playtimeSeconds };
+    }
+
+    /** Games of a console that have achievements, without subsets, by id. */
+    public async getHashedGames(
+        consoleId: number,
+    ): Promise<RetroAchievementsHashedGame[]> {
+        const data = await this.request<unknown>("API_GetGameList.php", {
+            i: consoleId,
+            f: 1,
+            h: 1,
+        });
+        if (!Array.isArray(data))
+            throw incomplete("Incomplete RetroAchievements game list response");
+        return data
+            .map((raw) => {
+                const id = isRecord(raw) ? toPositiveInt(raw.ID) : undefined;
+                if (
+                    !isRecord(raw) ||
+                    id === undefined ||
+                    typeof raw.Title !== "string" ||
+                    !Array.isArray(raw.Hashes)
+                )
+                    throw incomplete(
+                        "Incomplete RetroAchievements game list response",
+                    );
+                return {
+                    id,
+                    title: raw.Title,
+                    hashes: raw.Hashes.filter(
+                        (hash): hash is string =>
+                            typeof hash === "string" && HASH_PATTERN.test(hash),
+                    )
+                        .map((hash) => hash.toLowerCase())
+                        .sort(),
+                };
+            })
+            .filter(
+                (game) =>
+                    game.hashes.length > 0 &&
+                    !game.title.includes(SUBSET_TITLE),
+            )
+            .sort((a, b) => a.id - b.id);
     }
 
     public async getGame(

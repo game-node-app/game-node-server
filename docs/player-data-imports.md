@@ -657,6 +657,27 @@ than the truth after a correction. History is not rewritten by a correction. The
 first total of a second device on a game that already has history is a baseline and
 adds no period time. As with manual submissions, the totals are the user's own claim.
 
+### Emulated games
+
+The desktop also measures emulated games, with the platform of their console, and
+RetroAchievements measures the same play. Of these two sources only the larger total
+counts for one user, game and platform. `PlaytimeService` settles this when it writes
+(`TWIN_PLAYTIME_SOURCES`), so **no reader of `user_playtime` or of its history needs a
+rule**:
+
+- The stream states keep the raw total of both sources. `GET /v1/playtime/desktop`
+  answers from them.
+- Only the source with the larger total has a current row; the other one has none.
+  RetroAchievements wins when they are equal.
+- History grows only by what the larger total grew. When a source takes over, its first
+  delta is only the part above the old row. A first import of a new connection adds no
+  period time, because nobody knows when it was played.
+- After a correction, a withdrawal or a move to another game, the other source gets its
+  current row back from its stream states.
+
+The import of RetroAchievements reads from the streams when it last saw a game, so a game
+whose row is of the desktop is not asked for again in every run.
+
 ## Measured local import work
 
 The disposable-MySQL playtime fixture imports 1,001 PSN games with null played
@@ -1066,3 +1087,16 @@ minimum 1500 ms hold per permit). Achievements share the same per-game endpoint
 for both catalogue details (`points`, `globalPercentage`) and unlocks
 (`DateEarned` or `DateEarnedHardcore`), and are queued from the playtime handler
 using a progress fingerprint.
+
+GameNode Desktop reads two endpoints under `/v1/retroachievements`, both signed in:
+
+- `GET consoles/:consoleId/hashes` gives the games of a console that have achievements,
+  with the hashes of their files (`API_GetGameList.php`). The table is read at most once
+  a day per console, only when somebody asks, and is kept for 90 days. When
+  RetroAchievements does not answer, the older table is served and the next try is after
+  15 minutes. Express answers `If-None-Match` with 304.
+- `GET games/:gameId/progress` gives the achievements of one RetroAchievements game for
+  the connected account. Answers are shared for a minute. It uses the same provider
+  budget as the imports; after 20 seconds in the queue it answers 429 with `Retry-After`,
+  and the late answer serves the next request. Without a connection it answers 409 with
+  `code: "not_connected"`.

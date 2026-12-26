@@ -33,6 +33,7 @@ import { UploadModule } from "./upload/upload.module";
 import { BlogPostModule } from "./blog/blog-post/blog-post.module";
 import { ExternalGameModule } from "./game/external-game/external-game.module";
 import { XboxSyncModule } from "./sync/xbox/xbox-sync.module";
+import { RetroAchievementsModule } from "./sync/retroachievements/desktop/retroachievements.module";
 import { createKeyv } from "@keyv/redis";
 import { GameAchievementModule } from "./game/game-achievement/game-achievement.module";
 import { GameCoverModule } from "./game/game-cover/game-cover.module";
@@ -227,6 +228,7 @@ import type { MiddlewareConsumer, NestModule } from "@nestjs/common";
         BlogPostModule,
         ExternalGameModule,
         XboxSyncModule,
+        RetroAchievementsModule,
         GameAchievementModule,
         GameCoverModule,
         JournalModule,

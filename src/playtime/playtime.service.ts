@@ -16,6 +16,7 @@ import {
 } from "./dto/create-user-playtime.dto";
 import {
     PlaytimeFilterPeriodToMinusDays,
+    TWIN_PLAYTIME_SOURCES,
     UserPlaytimeSource,
 } from "./playtime.constants";
 import { FindAllPlaytimeFiltersDto } from "./dto/find-all-playtime-filters.dto";
@@ -30,6 +31,7 @@ import { runOnTransactionCommit, Transactional } from "typeorm-transactional";
 import type { LibraryAccess } from "../libraries/library-visibility.constants";
 import { GuildQueueService } from "../guild/guild-queue/guild-queue.service";
 import type { FindOptionsRelations, OrderByCondition } from "typeorm";
+import { Profile } from "../profile/entities/profile.entity";
 import { UserPlaytimeStreamState } from "./entity/user-playtime-stream-state.entity";
 import { UserPlaytimeStreamAlias } from "./entity/user-playtime-stream-alias.entity";
 import {
@@ -37,6 +39,15 @@ import {
     type PlaytimeStreamAliasObservation,
     type PlaytimeStreamObservation,
 } from "./playtime-streams";
+
+/** What the other source of an emulated game measured. */
+interface TwinPlaytime {
+    totalPlaytimeSeconds: number;
+    firstPlayedDate: Date | null;
+    lastPlayedDate: Date | null;
+    /** Its current row, when it is the one that counts now. */
+    row?: UserPlaytime;
+}
 
 const PLAYTIME_ORDER_COLUMNS: string[] = [
     "lastPlayedDate",
@@ -381,6 +392,18 @@ export class PlaytimeService {
             playtime.source,
             playtime.platformId,
         );
+        // One total without streams: the larger of the two sources stays.
+        const twinSource = TWIN_PLAYTIME_SOURCES[playtime.source];
+        const twin = twinSource
+            ? await this.findOne(
+                  playtime.profileUserId,
+                  playtime.gameId,
+                  twinSource,
+                  playtime.platformId,
+              )
+            : null;
+        if (twin && twin.totalPlaytimeSeconds > playtime.totalPlaytimeSeconds)
+            return twin;
         const { saved } = await this.persistImportedLegacy(
             [playtime],
             new Map(
@@ -389,6 +412,7 @@ export class PlaytimeService {
                     : [],
             ),
         );
+        if (twin) await this.userPlaytimeRepository.delete({ id: twin.id });
         return saved[0];
     }
 
@@ -452,6 +476,22 @@ export class PlaytimeService {
             endDate: observedAt,
         };
         const { stateRepository, aliasRepository } = repositories;
+        const twinSource = TWIN_PLAYTIME_SOURCES[source];
+        if (twinSource) {
+            // Both sources write the same total: one after the other.
+            await this.userPlaytimeRepository.manager
+                .getRepository(Profile)
+                .findOne({
+                    select: { userId: true },
+                    where: { userId },
+                    lock: { mode: "pessimistic_write" },
+                });
+            existing = await this.findForImport(
+                userId,
+                source,
+                playtimes.map((playtime) => Number(playtime.gameId)),
+            );
+        }
 
         const localInputs = new Map<string, ImportedUserPlaytime>();
         const localOrder: string[] = [];
@@ -974,6 +1014,27 @@ export class PlaytimeService {
             deletedKeys.add(oldKey);
         }
 
+        const ownTotal = (key: string) =>
+            (activeStreamsByKey.get(key) ?? []).reduce(
+                (total, stream) => total + stream.totalPlaytimeSeconds,
+                0,
+            );
+        const twins = twinSource
+            ? await this.findTwins(userId, twinSource, [
+                  ...activeCanonicalKeys,
+                  ...deletedKeys,
+              ])
+            : new Map<string, TwinPlaytime>();
+        // The twin has the larger total, so this source only keeps its streams.
+        const outranked = new Set(
+            [...activeCanonicalKeys].filter((key) => {
+                const twin = twins.get(key)?.totalPlaytimeSeconds ?? 0;
+                return source === UserPlaytimeSource.RETROACHIEVEMENTS
+                    ? twin > ownTotal(key)
+                    : twin > 0 && twin >= ownTotal(key);
+            }),
+        );
+
         const latestHistoryTotals =
             typeof (this.playtimeHistoryService as any)
                 .getLatestTotalsForSeries === "function"
@@ -1018,8 +1079,16 @@ export class PlaytimeService {
         };
 
         for (const key of activeCanonicalKeys) {
+            if (outranked.has(key)) continue;
             const streams = activeStreamsByKey.get(key) ?? [];
-            const deltaTotal = deltaByKey.get(key) ?? 0;
+            // Taking over from the twin adds only what the twin did not count yet.
+            const taken = twins.get(key)?.row;
+            const deltaTotal = Math.min(
+                deltaByKey.get(key) ?? 0,
+                taken
+                    ? Math.max(ownTotal(key) - taken.totalPlaytimeSeconds, 0)
+                    : Infinity,
+            );
             const previousHistoryTotal = latestHistoryTotals.get(key);
             const hasExistingStream = streams.some((stream) => stream.existed);
             const meta = historyMetaFor(key);
@@ -1042,15 +1111,11 @@ export class PlaytimeService {
                             observedAt,
                         );
                     }
-                } else {
+                } else if (!taken) {
                     await this.playtimeHistoryService.save(
                         {
                             ...meta,
-                            totalPlaytimeSeconds: streams.reduce(
-                                (total, stream) =>
-                                    total + stream.totalPlaytimeSeconds,
-                                0,
-                            ),
+                            totalPlaytimeSeconds: ownTotal(key),
                         },
                         observedAt,
                     );
@@ -1086,22 +1151,28 @@ export class PlaytimeService {
         }
         const recentByWindow = new Map<string, Map<number, number>>();
         for (const [groupKey, platformId] of recentQueryPlatforms) {
-            const totals =
-                await this.playtimeHistoryService.getTotalPlaytimeForPeriod({
-                    userId,
-                    source,
-                    platformId,
-                    ...window,
-                });
-            recentByWindow.set(
-                groupKey,
-                new Map(
-                    totals.map((total) => [
+            const recent = new Map<number, number>();
+            // The history of a game goes on under the twin when that one takes over.
+            for (const measured of twinSource
+                ? [source, twinSource]
+                : [source]) {
+                const totals =
+                    await this.playtimeHistoryService.getTotalPlaytimeForPeriod(
+                        {
+                            userId,
+                            source: measured,
+                            platformId,
+                            ...window,
+                        },
+                    );
+                for (const total of totals)
+                    recent.set(
                         total.gameId,
-                        total.totalPlaytimeInPeriodSeconds,
-                    ]),
-                ),
-            );
+                        (recent.get(total.gameId) ?? 0) +
+                            total.totalPlaytimeInPeriodSeconds,
+                    );
+            }
+            recentByWindow.set(groupKey, recent);
         }
 
         const rowsByKey = new Map<string, UserPlaytime>();
@@ -1110,8 +1181,8 @@ export class PlaytimeService {
             const [gameId, platformId] = key.split(":").map(Number);
             const localInput = localInputs.get(key);
             const previous = existing.get(key);
-            const streams = activeStreamsByKey.get(key) ?? [];
             const meta = historyMetaFor(key);
+            const twin = twins.get(key);
             const recentPlaytimeSeconds =
                 localInput?.recentPlaytimeSeconds ??
                 recentByWindow.get(recentWindowKey(platformId))?.get(gameId) ??
@@ -1121,15 +1192,30 @@ export class PlaytimeService {
                 gameId,
                 platformId,
                 source,
-                totalPlaytimeSeconds: streams.reduce(
-                    (total, stream) => total + stream.totalPlaytimeSeconds,
-                    0,
-                ),
+                totalPlaytimeSeconds: ownTotal(key),
                 recentPlaytimeSeconds,
-                firstPlayedDate: meta.firstPlayedDate,
-                lastPlayedDate: meta.lastPlayedDate,
+                firstPlayedDate: minDateValue(
+                    meta.firstPlayedDate,
+                    twin?.firstPlayedDate,
+                ),
+                lastPlayedDate: maxDateValue(
+                    meta.lastPlayedDate,
+                    twin?.lastPlayedDate,
+                ),
                 totalPlayCount: meta.totalPlayCount,
             };
+            if (outranked.has(key)) {
+                if (previous) {
+                    await this.userPlaytimeRepository.delete({
+                        id: previous.id,
+                    });
+                    changedCount++;
+                }
+                await this.projectTwin(projected, twinSource!, twin!);
+                continue;
+            }
+            if (twin?.row)
+                await this.userPlaytimeRepository.delete({ id: twin.row.id });
             const checksum = createChecksum(projected);
             const changed =
                 previous == null ||
@@ -1156,6 +1242,9 @@ export class PlaytimeService {
                 rowsByKey.set(key, previous);
             }
         }
+
+        if (twinSource)
+            await this.restoreTwins(userId, twinSource, deletedKeys);
 
         for (const [key, input] of localInputs) {
             if (!input.noStreamObservation) continue;
@@ -1330,13 +1419,146 @@ export class PlaytimeService {
         };
     }
 
-    /** Removes current totals whose last stream is gone. Their history stays. */
-    async deleteCurrent(userId: string, ids: number[]) {
-        if (ids.length === 0) return;
+    /**
+     * Removes current totals of one source whose last stream is gone. Their history
+     * stays, and the other source of an emulated game counts again.
+     */
+    async deleteCurrent(
+        userId: string,
+        source: UserPlaytimeSource,
+        rows: UserPlaytime[],
+    ) {
+        if (rows.length === 0) return;
         await this.userPlaytimeRepository.delete({
-            id: In(ids),
+            id: In(rows.map((row) => row.id)),
             profileUserId: userId,
+            source,
         });
+        const twinSource = TWIN_PLAYTIME_SOURCES[source];
+        if (twinSource)
+            await this.restoreTwins(
+                userId,
+                twinSource,
+                rows.map((row) => `${row.gameId}:${row.platformId}`),
+            );
+    }
+
+    /** When a source last saw play, by its streams: a current row can be of the twin. */
+    async findLastPlayedByStreams(userId: string, source: UserPlaytimeSource) {
+        const states = await this.userPlaytimeRepository.manager
+            .getRepository(UserPlaytimeStreamState)
+            .findBy({ profileUserId: userId, source });
+        const dates = new Map<string, Date | null>();
+        for (const state of states) {
+            const key = `${state.gameId}:${state.platformId}`;
+            dates.set(key, maxDateValue(dates.get(key), state.lastPlayedDate));
+        }
+        return dates;
+    }
+
+    /** What `twinSource` measured for these series, as `gameId:platformId`. */
+    private async findTwins(
+        userId: string,
+        twinSource: UserPlaytimeSource,
+        keys: Iterable<string>,
+    ) {
+        const wanted = new Set(keys);
+        const twins = new Map<string, TwinPlaytime>();
+        if (wanted.size === 0) return twins;
+        const gameIds = [...wanted].map((key) => Number(key.split(":")[0]));
+        const states = await this.userPlaytimeRepository.manager
+            .getRepository(UserPlaytimeStreamState)
+            .findBy({ profileUserId: userId, source: twinSource });
+        for (const state of states) {
+            const key = `${state.gameId}:${state.platformId}`;
+            if (!wanted.has(key) || Number(state.totalPlaytimeSeconds) <= 0)
+                continue;
+            const twin = twins.get(key);
+            twins.set(key, {
+                totalPlaytimeSeconds:
+                    (twin?.totalPlaytimeSeconds ?? 0) +
+                    Number(state.totalPlaytimeSeconds),
+                firstPlayedDate: minDateValue(
+                    twin?.firstPlayedDate,
+                    state.firstPlayedDate,
+                ),
+                lastPlayedDate: maxDateValue(
+                    twin?.lastPlayedDate,
+                    state.lastPlayedDate,
+                ),
+            });
+        }
+        for (const [key, row] of await this.findForImport(
+            userId,
+            twinSource,
+            gameIds,
+        )) {
+            if (!wanted.has(key)) continue;
+            twins.set(key, {
+                totalPlaytimeSeconds: Number(row.totalPlaytimeSeconds),
+                firstPlayedDate: row.firstPlayedDate ?? null,
+                lastPlayedDate: row.lastPlayedDate ?? null,
+                row,
+            });
+        }
+        return twins;
+    }
+
+    /** Makes the twin the current row, with the dates of `measured`. No time was played. */
+    private async projectTwin(
+        measured: CreateUserPlaytimeDto,
+        twinSource: UserPlaytimeSource,
+        twin: TwinPlaytime,
+    ) {
+        if (
+            twin.row &&
+            sameDateValue(twin.row.firstPlayedDate, measured.firstPlayedDate) &&
+            sameDateValue(twin.row.lastPlayedDate, measured.lastPlayedDate)
+        )
+            return;
+        const projected: CreateUserPlaytimeDto = {
+            ...measured,
+            source: twinSource,
+            totalPlaytimeSeconds: twin.totalPlaytimeSeconds,
+            totalPlayCount: twin.row?.totalPlayCount ?? 0,
+        };
+        await this.userPlaytimeRepository.save({
+            ...twin.row,
+            ...projected,
+            checksum: createChecksum(projected),
+        });
+    }
+
+    /** Gives series without a current row back to the twin, when it measured them. */
+    private async restoreTwins(
+        userId: string,
+        twinSource: UserPlaytimeSource,
+        keys: Iterable<string>,
+    ) {
+        for (const [key, twin] of await this.findTwins(
+            userId,
+            twinSource,
+            keys,
+        )) {
+            if (twin.row) continue;
+            const [gameId, platformId] = key.split(":").map(Number);
+            await this.projectTwin(
+                {
+                    profileUserId: userId,
+                    gameId,
+                    platformId,
+                    source: twinSource,
+                    totalPlaytimeSeconds: twin.totalPlaytimeSeconds,
+                    // The next observation of the twin computes it again.
+                    recentPlaytimeSeconds: 0,
+                    firstPlayedDate: twin.firstPlayedDate,
+                    lastPlayedDate: twin.lastPlayedDate,
+                    totalPlayCount: 0,
+                },
+                twinSource,
+                twin,
+            );
+        }
     }
 
     async submit(userId: string, dto: SubmitUserPlaytimeDto) {

@@ -333,4 +333,180 @@ describe("desktop playtime on disposable MySQL", () => {
             Math.abs(rows[0].totalPlaytimeInPeriodSeconds - 1800),
         ).toBeLessThanOrEqual(1);
     });
+
+    describe("next to RetroAchievements", () => {
+        const RETRO = UserPlaytimeSource.RETROACHIEVEMENTS;
+        /** The same write as an import of the connection. */
+        const retro = async (
+            userId: string,
+            totalPlaytimeSeconds: number,
+            platformId = PC,
+        ) => {
+            const values = {
+                platformId,
+                totalPlaytimeSeconds,
+                lastPlayedDate: new Date(Date.now() - DAY / 4),
+            };
+            await playtimes.saveImported(
+                [
+                    {
+                        profileUserId: userId,
+                        source: RETRO,
+                        gameId: GAME,
+                        firstPlayedDate: undefined,
+                        recentPlaytimeSeconds: undefined,
+                        totalPlayCount: 0,
+                        ...values,
+                        streams: [
+                            {
+                                streamKey: `1:${platformId}`,
+                                gameId: GAME,
+                                ...values,
+                                aliases: [{ aliasKey: "1", ...values }],
+                            },
+                        ],
+                    },
+                ],
+                await playtimes.findForImport(userId, RETRO, [GAME]),
+            );
+        };
+        const inPeriod = async (userId: string) =>
+            (
+                await history.getTotalPlaytimeForPeriod({
+                    userId,
+                    startDate: new Date(Date.now() - 2 * DAY),
+                    endDate: new Date(Date.now() + 1000),
+                })
+            ).reduce((sum, row) => sum + row.totalPlaytimeInPeriodSeconds, 0);
+
+        it("keeps only the larger total current, in both orders of arrival", async () => {
+            const first = await newUser();
+            await send(first, LAPTOP, counter("a", 1200));
+            await retro(first, 1000);
+            expect(await totals(first)).toEqual({ "desktop:100:6": 1200 });
+
+            const second = await newUser();
+            await retro(second, 1000);
+            await send(second, LAPTOP, counter("a", 1200));
+            expect(await totals(second)).toEqual({ "desktop:100:6": 1200 });
+            await retro(second, 1500);
+            expect(await totals(second)).toEqual({
+                "retroachievements:100:6": 1500,
+            });
+            // The desktop still finds its own counter.
+            expect((await desktop.find(second)).counters).toHaveLength(1);
+        });
+
+        it("counts equal totals once", async () => {
+            const userId = await newUser();
+            await send(userId, LAPTOP, counter("a", 1000));
+            await retro(userId, 1000);
+            expect(await totals(userId)).toEqual({
+                "retroachievements:100:6": 1000,
+            });
+            await send(userId, LAPTOP, counter("a", 1000));
+            expect(await totals(userId)).toEqual({
+                "retroachievements:100:6": 1000,
+            });
+        });
+
+        it("adds the totals of two platforms", async () => {
+            const userId = await newUser();
+            await send(userId, LAPTOP, counter("a", 1000));
+            await retro(userId, 700, LINUX);
+            expect(await totals(userId)).toEqual({
+                "desktop:100:6": 1000,
+                "retroachievements:100:3": 700,
+            });
+        });
+
+        it("adds to a period only what the larger total grew", async () => {
+            const userId = await newUser();
+            await send(userId, LAPTOP, counter("a", 1000));
+            await retro(userId, 900);
+            expect(await inPeriod(userId)).toBe(1000);
+            await send(userId, LAPTOP, counter("a", 1300));
+            await retro(userId, 1250);
+            expect(await inPeriod(userId)).toBe(1300);
+            await retro(userId, 1500);
+            expect(await inPeriod(userId)).toBe(1500);
+            await send(userId, LAPTOP, counter("a", 1600));
+            expect(await inPeriod(userId)).toBe(1600);
+            const row = await currentRepository.findOneByOrFail({
+                profileUserId: userId,
+            });
+            expect(row.source).toBe(UserPlaytimeSource.DESKTOP);
+            expect(row.recentPlaytimeSeconds).toBe(1600);
+        });
+
+        it("gives a new connection with old time no part in the period", async () => {
+            const userId = await newUser();
+            await send(userId, LAPTOP, counter("a", 1200));
+            await retro(userId, 90_000);
+            expect(await totals(userId)).toEqual({
+                "retroachievements:100:6": 90_000,
+            });
+            expect(await inPeriod(userId)).toBe(1200);
+            await retro(userId, 90_600);
+            expect(await inPeriod(userId)).toBe(1800);
+        });
+
+        it("counts the other source again after a correction or a withdrawal", async () => {
+            const userId = await newUser();
+            await retro(userId, 1000);
+            await send(userId, LAPTOP, counter("a", 5000));
+            await send(userId, LAPTOP, counter("a", 800));
+            expect(await totals(userId)).toEqual({
+                "retroachievements:100:6": 1000,
+            });
+            await send(userId, LAPTOP, counter("a", 5000));
+            await send(userId, LAPTOP, counter("a", 0));
+            expect(await totals(userId)).toEqual({
+                "retroachievements:100:6": 1000,
+            });
+        });
+
+        it("counts the other source again when a counter moves to another game", async () => {
+            const userId = await newUser();
+            await retro(userId, 1000);
+            await send(userId, LAPTOP, counter("a", 5000));
+            await send(userId, LAPTOP, counter("a", 5000, OTHER_GAME));
+            expect(await totals(userId)).toEqual({
+                "desktop:101:6": 5000,
+                "retroachievements:100:6": 1000,
+            });
+        });
+
+        it("keeps the last play of both, and knows when RetroAchievements saw one", async () => {
+            const userId = await newUser();
+            await retro(userId, 1000);
+            await send(userId, LAPTOP, counter("a", 5000));
+            const row = await currentRepository.findOneByOrFail({
+                profileUserId: userId,
+            });
+            const seen = (
+                await playtimes.findLastPlayedByStreams(userId, RETRO)
+            ).get(`${GAME}:${PC}`);
+            expect(row.lastPlayedDate).toEqual(seen!);
+        });
+
+        it("keeps the larger one of a total that was sent by hand", async () => {
+            const userId = await newUser();
+            const submit = (totalPlaytimeSeconds: number) =>
+                playtimes.submit(userId, {
+                    gameId: GAME,
+                    platformId: PC,
+                    source: RETRO,
+                    totalPlaytimeSeconds,
+                    lastPlayedDate: null,
+                });
+            await send(userId, LAPTOP, counter("a", 1000));
+            await submit(900);
+            expect(await totals(userId)).toEqual({ "desktop:100:6": 1000 });
+            await submit(1100);
+            expect(await totals(userId)).toEqual({
+                "retroachievements:100:6": 1100,
+            });
+        });
+    });
 });

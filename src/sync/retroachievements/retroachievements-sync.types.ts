@@ -9,6 +9,13 @@ export interface RetroAchievementsProgressEntry {
     lastAwardedAt: Date | null;
 }
 
+/** One game of a console, with the hashes of the files that are this game. */
+export interface RetroAchievementsHashedGame {
+    id: number;
+    title: string;
+    hashes: string[];
+}
+
 export interface RetroAchievementsAchievement {
     id: string;
     title: string;

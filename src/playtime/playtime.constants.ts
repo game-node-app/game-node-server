@@ -14,6 +14,19 @@ export enum UserPlaytimeSource {
     DESKTOP = "desktop",
 }
 
+/**
+ * GameNode Desktop and RetroAchievements both measure an emulated game. For one
+ * user, game and platform only the source with the larger total has a current row
+ * and new history. `PlaytimeService` settles this when it writes, from the stream
+ * states, which keep the raw total of both.
+ */
+export const TWIN_PLAYTIME_SOURCES: Partial<
+    Record<UserPlaytimeSource, UserPlaytimeSource>
+> = {
+    [UserPlaytimeSource.DESKTOP]: UserPlaytimeSource.RETROACHIEVEMENTS,
+    [UserPlaytimeSource.RETROACHIEVEMENTS]: UserPlaytimeSource.DESKTOP,
+};
+
 export enum PlaytimeFiterPeriod {
     WEEK = "week",
     MONTH = "month",

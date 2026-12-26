@@ -483,3 +483,41 @@ describe("RetroAchievementsSyncService pacing", () => {
         expect(failed).toBe(true);
     });
 });
+
+describe("RetroAchievementsSyncService.getHashedGames", () => {
+    const listed = (overrides: object = {}) => ({
+        ID: 7,
+        Title: "Sonic",
+        Hashes: ["B".repeat(32), "a".repeat(32), "not a hash"],
+        ...overrides,
+    });
+
+    it("reads the games with achievements of a console in a stable form", async () => {
+        respond([
+            listed({ ID: 9, Title: "Later" }),
+            listed(),
+            listed({ ID: 8, Title: "Sonic [Subset - Bonus]" }),
+            listed({ ID: 10, Hashes: [] }),
+        ]);
+        const hashes = ["a".repeat(32), "b".repeat(32)];
+        expect(await service.getHashedGames(1)).toEqual([
+            { id: 7, title: "Sonic", hashes },
+            { id: 9, title: "Later", hashes },
+        ]);
+        expect(get.mock.calls[0][1]?.params).toMatchObject({
+            i: 1,
+            f: 1,
+            h: 1,
+        });
+    });
+
+    it.each([{}, [listed({ ID: "x" })], [listed({ Hashes: undefined })]])(
+        "rejects an incomplete list",
+        async (data) => {
+            respond(data);
+            await expect(service.getHashedGames(1)).rejects.toMatchObject({
+                outcome: "incomplete",
+            });
+        },
+    );
+});
