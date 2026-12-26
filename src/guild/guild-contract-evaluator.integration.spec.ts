@@ -848,6 +848,30 @@ describe("Guild contract evaluator (integration)", () => {
             expect(contract.progressCurrent).toBe(6);
             expect(contract.status).toBe(GuildContractStatus.READY_TO_CLAIM);
         });
+
+        it("ignores soft-deleted achievements", async () => {
+            const userId = await user();
+            const gameA = await game();
+            const external = await externalGame(gameA);
+            const at = new Date(NOW.getTime() + 15 * 60_000);
+
+            await achievement(userId, external, "kept-1", at, at);
+            await achievement(userId, external, "deleted-1", at, at);
+            await source.query(
+                "UPDATE obtained_game_achievement SET deletedAt = ? WHERE profileUserId = ? AND externalAchievementId = ?",
+                [at, userId, "deleted-1"],
+            );
+
+            const contractId = await insertContract(userId, {
+                objectiveType: GuildObjectiveType.EARN_GAME_ACHIEVEMENTS,
+                targetCount: 2,
+            });
+            await evaluate(userId, new Date(NOW.getTime() + AN_HOUR));
+            const contract = await contractOf(contractId);
+
+            expect(contract.progressCurrent).toBe(1);
+            expect(contract.status).toBe(GuildContractStatus.ACTIVE);
+        });
     });
 
     describe("complete_game_100", () => {

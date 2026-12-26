@@ -65,6 +65,7 @@ describe("GuildProceduralBoardService (integration)", () => {
     let db: Awaited<ReturnType<typeof createAwardsTestDatabase>> | undefined;
     let source: DataSource;
     let service: GuildProceduralBoardService;
+    let rawTimeToBeat: TimeToBeatService;
     const getTimesToBeat = jest.fn();
     let nextGameId = 9_000_000;
     let nextResourceId = 1_000_000;
@@ -74,17 +75,20 @@ describe("GuildProceduralBoardService (integration)", () => {
     beforeAll(async () => {
         db = await createAwardsTestDatabase(database);
         source = db.source;
+        rawTimeToBeat = new TimeToBeatService(
+            source.getRepository(GameTimeToBeat),
+            {
+                getTimesToBeat,
+            } as unknown as IgdbPlaytimeSyncService,
+        );
         service = new GuildProceduralBoardService(
             source,
-            new GuildTimeToBeatService(
-                new TimeToBeatService(source.getRepository(GameTimeToBeat), {
-                    getTimesToBeat,
-                } as unknown as IgdbPlaytimeSyncService),
-            ),
+            new GuildTimeToBeatService(rawTimeToBeat),
         );
     });
 
     afterAll(async () => {
+        rawTimeToBeat?.onModuleDestroy();
         await db?.destroy();
     });
 

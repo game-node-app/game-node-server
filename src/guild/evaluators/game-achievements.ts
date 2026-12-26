@@ -18,7 +18,8 @@ export const evaluateEarnGameAchievements: GuildEvaluatorFn = async ({
     now,
     timeToBeat,
 }) => {
-    const conditions = ["oga.profileUserId = ?"];
+    // Including deletedAt IS NULL enables the (profileUserId, deletedAt, obtainedAt) range index and skips soft-deleted rows.
+    const conditions = ["oga.profileUserId = ?", "oga.deletedAt IS NULL"];
     const parameters: unknown[] = [contract.profileUserId];
     addWindowConditions(
         conditions,

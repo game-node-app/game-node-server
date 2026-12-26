@@ -968,10 +968,11 @@ export class GuildProceduralBoardService {
         const recent = dna.unfinished.slice(-SHORT_GAME_SCAN_LIMIT);
         if (recent.length === 0) return null;
 
-        const timesToBeat = await this.guildTimeToBeatService.getForGameIds(
-            recent.map((game) => game.gameId),
-            now,
-        );
+        const timesToBeat =
+            await this.guildTimeToBeatService.getCachedForGameIds(
+                recent.map((game) => game.gameId),
+                now,
+            );
         const candidates = recent
             .map((game) => ({
                 game,

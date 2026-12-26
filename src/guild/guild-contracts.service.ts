@@ -145,7 +145,9 @@ export class GuildContractsService {
     ): Promise<GuildOverviewResponseDto> {
         const guildProfile =
             await this.guildProfileService.ensureProfile(userId);
-        await this.evaluatorService.evaluateUserContracts(userId, now);
+        await this.evaluatorService.evaluateUserContracts(userId, now, {
+            syncTimeToBeat: false,
+        });
 
         const weekStart = currentWeekStart(now);
         const [
@@ -1308,7 +1310,7 @@ export class GuildContractsService {
                  GROUP BY gameId`,
                 [userId, ...gameIds],
             ),
-            this.guildTimeToBeatService.getForGameIds(gameIds, now),
+            this.guildTimeToBeatService.getCachedForGameIds(gameIds, now),
         ]);
         const playedByGame = new Map<number, number>(
             (rows as Array<{ gameId: number; playedSeconds: number }>).map(
