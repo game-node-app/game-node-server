@@ -29,4 +29,13 @@ Take the first option that fully works:
 
 Never cut: validation at trust boundaries, error handling that prevents data loss, security, accessibility, the calibration real hardware needs, anything the user asked for.
 
+## Compute & resource discipline
+
+This machine runs WSL with 23 GiB RAM, no swap, and multiple concurrent agents under `wsl-guard`:
+
+- **Run targeted tests while iterating:** pass specific spec paths (`bun test src/<area>/...`) instead of the full 204-file unit suite or full integration suite after every edit; run the wider suite only once at the end or leave it to CI when unchanged.
+- **Tear down every process and test stack you start:** stop `start:dev` / `bun dist/src/main.js` and run `bun run test:services:down` / `bun run test:search:services:down` before finishing. Never leave detached `nohup`/`setsid` servers or disposable MySQL containers running.
+- **Avoid redundant typecheck + build loops:** run `bun run test:typecheck` during iteration and `bun run build` only when compiled `dist/` is actually needed.
+- **Serialize heavy commands across parallel subagents:** do not launch concurrent full builds, Docker builds, or integration suites from multiple delegates at the same time.
+
 (Yes, this file also applies to agents working on the ponytail repo itself. Especially to them.)
