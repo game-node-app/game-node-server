@@ -115,6 +115,7 @@ describe("Guild contracts (integration)", () => {
     let evaluator: GuildContractEvaluatorService;
     let contracts: GuildContractsService;
     let levelService: LevelService;
+    let rawTimeToBeat: TimeToBeatService;
     let nextGameId = 7_100_000;
     let nextPlatformId = 7_200_000;
     let nextTaxonomyId = 7_300_000;
@@ -138,11 +139,13 @@ describe("Guild contracts (integration)", () => {
             new RecapGoalsService(source.getRepository(YearGoal), source),
         );
         lina = new LinaReceptionService(source, profiles);
-        const timeToBeat = new GuildTimeToBeatService(
-            new TimeToBeatService(source.getRepository(GameTimeToBeat), {
+        rawTimeToBeat = new TimeToBeatService(
+            source.getRepository(GameTimeToBeat),
+            {
                 getTimesToBeat,
-            } as unknown as IgdbPlaytimeSyncService),
+            } as unknown as IgdbPlaytimeSyncService,
         );
+        const timeToBeat = new GuildTimeToBeatService(rawTimeToBeat);
         board = new GuildBoardService(source, timeToBeat);
         rewards = new GuildRewardsService(source, achievements);
         evaluator = new GuildContractEvaluatorService(
@@ -214,11 +217,15 @@ describe("Guild contracts (integration)", () => {
     });
 
     afterAll(async () => {
+        rawTimeToBeat?.onModuleDestroy();
         await app?.close();
         await db?.destroy();
     });
 
-    beforeEach(() => {
+    beforeEach(async () => {
+        getTimesToBeat.mockReset();
+        getTimesToBeat.mockResolvedValue([]);
+        await rawTimeToBeat.flushWarmQueue();
         getTimesToBeat.mockReset();
         getTimesToBeat.mockResolvedValue([]);
     });
@@ -605,6 +612,7 @@ describe("Guild contracts (integration)", () => {
             bonusCompleted?: boolean;
             eventId?: string | null;
             targetGameId?: number | null;
+            criteria?: Record<string, unknown>;
         } = {},
     ) {
         const id = randomUUID();
@@ -615,7 +623,7 @@ describe("Guild contracts (integration)", () => {
                  sealsReward, objectiveType, criteria, bonusObjective, bonusCompleted, targetGameId,
                  progressCurrent, progressTarget, status, rewardId, claimPayload, acceptedAt, readyAt,
                  claimedAt, expiresAt)
-             VALUES (?, ?, NULL, ?, ?, 'weekend_sprint', ?, ?, ?, ?, '{}', ?, ?, ?, ?, ?, ?, NULL,
+             VALUES (?, ?, NULL, ?, ?, 'weekend_sprint', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL,
                      NULL, ?, ?, NULL, ?)`,
             [
                 id,
@@ -626,6 +634,7 @@ describe("Guild contracts (integration)", () => {
                 values.xpReward ?? 140,
                 values.sealsReward ?? 0,
                 values.objectiveType ?? GuildObjectiveType.FINISH_GAME,
+                JSON.stringify(values.criteria ?? {}),
                 values.bonusObjective
                     ? JSON.stringify(values.bonusObjective)
                     : null,
@@ -2929,6 +2938,50 @@ describe("Guild contracts (integration)", () => {
                 totalPages: 1,
                 hasNextPage: false,
             });
+        });
+
+        it("serves getOverview without synchronous IGDB TTB calls", async () => {
+            const userId = await user();
+            const uncachedBacklogGame = await game();
+            const uncachedTargetGame = await game();
+            const uncachedFinishedGame = await game();
+            await entry(userId, uncachedBacklogGame, {
+                status: CollectionEntryStatus.PLANNED,
+            });
+            await entry(userId, uncachedTargetGame, {
+                status: CollectionEntryStatus.PLAYING,
+            });
+            await playtime(userId, uncachedTargetGame, 3_600);
+            await entry(userId, uncachedFinishedGame, {
+                status: CollectionEntryStatus.FINISHED,
+            });
+            await statusHistory(
+                userId,
+                uncachedFinishedGame,
+                CollectionEntryStatus.FINISHED,
+                new Date(NOW.getTime() + 60_000),
+            );
+
+            await insertContract(userId, {
+                objectiveType: GuildObjectiveType.FINISH_GAME,
+                targetGameId: uncachedTargetGame,
+                criteria: {},
+            });
+            await insertContract(userId, {
+                objectiveType: GuildObjectiveType.FINISH_GAME,
+                targetGameId: null,
+                criteria: { maxTimeToBeatHours: 8 },
+            });
+
+            getTimesToBeat.mockClear();
+            const overview = await contracts.getOverview(
+                userId,
+                new Date(NOW.getTime() + 120_000),
+            );
+
+            expect(getTimesToBeat).not.toHaveBeenCalled();
+            expect(overview.activeContracts).toHaveLength(2);
+            expect(overview.counts.boardCount).toBeGreaterThanOrEqual(3);
         });
     });
 });

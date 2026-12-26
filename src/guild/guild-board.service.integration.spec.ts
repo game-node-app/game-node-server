@@ -137,6 +137,8 @@ describe("GuildBoardService (integration)", () => {
     let source: DataSource;
     let service: GuildBoardService;
     let scheduler: GuildScheduler;
+    let rawTimeToBeat: TimeToBeatService;
+    let timeToBeatService: GuildTimeToBeatService;
     const getTimesToBeat = jest.fn();
     let nextGameId = 7_000_000;
     let nextPlatformId = 8_000_000;
@@ -162,11 +164,13 @@ describe("GuildBoardService (integration)", () => {
     beforeAll(async () => {
         db = await createAwardsTestDatabase(database);
         source = db.source;
-        const timeToBeatService = new GuildTimeToBeatService(
-            new TimeToBeatService(source.getRepository(GameTimeToBeat), {
+        rawTimeToBeat = new TimeToBeatService(
+            source.getRepository(GameTimeToBeat),
+            {
                 getTimesToBeat,
-            } as unknown as IgdbPlaytimeSyncService),
+            } as unknown as IgdbPlaytimeSyncService,
         );
+        timeToBeatService = new GuildTimeToBeatService(rawTimeToBeat);
         service = new GuildBoardService(
             source,
             timeToBeatService,
@@ -202,10 +206,14 @@ describe("GuildBoardService (integration)", () => {
     });
 
     afterAll(async () => {
+        rawTimeToBeat?.onModuleDestroy();
         await db?.destroy();
     });
 
     beforeEach(async () => {
+        getTimesToBeat.mockReset();
+        getTimesToBeat.mockResolvedValue([]);
+        await rawTimeToBeat.flushWarmQueue();
         getTimesToBeat.mockReset();
         getTimesToBeat.mockResolvedValue([]);
         await source.getRepository(GameTimeToBeat).clear();
@@ -763,8 +771,14 @@ describe("GuildBoardService (integration)", () => {
                 hastily: 7.5 * 3_600,
             }),
         ]);
+        await timeToBeatService.getForGameIds(
+            [sixHourGame, sevenHalfHourGame],
+            WEDNESDAY,
+        );
+        getTimesToBeat.mockClear();
 
         const shortBoard = await service.getBoard(userId, { now: WEDNESDAY });
+        expect(getTimesToBeat).not.toHaveBeenCalled();
         const shortQuest = shortBoard.quests.find(
             (quest) => quest.templateKey === "short_caravan",
         );
@@ -789,11 +803,11 @@ describe("GuildBoardService (integration)", () => {
         await entry(degradedUser, await game("Uncached game"), {
             createdAt: new Date("2026-06-01T00:00:00Z"),
         });
-        getTimesToBeat.mockRejectedValueOnce(new Error("IGDB timeout"));
 
         const degradedBoard = await service.getBoard(degradedUser, {
             now: WEDNESDAY,
         });
+        expect(getTimesToBeat).not.toHaveBeenCalled();
         expect(
             degradedBoard.quests.some(
                 (quest) => quest.templateKey === "short_caravan",
@@ -844,8 +858,14 @@ describe("GuildBoardService (integration)", () => {
             ttb(shortEligible, { normally: 6 * 3_600 }),
             ttb(shortFinished, { normally: 6 * 3_600 }),
         ]);
+        await timeToBeatService.getForGameIds(
+            [shortEligible, shortFinished],
+            WEDNESDAY,
+        );
+        getTimesToBeat.mockClear();
 
         const board = await service.getBoard(userId, { now: WEDNESDAY });
+        expect(getTimesToBeat).not.toHaveBeenCalled();
         const boardEntries = board.quests.filter(
             (quest) => quest.sourceType === "board_entry",
         );

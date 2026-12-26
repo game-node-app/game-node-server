@@ -100,7 +100,9 @@ export class GuildContractEvaluatorService {
     public async evaluateUserContracts(
         userId: string,
         now = new Date(),
+        options: { syncTimeToBeat?: boolean } = {},
     ): Promise<void> {
+        const { syncTimeToBeat = true } = options;
         // Fast indexed exit for users holding no active contract.
         const activeContracts = await this.dataSource
             .getRepository(GuildContract)
@@ -124,7 +126,7 @@ export class GuildContractEvaluatorService {
                 continue;
 
             const evaluation = await evaluateGuildObjective(
-                this.evaluationContext(contract, now),
+                this.evaluationContext(contract, now, syncTimeToBeat),
             );
 
             if (evaluation.progress >= contract.progressTarget) {
@@ -149,13 +151,22 @@ export class GuildContractEvaluatorService {
     private evaluationContext(
         contract: GuildContract,
         now: Date,
+        syncTimeToBeat = true,
     ): GuildEvaluationContext {
         return {
             query: this.dataSource,
             contract,
             now,
             playtimeHistory: this.playtimeHistoryService,
-            timeToBeat: this.guildTimeToBeatService,
+            timeToBeat: syncTimeToBeat
+                ? this.guildTimeToBeatService
+                : {
+                      getForGameIds: (gameIds, lookupNow) =>
+                          this.guildTimeToBeatService.getCachedForGameIds(
+                              gameIds,
+                              lookupNow,
+                          ),
+                  },
         };
     }
 

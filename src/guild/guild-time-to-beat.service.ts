@@ -46,4 +46,12 @@ export class GuildTimeToBeatService {
             ...options,
         });
     }
+
+    /** Serves stored MySQL TTB rows immediately and queues missing or stale IDs for background IGDB warming. */
+    public getCachedForGameIds(
+        gameIds: number[],
+        now: Date = new Date(),
+    ): Promise<Map<number, GameTimeToBeat>> {
+        return this.timeToBeatService.getCachedForGameIds(gameIds, now);
+    }
 }
