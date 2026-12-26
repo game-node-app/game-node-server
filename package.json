@@ -25,7 +25,7 @@
         "healthcheck": "bun src/health/healthcheck.js",
         "lint": "bunx oxlint --fix src test",
         "test": "bun test src --path-ignore-patterns '**/*.integration.spec.ts' --isolate",
-        "test:typecheck": "bunx tsc --noEmit --incremental false",
+        "test:typecheck": "bun --bun ./node_modules/typescript-native/bin/tsc --noEmit",
         "test:integration": "BUN_TEST_REAL_HTTP=1 bun test src test/igdb --path-ignore-patterns '**/!(*.integration).spec.ts' --preload ./test/integration-setup.ts --timeout 120000 --isolate",
         "test:services:up": "docker compose -p igdb-sync-test -f test/igdb/docker-compose.yml up -d --wait",
         "test:services:down": "docker compose -p igdb-sync-test -f test/igdb/docker-compose.yml down -v",
@@ -126,6 +126,7 @@
         "oxlint-tsgolint": "7.1.2000",
         "prettier": "^3.5.3",
         "supertest": "^7.0.0",
-        "typescript": "6.0.3"
+        "typescript": "6.0.3",
+        "typescript-native": "npm:typescript@7.1.2"
     }
 }
