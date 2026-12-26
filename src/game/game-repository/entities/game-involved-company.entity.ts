@@ -2,6 +2,7 @@ import {
     Column,
     CreateDateColumn,
     Entity,
+    Index,
     ManyToMany,
     ManyToOne,
     PrimaryColumn,
@@ -14,6 +15,11 @@ import { GameResource } from "./base/game-resource.entity";
 import { PickType } from "@nestjs/swagger";
 
 @Entity()
+@Index("IDX_game_involved_company_company_roles", [
+    "companyId",
+    "developer",
+    "publisher",
+])
 export class GameInvolvedCompany {
     @PrimaryColumn("bigint")
     id: number;

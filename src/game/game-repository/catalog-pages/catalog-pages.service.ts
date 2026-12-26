@@ -50,10 +50,11 @@ const COMPANY_FRANCHISES_FROM_SQL = `
     WHERE ic.companyId = ? AND ${COMPANY_ROLE_SQL[CatalogPageCompanyRole.Any]}
         AND ${ELIGIBLE_GAME_SQL}`;
 
-/** Role counts in one pass, on the same rows the role-filtered pages use. */
+/** Role counts and distinct eligible game count in one pass, on the same rows the role-filtered pages use. */
 const COMPANY_COUNTS_SELECT = `
     SELECT COUNT(DISTINCT CASE WHEN ic.developer = 1 THEN game.id END) AS developedCount,
-        COUNT(DISTINCT CASE WHEN ic.publisher = 1 THEN game.id END) AS publishedCount
+        COUNT(DISTINCT CASE WHEN ic.publisher = 1 THEN game.id END) AS publishedCount,
+        COUNT(DISTINCT game.id) AS eligibleCount
     ${companyGamesFromSql(CatalogPageCompanyRole.Any)}`;
 
 const toLogoDto = (logo?: GameCompanyLogo | null): CompanyLogoDto | null =>
@@ -145,44 +146,56 @@ export class GameCatalogPagesService {
         companyId: number,
     ): Promise<CompanyDetailsResponseDto> {
         const companyRepository = this.dataSource.getRepository(GameCompany);
-        const company = await companyRepository.findOne({
-            where: { id: companyId },
-            relations: { logo: true, parent: { logo: true } },
-        });
+        // ManyToOne joins keep 1:1 cardinality, avoiding TypeORM's SELECT DISTINCT pre-query.
+        const company = await companyRepository
+            .createQueryBuilder("company")
+            .leftJoinAndSelect("company.logo", "logo")
+            .leftJoinAndSelect("company.parent", "parent")
+            .leftJoinAndSelect("parent.logo", "parentLogo")
+            .where("company.id = :companyId", { companyId })
+            .getOne();
         // Not cached: the surrounding withCache only stores a resolved result.
         if (!company) throw new NotFoundException("Company not found.");
 
-        const [subsidiaries, countRows, franchiseRows] = await Promise.all([
-            companyRepository.find({
-                where: { parentId: companyId },
-                relations: { logo: true },
-                order: { name: "ASC" },
-                take: 50,
-            }),
+        const [subsidiaries, countRows] = await Promise.all([
+            companyRepository
+                .createQueryBuilder("company")
+                .leftJoinAndSelect("company.logo", "logo")
+                .where("company.parentId = :companyId", { companyId })
+                .orderBy("company.name", "ASC")
+                .limit(50)
+                .getMany(),
             this.dataSource.query<
                 Array<{
                     developedCount: string | number;
                     publishedCount: string | number;
+                    eligibleCount: string | number;
                 }>
             >(COMPANY_COUNTS_SELECT, [companyId, ...ELIGIBLE_GAME_PARAMS]),
-            this.dataSource.query<
-                Array<{
-                    id: string | number;
-                    name: string | null;
-                    slug: string | null;
-                    gameCount: string | number;
-                }>
-            >(
-                `SELECT franchise.id, franchise.name, franchise.slug,
-                    COUNT(DISTINCT game.id) AS gameCount
-                 ${COMPANY_FRANCHISES_FROM_SQL}
-                 GROUP BY franchise.id, franchise.name, franchise.slug
-                 HAVING gameCount >= 2
-                 ORDER BY gameCount DESC, franchise.name ASC
-                 LIMIT 12`,
-                [companyId, ...ELIGIBLE_GAME_PARAMS],
-            ),
         ]);
+
+        // Franchises require HAVING gameCount >= 2, so companies with < 2 eligible games have none.
+        const eligibleCount = Number(countRows[0]?.eligibleCount ?? 0);
+        const franchiseRows =
+            eligibleCount >= 2
+                ? await this.dataSource.query<
+                      Array<{
+                          id: string | number;
+                          name: string | null;
+                          slug: string | null;
+                          gameCount: string | number;
+                      }>
+                  >(
+                      `SELECT franchise.id, franchise.name, franchise.slug,
+                          COUNT(DISTINCT game.id) AS gameCount
+                       ${COMPANY_FRANCHISES_FROM_SQL}
+                       GROUP BY franchise.id, franchise.name, franchise.slug
+                       HAVING gameCount >= 2
+                       ORDER BY gameCount DESC, franchise.name ASC
+                       LIMIT 12`,
+                      [companyId, ...ELIGIBLE_GAME_PARAMS],
+                  )
+                : [];
 
         const franchises: CompanyFranchiseDto[] = franchiseRows.map((row) => ({
             id: Number(row.id),
@@ -240,22 +253,34 @@ export class GameCatalogPagesService {
         offset: number,
         limit: number,
     ): Promise<TPaginationData<Game>> {
-        const [pageRows, countRows] = await Promise.all([
-            this.dataSource.query<Array<{ id: string | number }>>(
-                `SELECT game.id AS id ${fromSql}
-                 GROUP BY game.id
-                 ORDER BY ${GAME_PAGE_ORDER_SQL}
-                 LIMIT ? OFFSET ?`,
-                [...params, limit, offset],
-            ),
+        const pageRows = await this.dataSource.query<
+            Array<{ id: string | number }>
+        >(
+            `SELECT game.id AS id ${fromSql}
+             GROUP BY game.id
+             ORDER BY ${GAME_PAGE_ORDER_SQL}
+             LIMIT ? OFFSET ?`,
+            [...params, limit, offset],
+        );
+
+        const ids = pageRows.map((row) => Number(row.id));
+        // A partial page (except an empty non-zero offset) already determines the exact total.
+        const totalKnown =
+            pageRows.length < limit && (offset === 0 || pageRows.length > 0);
+
+        if (totalKnown) {
+            const games = await this.loadGamesInOrder(ids);
+            return [games, offset + pageRows.length];
+        }
+
+        const [games, countRows] = await Promise.all([
+            this.loadGamesInOrder(ids),
             this.dataSource.query<Array<{ total: string | number }>>(
                 `SELECT COUNT(DISTINCT game.id) AS total ${fromSql}`,
                 params,
             ),
         ]);
 
-        const ids = pageRows.map((row) => Number(row.id));
-        const games = await this.loadGamesInOrder(ids);
         return [games, Number(countRows[0]?.total ?? 0)];
     }
 
