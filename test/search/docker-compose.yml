@@ -3,6 +3,12 @@ name: search-api-test
 services:
   mysql:
     image: mysql:8.4.13
+    # Throwaway test DB: match test/igdb durability/tmpfs settings to avoid disk I/O storms.
+    command:
+      - --skip-log-bin
+      - --innodb-buffer-pool-size=256M
+      - --innodb-flush-log-at-trx-commit=0
+      - --innodb-doublewrite=OFF
     environment:
       MYSQL_ROOT_PASSWORD: search-test-root
       MYSQL_DATABASE: search_api_test
@@ -10,8 +16,10 @@ services:
       MYSQL_PASSWORD: search-test-password
     ports:
       - "127.0.0.1:${SEARCH_TEST_MYSQL_PORT:-23306}:3306"
-    volumes:
-      - mysql-search-test-data:/var/lib/mysql
+    cpus: 2
+    mem_limit: 1g
+    tmpfs:
+      - /var/lib/mysql:size=1g
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
       interval: 2s
@@ -34,6 +42,8 @@ services:
       CREATE_PLAIN_TABLES: "games:30 3 * * *;users:0 * * * *"
     entrypoint: ["/bin/bash", "/etc/manticoresearch/entrypoint.sh"]
     command: ["searchd", "--nodetach"]
+    cpus: 2
+    mem_limit: 1g
     ports:
       - "127.0.0.1:${SEARCH_TEST_MANTICORE_SQL_PORT:-29306}:9306"
       - "127.0.0.1:${SEARCH_TEST_MANTICORE_HTTP_PORT:-29308}:9308"
@@ -57,5 +67,4 @@ services:
       retries: 30
 
 volumes:
-  mysql-search-test-data:
   manticore-search-test-data:
