@@ -47,6 +47,12 @@ const company = [
 const expand = (prefix: string, fields: readonly string[]) =>
     fields.map((field) => `${prefix}.${field}`);
 
+/** What `resolveReleaseDatePrecision` reads besides `first_release_date`. */
+export const RELEASE_DATE_FIELDS = [
+    "release_dates.date",
+    "release_dates.date_format.format",
+];
+
 /** Explicit fields consumed by entity columns and deprecated-field conversion. */
 export const IGDB_CATALOG_FIELDS = [
     "id",
@@ -65,6 +71,7 @@ export const IGDB_CATALOG_FIELDS = [
     "storyline",
     "url",
     "first_release_date",
+    ...RELEASE_DATE_FIELDS,
     "version_parent",
     "version_title",
     "updated_at",

@@ -142,7 +142,7 @@ export class IgdbRefreshService {
             )
                 return true;
             return entry.compare.some((field) => {
-                const source = row[field.source];
+                const source = field.read ? field.read(row) : row[field.source];
                 const targets = available.get(field.source);
                 if (Array.isArray(source)) {
                     const wanted = source

@@ -17,9 +17,10 @@ services:
     ports:
       - "127.0.0.1:${IGDB_TEST_MYSQL_PORT:-13306}:3306"
     cpus: 2
-    mem_limit: 1g
+    # A full suite run peaks at about 4.4 GB, with up to 1 GB of it in the tmpfs data below.
+    mem_limit: 6g
     tmpfs:
-      - /var/lib/mysql:size=1g
+      - /var/lib/mysql:size=2g
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
       interval: 2s
