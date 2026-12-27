@@ -3,13 +3,14 @@ import {
     Controller,
     Get,
     Param,
+    ParseBoolPipe,
     ParseIntPipe,
     Post,
     Query,
     Res,
     UseGuards,
 } from "@nestjs/common";
-import { ApiOkResponse, ApiProduces, ApiTags } from "@nestjs/swagger";
+import { ApiOkResponse, ApiProduces, ApiQuery, ApiTags } from "@nestjs/swagger";
 import { seconds, Throttle } from "@nestjs/throttler";
 import type { Response } from "express";
 import { AuthGuard } from "../auth/auth.guard";
@@ -50,12 +51,21 @@ export class DailyController {
         private readonly practiceService: DailyPracticeService,
     ) {}
 
+    /**
+     * Clients released before word search crash on its mode, so it is only listed on request.
+     */
     @Get()
     @Public()
+    @ApiQuery({ name: "wordSearch", type: Boolean, required: false })
     async findToday(
         @Session() session?: SessionContainer,
+        @Query("wordSearch", new ParseBoolPipe({ optional: true }))
+        wordSearch?: boolean,
     ): Promise<DailyTodayResponseDto> {
-        return this.dailyService.findToday(session?.getUserId());
+        return this.dailyService.findToday(
+            session?.getUserId(),
+            wordSearch ?? false,
+        );
     }
 
     @Get("ranking")
