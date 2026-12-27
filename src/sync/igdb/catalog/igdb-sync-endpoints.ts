@@ -3,11 +3,17 @@ import { Game } from "../../../game/game-repository/entities/game.entity";
 import { GameCompany } from "../../../game/game-repository/entities/game-company.entity";
 import { GameCompanyLogo } from "../../../game/game-repository/entities/game-company-logo.entity";
 import { GamePropertyPathToEntityMap as entities } from "../../../game/game-repository/create/game-repository-create.constants";
-import { IGDB_CATALOG_FIELDS } from "./igdb-catalog.fields";
+import {
+    IGDB_CATALOG_FIELDS,
+    RELEASE_DATE_FIELDS,
+} from "./igdb-catalog.fields";
+import { resolveReleaseDatePrecision } from "../utils/release-date-precision";
 
 export interface ComparedField {
     source: string;
     column: string;
+    /** Derives the compared value when it is not `source` as is. */
+    read?: (row: Record<string, unknown>) => unknown;
     target?: EntityTarget<ObjectLiteral>;
     relation?: string;
 }
@@ -19,7 +25,7 @@ export interface SyncEndpoint {
     route: "game" | "shared";
     compare: ComparedField[];
     fields: string[];
-    /** Extra source fields appended to the sweep query for cover option classification. */
+    /** Extra source fields appended to the sweep query, for cover option classification or `read`. */
     sweepFields?: string[];
 }
 const entry = (
@@ -61,7 +67,7 @@ const entry = (
 export const IGDB_SYNC_ENDPOINTS: SyncEndpoint[] = [
     {
         ...entry("games", "", true, null, "game", Game),
-        // Backfills edition links and total ratings without a separate job; a parent absent locally is not a difference.
+        // Backfills edition links, total ratings and date precision without a separate job; a parent absent locally is not a difference.
         compare: [
             {
                 source: "version_parent",
@@ -76,7 +82,13 @@ export const IGDB_SYNC_ENDPOINTS: SyncEndpoint[] = [
                 source: "total_rating_count",
                 column: "totalRatingCount",
             },
+            {
+                source: "first_release_date",
+                column: "firstReleaseDatePrecision",
+                read: resolveReleaseDatePrecision,
+            },
         ],
+        sweepFields: RELEASE_DATE_FIELDS,
     },
     {
         ...entry("covers", "cover", false, "game", "game"),

@@ -19,6 +19,7 @@ import {
     EGameCategory,
     EGameStatus,
     EGameStorageSource,
+    EReleaseDatePrecision,
 } from "../game-repository.constants";
 import { GameCover } from "./game-cover.entity";
 import { GameScreenshot } from "./game-screenshot.entity";
@@ -141,6 +142,9 @@ export class Game {
         type: "datetime",
     })
     firstReleaseDate: Date;
+    /** Null without a release date. IGDB fills in a placeholder day for anything less exact than `day`. */
+    @Column({ type: "varchar", length: 16, nullable: true })
+    firstReleaseDatePrecision?: EReleaseDatePrecision | null;
     @CreateDateColumn({
         type: "datetime",
     })

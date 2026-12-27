@@ -161,11 +161,11 @@ describe("registry queries", () => {
             "fields id,checksum,game,version_parent,game_localization,image_type; where id > 7 & id <= 90; sort id asc; limit 500;",
         );
     });
-    it("requests version_parent, total_rating and total_rating_count in a games sweep", async () => {
+    it("requests every compared field in a games sweep", async () => {
         await client.fetchSweepPage(entries[0], 0, 90);
         expect(post.mock.calls[0][0]).toContain("/games");
         expect(post.mock.calls[0][1]).toBe(
-            "fields id,checksum,version_parent,total_rating,total_rating_count; where id > 0 & id <= 90; sort id asc; limit 500;",
+            "fields id,checksum,version_parent,total_rating,total_rating_count,first_release_date,release_dates.date,release_dates.date_format.format; where id > 0 & id <= 90; sort id asc; limit 500;",
         );
     });
     it("appends each endpoint's cover option sweep fields", async () => {

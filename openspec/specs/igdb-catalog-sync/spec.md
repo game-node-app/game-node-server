@@ -253,6 +253,17 @@ Game imports SHALL store IGDB's `total_rating` and `total_rating_count` as nulla
 - **WHEN** a game refresh omits `total_rating` or `total_rating_count` after a non-null value was stored
 - **THEN** the refresh clears the omitted column to `null` so later sweeps match without re-importing
 
+### Requirement: Release date precision
+Game imports SHALL store how exact `first_release_date` is as `firstReleaseDatePrecision` (`day`, `month`, `quarter` or `year`; `null` without a date), taken from the `date_format` of the most precise IGDB release date that shares that date. The precision SHALL be a compared field on the `games` sweep endpoint. Release collections and the release calendar SHALL list only games with `day` precision.
+
+#### Scenario: Year-only release
+- **WHEN** IGDB dates a game December 31 with a year-only format
+- **THEN** the game is stored with `year` precision and is not listed as a December 31 release
+
+#### Scenario: Existing game corrected on sweep
+- **WHEN** a stored precision differs from the one derived from IGDB and the checksum is unchanged
+- **THEN** the sweep refreshes the game and persists the derived precision
+
 ### Requirement: Refresh relationship reconciliation
 Every game import started by a delta pass or sweep SHALL reconcile all supported relationships, comparing each relationship by checksum, even when the game's own checksum already matches.
 

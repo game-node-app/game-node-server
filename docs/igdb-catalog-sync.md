@@ -174,6 +174,9 @@ only to fields consumed by existing entity columns or conversion:
   `updated_at` map to their camelCase columns; dates convert from epoch seconds.
   `category/status` are explicit deprecated fields; `game_type/game_status` are
   their conversion fallbacks.
+- `release_dates.date` and `release_dates.date_format.format` derive `firstReleaseDatePrecision`
+  (`release-date-precision.ts`); release dates themselves are not stored. The
+  migration fills existing rows from the date alone and the next sweep corrects them.
 - `cover.*`, `screenshots.*`, `artworks.*` map to `GameImage` subclasses: identity,
   checksum, alpha channel, animation, dimensions, image ID and URL.
 - `videos` supplies source ID, game ID, name, video ID and checksum. A non-empty

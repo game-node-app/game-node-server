@@ -799,4 +799,32 @@ describe("transactional game import on isolated MySQL", () => {
             await source.getRepository(Game).findOneByOrFail({ id: 18501 }),
         ).toMatchObject({ totalRating: null, totalRatingCount: null });
     });
+
+    it("stores the release date precision and follows a date that becomes exact, then unknown", async () => {
+        const date = Date.parse("2026-12-31T00:00:00Z") / 1000;
+        const refresh = async (data: Record<string, unknown>) => {
+            await source.transaction((manager) =>
+                service.createOrUpdate(
+                    normalizeIgdbGame({
+                        id: 18601,
+                        name: "Dated game",
+                        slug: "dated-game",
+                        checksum: "dated",
+                        ...data,
+                    }),
+                    { ...context(manager), reconcileRelations: true },
+                ),
+            );
+            return (
+                await source.getRepository(Game).findOneByOrFail({ id: 18601 })
+            ).firstReleaseDatePrecision;
+        };
+        const dated = (format: string) => ({
+            first_release_date: date,
+            release_dates: [{ id: 1, date, date_format: { id: 1, format } }],
+        });
+        expect(await refresh(dated("YYYY"))).toBe("year" as never);
+        expect(await refresh(dated("YYYYMMDD"))).toBe("day" as never);
+        expect(await refresh({})).toBeNull();
+    });
 });

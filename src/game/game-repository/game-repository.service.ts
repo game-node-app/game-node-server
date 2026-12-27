@@ -44,7 +44,15 @@ import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc";
 import { getPreviousDate } from "../../statistics/statistics.utils";
 import { MATURE_THEME_ID } from "../game-filter/game-filter.constants";
-import { EGameCategory } from "./game-repository.constants";
+import {
+    EGameCategory,
+    EReleaseDatePrecision,
+} from "./game-repository.constants";
+import {
+    GameReleaseCalendarDayDto,
+    GameReleaseCalendarRequestDto,
+    GameReleaseCalendarResponseDto,
+} from "./dto/game-release-calendar.dto";
 import type { FindOptionsRelations } from "typeorm";
 
 dayjs.extend(utc);
@@ -68,6 +76,11 @@ const RELEASE_COLLECTION_CATEGORIES = [
     EGameCategory.Expansion,
     EGameCategory.StandaloneExpansion,
 ];
+
+// The clients show 30 days plus the rest of the month's grid.
+const MAX_CALENDAR_DAYS = 62;
+// Enough for the strip (3 per day) and the upcoming rail (5 in total).
+const CALENDAR_GAMES_PER_DAY = 5;
 
 // Lean projection for related game carousels and DLC pickers (omits summary/storyline).
 export const RELATED_GAME_FIELDS = [
@@ -632,9 +645,13 @@ export class GameRepositoryService {
             .andWhere("game.category IN (:...categories)", {
                 categories: RELEASE_COLLECTION_CATEGORIES,
             })
+            // Year-only and similar releases sit on a placeholder day, thousands at a time.
+            .andWhere("game.firstReleaseDatePrecision = :precision", {
+                precision: EReleaseDatePrecision.Day,
+            })
             .andWhere("game.firstReleaseDate >= :from", { from })
             .orderBy("game.firstReleaseDate", "ASC")
-            // Many games share a date (e.g. year-end placeholders); ID keeps pages stable.
+            // Many games share a date; ID keeps pages stable.
             .addOrderBy(
                 "COALESCE(game.totalRatingCount, game.aggregatedRatingCount, 0)",
                 "DESC",
@@ -648,7 +665,109 @@ export class GameRepositoryService {
         }
 
         const [pageGames, count] = await page.getManyAndCount();
-        const ids = pageGames.map((game) => game.id);
+        const byId = await this.findCollectionGames(
+            pageGames.map((game) => game.id),
+            relations,
+        );
+        // Keeps the page order; a game deleted between the two reads is dropped.
+        const result: TPaginationData<Game> = [
+            pageGames.flatMap(({ id }) => byId.get(Number(id)) ?? []),
+            count,
+        ];
+
+        this.cacheManager.set(cacheKey, result, minutes(15)).catch((error) => {
+            this.logger.warn(`Collection cache write failed: ${error}`);
+        });
+
+        return result;
+    }
+
+    /** Every day with releases in the range: its full count and first games, so no day can crowd out another. */
+    async findReleaseCalendar(
+        dto: GameReleaseCalendarRequestDto,
+    ): Promise<GameReleaseCalendarResponseDto> {
+        const from = dayjs.utc(dto.from);
+        const end = dayjs.utc(dto.to).add(1, "day");
+        const length = end.diff(from, "day");
+        if (length < 1 || length > MAX_CALENDAR_DAYS) {
+            throw new BadRequestException(
+                `The range must have 1 to ${MAX_CALENDAR_DAYS} days.`,
+            );
+        }
+
+        const cacheKey = `game-repo:release-calendar:v1:${dto.from}:${dto.to}`;
+        try {
+            const cached =
+                await this.cacheManager.get<GameReleaseCalendarResponseDto>(
+                    cacheKey,
+                );
+            if (cached) return cached;
+        } catch (error) {
+            this.logger.warn(`Release calendar cache read failed: ${error}`);
+        }
+
+        // Same filters and order as findGamesByCollectionType, which pages through a single day.
+        const rows: { id: number | string; date: string; count: string }[] =
+            await this.dataSource.query(
+                `SELECT id, date, count FROM (
+                    SELECT g.id,
+                        DATE_FORMAT(g.firstReleaseDate, '%Y-%m-%d') AS date,
+                        COUNT(*) OVER (PARTITION BY DATE(g.firstReleaseDate)) AS count,
+                        ROW_NUMBER() OVER (
+                            PARTITION BY DATE(g.firstReleaseDate)
+                            ORDER BY g.firstReleaseDate ASC,
+                                COALESCE(g.totalRatingCount, g.aggregatedRatingCount, 0) DESC,
+                                g.id ASC
+                        ) AS position
+                    FROM game g
+                    WHERE g.firstReleaseDate >= ? AND g.firstReleaseDate < ?
+                        AND g.firstReleaseDatePrecision = ?
+                        AND g.category IN (?)
+                        AND NOT EXISTS (
+                            SELECT 1 FROM game_themes_game_theme mature
+                            WHERE mature.gameId = g.id AND mature.gameThemeId = ?
+                        )
+                ) ranked
+                WHERE position <= ?
+                ORDER BY date ASC, position ASC`,
+                [
+                    from.toDate(),
+                    end.toDate(),
+                    EReleaseDatePrecision.Day,
+                    RELEASE_COLLECTION_CATEGORIES,
+                    MATURE_THEME_ID,
+                    CALENDAR_GAMES_PER_DAY,
+                ],
+            );
+        const byId = await this.findCollectionGames(
+            rows.map((row) => Number(row.id)),
+            { cover: true, platforms: true },
+        );
+        const days = new Map<string, GameReleaseCalendarDayDto>();
+        for (const { id, date, count } of rows) {
+            const day = days.get(date) ?? {
+                date,
+                count: Number(count),
+                games: [],
+            };
+            const game = byId.get(Number(id));
+            if (game) day.games.push(game);
+            days.set(date, day);
+        }
+        const result = { days: [...days.values()] };
+
+        this.cacheManager.set(cacheKey, result, minutes(15)).catch((error) => {
+            this.logger.warn(`Release calendar cache write failed: ${error}`);
+        });
+
+        return result;
+    }
+
+    /** Lean game rows for the release collections, by id. */
+    private async findCollectionGames(
+        ids: number[],
+        relations: FindOptionsRelations<Game>,
+    ): Promise<Map<number, Game>> {
         const query = this.gameRepository
             .createQueryBuilder("game")
             .select(COLLECTION_GAME_FIELDS)
@@ -672,18 +791,7 @@ export class GameRepositoryService {
         }
 
         const games = ids.length > 0 ? await query.getMany() : [];
-        const byId = new Map(games.map((game) => [game.id, game]));
-        // Keeps the page order; a game deleted between the two reads is dropped.
-        const result: TPaginationData<Game> = [
-            ids.flatMap((id) => byId.get(id) ?? []),
-            count,
-        ];
-
-        this.cacheManager.set(cacheKey, result, minutes(15)).catch((error) => {
-            this.logger.warn(`Collection cache write failed: ${error}`);
-        });
-
-        return result;
+        return new Map(games.map((game) => [Number(game.id), game]));
     }
 
     private resolveCollectionBounds(dto: FindGamesByCollectionTypeRequestDto): {

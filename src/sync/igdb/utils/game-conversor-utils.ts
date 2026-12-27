@@ -1,4 +1,5 @@
 import type { IGDBPartialGame } from "../../../game/game-repository/game-repository.types";
+import { resolveReleaseDatePrecision } from "./release-date-precision";
 import { CatalogDataError } from "../catalog/igdb-catalog.client";
 
 export const snakeCaseToCamelCase = (str: string) => {
@@ -131,6 +132,7 @@ export function normalizeIgdbGame(
         }
     }
     const game = normalizeValue(result) as IGDBPartialGame;
+    game.firstReleaseDatePrecision = resolveReleaseDatePrecision(result);
     if (game.videos) {
         for (const video of game.videos) {
             video.name ??= null;

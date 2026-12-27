@@ -411,3 +411,39 @@ it("skips unchanged overlap rows in expanded delta games while applying changed,
     );
     expect(f.importer.persist).toHaveBeenCalledTimes(1);
 });
+
+describe("release date precision sweep comparison", () => {
+    const first_release_date = Date.parse("2026-12-31T00:00:00Z") / 1000;
+
+    it.each([
+        ["day", "YYYY", 1],
+        [null, "YYYY", 1],
+        ["year", "YYYY", 0],
+        ["year", "YYYYMMDD", 1],
+    ])("stored %s vs source %s -> %i refreshes", async (stored, format, n) => {
+        const f = fixture();
+        f.repo.find
+            .mockResolvedValueOnce([
+                {
+                    id: 1,
+                    checksum: "same",
+                    versionParentId: null,
+                    totalRating: null,
+                    totalRatingCount: null,
+                    firstReleaseDatePrecision: stored,
+                },
+            ])
+            .mockResolvedValueOnce([]);
+        const result = await f.service.mismatches(entry("games"), [
+            {
+                id: 1,
+                checksum: "same",
+                first_release_date,
+                release_dates: [
+                    { date: first_release_date, date_format: { format } },
+                ],
+            },
+        ]);
+        expect(result).toHaveLength(n);
+    });
+});

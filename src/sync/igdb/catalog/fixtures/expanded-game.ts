@@ -67,6 +67,7 @@ export function expandedGame(id = 10) {
         storyline: "Story",
         url: "//fixture/game",
         first_release_date: 1,
+        release_dates: [{ date: 1, date_format: { format: "YYYYMMDD" } }],
         version_parent: id + 1,
         version_title: "Edition title",
         updated_at: 2,

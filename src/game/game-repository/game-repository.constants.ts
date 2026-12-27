@@ -230,3 +230,11 @@ export {
     GamePlatformAbbreviations,
     PlatformToIconMap,
 };
+
+/** How exact a game's first release date is; only `Day` names a real calendar day. */
+export enum EReleaseDatePrecision {
+    Day = "day",
+    Month = "month",
+    Quarter = "quarter",
+    Year = "year",
+}

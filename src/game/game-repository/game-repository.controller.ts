@@ -22,6 +22,10 @@ import {
     FindGamesByCollectionTypeResponseDto,
     GameRepositoryCollectionType,
 } from "./dto/game-repository-collection.dto";
+import {
+    GameReleaseCalendarRequestDto,
+    GameReleaseCalendarResponseDto,
+} from "./dto/game-release-calendar.dto";
 import { PaginationInterceptor } from "../../interceptor/pagination.interceptor";
 import { AuthService } from "../../auth/auth.service";
 import { GameCoverService } from "../game-cover/game-cover.service";
@@ -55,6 +59,14 @@ export class GameRepositoryController {
         @Body() dto: FindGamesByCollectionTypeRequestDto,
     ) {
         return await this.gameRepositoryService.findGamesByCollectionType(dto);
+    }
+
+    /** Release count and first games of each day; page through one day with the `upcoming` collection. */
+    @Get("release-calendar")
+    @Header("Cache-Control", "public, max-age=300, stale-while-revalidate=3600")
+    @ApiOkResponse({ type: GameReleaseCalendarResponseDto })
+    getReleaseCalendar(@Query() dto: GameReleaseCalendarRequestDto) {
+        return this.gameRepositoryService.findReleaseCalendar(dto);
     }
 
     @Get(":id/platforms/icon")
