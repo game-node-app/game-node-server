@@ -13,6 +13,7 @@ import {
     selectDailyKeywords,
     usableKeywordSqlPredicate,
 } from "./daily-keywords";
+import { buildWordSearchBoards } from "./daily-word-search";
 
 const USABLE_KEYWORD_SQL = usableKeywordSqlPredicate("k");
 
@@ -47,6 +48,8 @@ const MODE_FILTERS: Record<DailyMode, string> = {
         AND EXISTS (SELECT 1 FROM game_involved_companies_game_involved_company x
             JOIN game_involved_company ic ON ic.id = x.gameInvolvedCompanyId
             WHERE x.gameId = g.id AND (ic.developer = 1 OR ic.publisher = 1))`,
+    [DailyMode.WORD_SEARCH]:
+        "CHAR_LENGTH(g.name) BETWEEN 4 AND 24 AND g.name NOT REGEXP '[0-9]'",
 };
 
 const SHARED_SCORE_SQL = `LEAST((SELECT COUNT(*) FROM collection_entry ce WHERE ce.gameId = g.id), 15) * 4
@@ -87,6 +90,8 @@ export class DailyPoolService {
         date: string,
         window: DailyPoolWindow = DAILY_POOL_WINDOW,
     ): Promise<{ gameId: number; meta: DailyPuzzleMeta } | null> {
+        if (mode === DailyMode.WORD_SEARCH)
+            return this.pickWordSearch(date, window);
         // The repeat filter has no kind: daily and weekly Specs answers share one history,
         // and no game appears in two daily modes on the same day.
         const ids = await this.rankedIds(
@@ -100,6 +105,84 @@ export class DailyPoolService {
         return this.drawFrom(mode, ids);
     }
 
+    /** Builds the day's word search boards, excluding the day's other Daily answers. */
+    private async pickWordSearch(
+        date: string,
+        window: DailyPoolWindow,
+    ): Promise<{ gameId: number; meta: DailyPuzzleMeta } | null> {
+        const ids = await this.rankedIds(
+            DailyMode.WORD_SEARCH,
+            window,
+            `AND g.id NOT IN (SELECT p.gameId FROM daily_puzzle p
+                WHERE (p.mode = ? AND p.date > DATE_SUB(?, INTERVAL 365 DAY))
+                    OR (p.kind = 'daily' AND p.date = ?))`,
+            [DailyMode.WORD_SEARCH, date, date],
+        );
+        if (!ids.length) return null;
+
+        const [rows, recentBoards] = await Promise.all([
+            this.dataSource.query(
+                `SELECT g.id AS gameId, g.name AS name, genre.name AS genre
+                FROM game g
+                LEFT JOIN game_genres_game_genre x ON x.gameId = g.id
+                LEFT JOIN game_genre genre ON genre.id = x.gameGenreId
+                WHERE g.id IN (?)`,
+                [ids],
+            ) as Promise<
+                {
+                    gameId: number | string;
+                    name: string;
+                    genre: string | null;
+                }[]
+            >,
+            this.dataSource.query(
+                `SELECT p.meta AS meta FROM daily_puzzle p
+                WHERE p.kind = 'daily' AND p.mode = ?
+                    AND p.date BETWEEN DATE_SUB(?, INTERVAL 14 DAY) AND DATE_ADD(?, INTERVAL 14 DAY)`,
+                [DailyMode.WORD_SEARCH, date, date],
+            ) as Promise<{ meta: DailyPuzzleMeta | string | null }[]>,
+        ]);
+        const recentWordIds = new Set<number>();
+        for (const row of recentBoards) {
+            const meta =
+                typeof row.meta === "string"
+                    ? (JSON.parse(row.meta) as DailyPuzzleMeta)
+                    : row.meta;
+            for (const board of Object.values(meta?.wordSearch ?? {}))
+                for (const word of board.words)
+                    recentWordIds.add(Number(word.gameId));
+        }
+
+        const candidates = rows.map((row) => ({
+            gameId: Number(row.gameId),
+            name: row.name,
+            genre: row.genre,
+        }));
+        const freshCandidates = candidates.filter(
+            (candidate) => !recentWordIds.has(candidate.gameId),
+        );
+        const boards =
+            buildWordSearchBoards(freshCandidates, date) ??
+            buildWordSearchBoards(candidates, date);
+        if (!boards) return null;
+        const rankedIds = new Set(
+            Object.values(boards).flatMap((board) =>
+                board.words.map((word) => word.gameId),
+            ),
+        );
+        const guestSeed = `${date}:guest`;
+        const guestBoards =
+            buildWordSearchBoards(
+                candidates.filter(({ gameId }) => !rankedIds.has(gameId)),
+                guestSeed,
+            ) ?? buildWordSearchBoards(candidates, guestSeed);
+        if (!guestBoards) return null;
+        return {
+            gameId: boards.medium.words[0].gameId,
+            meta: { wordSearch: boards, wordSearchGuest: guestBoards },
+        };
+    }
+
     /**
      * Practice: the daily pool without the repeat window, minus every game reserved for a
      * daily puzzle dated today or later, or for the current or a future weekly challenge.
@@ -107,6 +190,11 @@ export class DailyPoolService {
     async pickPractice(
         mode: DailyMode,
     ): Promise<{ gameId: number; meta: DailyPuzzleMeta } | null> {
+        return this.drawFrom(mode, await this.recognizableGames(mode));
+    }
+
+    /** The practice pool: recognizable games that aren't reserved as an answer. */
+    async recognizableGames(mode: DailyMode): Promise<number[]> {
         const today = dailyToday();
         // Reservations are read on every start so a newly queued answer never leaks from the shared ranking.
         const [ranked, reservedRows] = await Promise.all([
@@ -118,12 +206,9 @@ export class DailyPoolService {
             ) as Promise<{ gameId: number | string }[]>,
         ]);
         const reserved = new Set(reservedRows.map((row) => Number(row.gameId)));
-        return this.drawFrom(
-            mode,
-            ranked
-                .filter((gameId) => !reserved.has(gameId))
-                .slice(0, DAILY_POOL_WINDOW.size),
-        );
+        return ranked
+            .filter((gameId) => !reserved.has(gameId))
+            .slice(0, DAILY_POOL_WINDOW.size);
     }
 
     private async practicePool(mode: DailyMode): Promise<number[]> {

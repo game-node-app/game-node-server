@@ -25,6 +25,7 @@ import {
     DailyPracticeStartRequestDto,
     DailyRankingRequestDto,
     DailyResultsRequestDto,
+    DailyWordSearchPlayRequestDto,
 } from "./dto/daily-request.dto";
 import {
     DailyArchiveResponseDto,
@@ -35,6 +36,7 @@ import {
     DailyResultsResponseDto,
     DailyTodayResponseDto,
     DailyWeeklyRankingResponseDto,
+    DailyWordSearchPlayResponseDto,
 } from "./dto/daily-response.dto";
 import type { SessionContainer } from "../auth/session.decorator";
 
@@ -99,6 +101,20 @@ export class DailyController {
         @Session() session?: SessionContainer,
     ): Promise<DailyPlayResponseDto> {
         return this.dailyService.play(session?.getUserId(), id, dto);
+    }
+
+    /**
+     * Word search: starts the clock and validates found words. Signed-in time is
+     * measured by the server; guests are evaluated without saving.
+     */
+    @Post("puzzles/:id/word-search")
+    @Public()
+    async playWordSearch(
+        @Param("id", ParseIntPipe) id: number,
+        @Body() dto: DailyWordSearchPlayRequestDto,
+        @Session() session?: SessionContainer,
+    ): Promise<DailyWordSearchPlayResponseDto> {
+        return this.dailyService.playWordSearch(session?.getUserId(), id, dto);
     }
 
     /**

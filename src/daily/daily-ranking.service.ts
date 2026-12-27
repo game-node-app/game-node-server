@@ -8,6 +8,7 @@ import { ProfileSupporterPreferences } from "../profile/entities/profile-support
 import {
     addDays,
     DAILY_MAX_ATTEMPTS,
+    dailyCompletionModes,
     DailyMode,
     dailyNextResetAt,
     DailyStatus,
@@ -49,13 +50,20 @@ const REBUILD_BATCH = 500;
 const SNAPSHOT_CHUNK = 1000;
 
 const MODES = Object.values(DailyMode);
+const MODE_POINTS_COLUMN: Record<DailyMode, keyof RankingEntryRow> = {
+    [DailyMode.COVER]: "coverPoints",
+    [DailyMode.ARTWORK]: "artworkPoints",
+    [DailyMode.KEYWORDS]: "keywordsPoints",
+    [DailyMode.SPECS]: "specsPoints",
+    [DailyMode.WORD_SEARCH]: "wordSearchPoints",
+};
 const RANKING_ORDER =
     "points DESC, winAttempts ASC, lastFinishedAt ASC, userId ASC";
 const RANKING_COLUMNS = `userId, points, wins, played, winAttempts, lastFinishedAt,
-    coverPoints, artworkPoints, keywordsPoints, specsPoints`;
+    coverPoints, artworkPoints, keywordsPoints, specsPoints, wordSearchPoints`;
 const RANKING_COLUMNS_JOINED = `e.userId, e.points, e.wins, e.played,
     e.winAttempts, e.lastFinishedAt, e.coverPoints, e.artworkPoints,
-    e.keywordsPoints, e.specsPoints`;
+    e.keywordsPoints, e.specsPoints, e.wordSearchPoints`;
 const RANKING_ORDER_JOINED =
     "e.points DESC, e.winAttempts ASC, e.lastFinishedAt ASC, e.userId ASC";
 
@@ -103,6 +111,7 @@ interface RankingEntryRow {
     artworkPoints: string | number;
     keywordsPoints: string | number;
     specsPoints: string | number;
+    wordSearchPoints: string | number;
     [modePoints: string]: unknown;
 }
 
@@ -147,12 +156,12 @@ export class DailyRankingService {
             [userId],
         );
         const results = await this.rankedResults([userId], manager);
+        const firstWordSearch = await this.firstWordSearch(manager);
         await this.upsertTotals(
             results.flatMap((result) =>
-                buildRankingTotals(result.results, today).map((totals) => ({
-                    ...totals,
-                    userId: result.userId,
-                })),
+                buildRankingTotals(result.results, today, firstWordSearch).map(
+                    (totals) => ({ ...totals, userId: result.userId }),
+                ),
             ),
             manager,
         );
@@ -166,6 +175,7 @@ export class DailyRankingService {
              JOIN daily_puzzle p ON p.id = r.puzzleId
              WHERE p.kind = 'daily' AND r.ranked = 1`,
         );
+        const firstWordSearch = await this.firstWordSearch();
         let rebuilt = 0;
         for (let index = 0; index < users.length; index += REBUILD_BATCH) {
             const ids = users
@@ -174,10 +184,11 @@ export class DailyRankingService {
             const results = await this.rankedResults(ids);
             await this.upsertTotals(
                 results.flatMap((result) =>
-                    buildRankingTotals(result.results, today).map((totals) => ({
-                        ...totals,
-                        userId: result.userId,
-                    })),
+                    buildRankingTotals(
+                        result.results,
+                        today,
+                        firstWordSearch,
+                    ).map((totals) => ({ ...totals, userId: result.userId })),
                 ),
             );
             rebuilt += ids.length;
@@ -322,6 +333,17 @@ export class DailyRankingService {
         return `${SNAPSHOT_MARKER_PREFIX}${today}`;
     }
 
+    /** The day of the first word search puzzle, or null before the mode exists. */
+    private async firstWordSearch(
+        manager: EntityManager = this.dataSource.manager,
+    ): Promise<string | null> {
+        const [row]: { date: string | Date | null }[] = await manager.query(
+            "SELECT MIN(date) AS date FROM daily_puzzle WHERE kind = 'daily' AND mode = ?",
+            [DailyMode.WORD_SEARCH],
+        );
+        return row?.date ? dayOf(row.date) : null;
+    }
+
     /** Ranked daily results per player; weekly and imported rows never reach an entry. */
     private async rankedResults(
         ids: string[],
@@ -374,14 +396,15 @@ export class DailyRankingService {
         await manager.query(
             `INSERT INTO daily_ranking_entry
                  (period, periodStart, mode, userId, points, coverPoints, artworkPoints,
-                  keywordsPoints, specsPoints, wins, played, winAttempts, lastFinishedAt,
+                  keywordsPoints, specsPoints, wordSearchPoints, wins, played, winAttempts, lastFinishedAt,
                   prevPoints, prevPlayed, prevWinAttempts, prevLastFinishedAt, asOf,
                   streak, streakEnd, bestStreak)
              VALUES ?
              ON DUPLICATE KEY UPDATE
                  points = VALUES(points), coverPoints = VALUES(coverPoints),
                  artworkPoints = VALUES(artworkPoints), keywordsPoints = VALUES(keywordsPoints),
-                 specsPoints = VALUES(specsPoints), wins = VALUES(wins),
+                 specsPoints = VALUES(specsPoints), wordSearchPoints = VALUES(wordSearchPoints),
+                 wins = VALUES(wins),
                  played = VALUES(played), winAttempts = VALUES(winAttempts),
                  lastFinishedAt = VALUES(lastFinishedAt), prevPoints = VALUES(prevPoints),
                  prevPlayed = VALUES(prevPlayed), prevWinAttempts = VALUES(prevWinAttempts),
@@ -399,6 +422,7 @@ export class DailyRankingService {
                     row.artworkPoints,
                     row.keywordsPoints,
                     row.specsPoints,
+                    row.wordSearchPoints,
                     row.wins,
                     row.played,
                     row.winAttempts,
@@ -970,7 +994,7 @@ export class DailyRankingService {
                           modePoints: Object.fromEntries(
                               MODES.map((item) => [
                                   item,
-                                  Number(entry[`${item}Points`]) / 10,
+                                  Number(entry[MODE_POINTS_COLUMN[item]]) / 10,
                               ]),
                           ) as Record<DailyMode, number>,
                           currentStreak: playerStreaks?.current ?? 0,
@@ -1035,8 +1059,14 @@ export class DailyRankingService {
                     id: row.id,
                 });
         }
-        if (latest.size !== MODES.length) return 0;
-        const last = [...latest.values()].reduce((a, b) =>
+        const required = dailyCompletionModes(
+            date,
+            await this.firstWordSearch(),
+        ).map((mode) => latest.get(mode));
+        if (required.some((item) => !item)) return 0;
+        const last = (
+            required as { puzzleId: number; finishedAt: number; id: number }[]
+        ).reduce((a, b) =>
             b.finishedAt > a.finishedAt ||
             (b.finishedAt === a.finishedAt && b.id > a.id)
                 ? b

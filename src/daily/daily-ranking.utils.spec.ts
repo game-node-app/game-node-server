@@ -1,5 +1,5 @@
-import { addDays, DailyMode } from "./daily.constants";
-import { computeStreaks } from "./daily-ranking.utils";
+import { addDays, DailyMode, DailyStatus } from "./daily.constants";
+import { buildRankingTotals, computeStreaks } from "./daily-ranking.utils";
 
 const TODAY = "2026-03-04";
 const day = (days: number) => addDays(TODAY, days);
@@ -53,6 +53,35 @@ describe("computeStreaks", () => {
             artwork: 0,
             keywords: 0,
             specs: 2,
+            "word-search": 0,
         });
+    });
+});
+
+describe("completion bonus", () => {
+    const classic = Object.values(DailyMode).filter(
+        (mode) => mode !== DailyMode.WORD_SEARCH,
+    );
+    const points = (modes: DailyMode[], firstWordSearch: string | null) =>
+        buildRankingTotals(
+            modes.map((mode) => ({
+                mode,
+                date: TODAY,
+                points: 10,
+                status: DailyStatus.WON,
+                attempts: 1,
+                finishedAt: new Date(`${TODAY}T12:00:00Z`),
+            })),
+            TODAY,
+            firstWordSearch,
+        ).find((row) => row.period === "today" && row.mode === "overall")!
+            .points;
+
+    it("needs the word search only after the day of its first puzzle", () => {
+        const bonus = points(classic, null) - 40;
+        expect(bonus).toBeGreaterThan(0);
+        expect(points(classic, TODAY) - 40).toBe(bonus);
+        expect(points(classic, day(-1)) - 40).toBe(0);
+        expect(points(Object.values(DailyMode), day(-1)) - 50).toBe(bonus);
     });
 });

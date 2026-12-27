@@ -1,4 +1,4 @@
-import { DailyStatus } from "../../daily/daily.constants";
+import { DailyMode, DailyStatus } from "../../daily/daily.constants";
 import type { GuildEvaluatorFn } from "./types";
 import { addWindowConditions } from "./types";
 
@@ -18,14 +18,20 @@ export const evaluateDailyChallenge: GuildEvaluatorFn = async ({
     if (contract.criteria.requireNoDailyHint === true) {
         conditions.push("d.hintAt IS NULL");
     }
+    let join = "";
     if (contract.criteria.maxDailyAttempts != null) {
-        conditions.push("d.attempts <= ?");
-        parameters.push(contract.criteria.maxDailyAttempts);
+        // Word search stores elapsed seconds in `attempts`, so attempt-capped quests exclude it.
+        join = " INNER JOIN daily_puzzle p ON p.id = d.puzzleId";
+        conditions.push("p.mode <> ?", "d.attempts <= ?");
+        parameters.push(
+            DailyMode.WORD_SEARCH,
+            contract.criteria.maxDailyAttempts,
+        );
     }
 
     const rows: Array<{ id: number; finishedAt: Date }> = await query.query(
         `SELECT d.id AS id, d.finishedAt AS finishedAt
-         FROM daily_result d
+         FROM daily_result d${join}
          WHERE ${conditions.join(" AND ")}`,
         parameters,
     );

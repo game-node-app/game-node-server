@@ -12,11 +12,16 @@ import type { Relation } from "typeorm";
 import { Game } from "../../game/game-repository/entities/game.entity";
 import { DailyMode } from "../daily.constants";
 import type { DailyPuzzleKind } from "../daily.constants";
+import type { WordSearchBoards } from "../daily-word-search";
 
 export interface DailyPuzzleMeta {
     artworkId?: number;
     /** Shuffled once at generation: the order hints are revealed in. */
     keywordIds?: number[];
+    /** The day's ranked word search boards, one per difficulty. Signed-in players only. */
+    wordSearch?: WordSearchBoards;
+    /** What guests play: other boards, so signing out never previews the ranked ones. */
+    wordSearchGuest?: WordSearchBoards;
 }
 
 @Entity()

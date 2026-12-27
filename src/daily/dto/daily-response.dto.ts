@@ -1,3 +1,5 @@
+import { WORD_SEARCH_DIFFICULTIES } from "../daily.constants";
+import type { WordSearchDifficulty } from "../daily.constants";
 import { ApiProperty } from "@nestjs/swagger";
 import { PaginationInfo } from "../../utils/pagination/pagination-response.dto";
 import { ProfileAvatar } from "../../profile/entities/profile-avatar.entity";
@@ -45,6 +47,54 @@ export class DailyTodayResponseDto {
     /** This week's challenge, or null when none exists. */
     weekly: DailyWeeklyDto | null;
     puzzles: DailyPuzzleDto[];
+}
+
+export class DailyWordSearchWordDto {
+    gameId: number;
+    /** Empty while a hidden word is not found. */
+    name: string;
+    /** The name as it sits in the grid: A-Z only. Empty while a hidden word is not found. */
+    letters: string;
+    length: number;
+    /** Grid cell indexes (`row * size + column`), present only once this word has been found. */
+    cells?: number[];
+    /** The game's cover; absent while a hidden word is not found or without a cover. */
+    coverUrl?: string;
+}
+
+export class DailyWordSearchPlayResponseDto {
+    puzzleId: number;
+    number: number;
+    date: string;
+    mode: DailyMode;
+    /** Words on the board (6 before starting). */
+    maxAttempts: number;
+    /** Words found while in progress; elapsed seconds once won. */
+    attempts: number;
+    status: DailyStatus;
+    /** The board being played, or null before starting. */
+    @ApiProperty({ enum: WORD_SEARCH_DIFFICULTIES, nullable: true })
+    difficulty: WordSearchDifficulty | null;
+    /** The genre the words share; null when mixed or before starting. */
+    @ApiProperty({ type: "string", nullable: true })
+    theme: string | null;
+    size: number;
+    /** Empty until started; `size` strings of `size` letters once started. */
+    rows: string[];
+    /** Empty until started; words include `cells` only once found. */
+    words: DailyWordSearchWordDto[];
+    /** Server-authoritative start instant (ISO-8601), or null before starting. */
+    @ApiProperty({ type: "string", nullable: true })
+    startedAt: string | null;
+    /** Finish instant (ISO-8601) once won, else null. */
+    @ApiProperty({ type: "string", nullable: true })
+    finishedAt: string | null;
+    /** Lead game once the puzzle is finished; absent for guests, who play other boards. */
+    answer?: DailyAnswerDto;
+    /** Players who solved this puzzle and average resolution time (seconds), once finished. */
+    community?: DailyCommunityDto;
+    /** Signed-in daily finishes only; absent for guests and unfinished plays. */
+    ranking?: DailyRankingSummaryDto;
 }
 
 export class DailyArchiveResponseDto {
