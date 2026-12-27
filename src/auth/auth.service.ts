@@ -223,7 +223,8 @@ export class AuthService implements OnModuleDestroy {
                 ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
             },
             socialProviders: {
-                google: provider("GOOGLE"),
+                // Website sign-in needs only email/profile/openid; incremental auth would add other clients' scopes (Desktop drive.file).
+                google: { ...provider("GOOGLE"), includeGrantedScopes: false },
                 discord: provider("DISCORD"),
                 twitter: provider("TWITTER"),
             },
