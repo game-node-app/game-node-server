@@ -156,12 +156,12 @@ export class DailyRankingService {
             [userId],
         );
         const results = await this.rankedResults([userId], manager);
+        const firstWordSearch = await this.firstWordSearch(manager);
         await this.upsertTotals(
             results.flatMap((result) =>
-                buildRankingTotals(result.results, today).map((totals) => ({
-                    ...totals,
-                    userId: result.userId,
-                })),
+                buildRankingTotals(result.results, today, firstWordSearch).map(
+                    (totals) => ({ ...totals, userId: result.userId }),
+                ),
             ),
             manager,
         );
@@ -175,6 +175,7 @@ export class DailyRankingService {
              JOIN daily_puzzle p ON p.id = r.puzzleId
              WHERE p.kind = 'daily' AND r.ranked = 1`,
         );
+        const firstWordSearch = await this.firstWordSearch();
         let rebuilt = 0;
         for (let index = 0; index < users.length; index += REBUILD_BATCH) {
             const ids = users
@@ -183,10 +184,11 @@ export class DailyRankingService {
             const results = await this.rankedResults(ids);
             await this.upsertTotals(
                 results.flatMap((result) =>
-                    buildRankingTotals(result.results, today).map((totals) => ({
-                        ...totals,
-                        userId: result.userId,
-                    })),
+                    buildRankingTotals(
+                        result.results,
+                        today,
+                        firstWordSearch,
+                    ).map((totals) => ({ ...totals, userId: result.userId })),
                 ),
             );
             rebuilt += ids.length;
@@ -329,6 +331,17 @@ export class DailyRankingService {
 
     private snapshotMarker(today: string) {
         return `${SNAPSHOT_MARKER_PREFIX}${today}`;
+    }
+
+    /** The day of the first word search puzzle, or null before the mode exists. */
+    private async firstWordSearch(
+        manager: EntityManager = this.dataSource.manager,
+    ): Promise<string | null> {
+        const [row]: { date: string | Date | null }[] = await manager.query(
+            "SELECT MIN(date) AS date FROM daily_puzzle WHERE kind = 'daily' AND mode = ?",
+            [DailyMode.WORD_SEARCH],
+        );
+        return row?.date ? dayOf(row.date) : null;
     }
 
     /** Ranked daily results per player; weekly and imported rows never reach an entry. */
@@ -1046,9 +1059,10 @@ export class DailyRankingService {
                     id: row.id,
                 });
         }
-        const required = dailyCompletionModes(date).map((mode) =>
-            latest.get(mode),
-        );
+        const required = dailyCompletionModes(
+            date,
+            await this.firstWordSearch(),
+        ).map((mode) => latest.get(mode));
         if (required.some((item) => !item)) return 0;
         const last = (
             required as { puzzleId: number; finishedAt: number; id: number }[]

@@ -2,10 +2,10 @@ import {
     ArrayMaxSize,
     IsArray,
     IsBoolean,
+    IsDate,
     IsEnum,
     IsIn,
     IsInt,
-    IsISO8601,
     IsOptional,
     Max,
     Min,
@@ -136,8 +136,9 @@ export class DailyWordSearchPlayRequestDto {
 
     /** Guest start instant (ISO-8601). Ignored when signed in: the server keeps the clock. */
     @IsOptional()
-    @IsISO8601()
-    startedAt?: string;
+    @Type(() => Date)
+    @IsDate()
+    startedAt?: Date;
 
     /** Guest elapsed seconds, used only for unranked guest evaluation when signed out. */
     @IsOptional()

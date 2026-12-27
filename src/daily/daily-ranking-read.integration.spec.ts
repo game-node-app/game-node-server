@@ -345,6 +345,7 @@ describe("Daily ranking and weekly challenge over HTTP (integration)", () => {
                 artwork: 0,
                 keywords: 3,
                 specs: 0,
+                "word-search": 0,
             });
             expect(overall.viewer.currentStreak).toBe(1);
             expect(overall.viewer.wins).toBeUndefined();

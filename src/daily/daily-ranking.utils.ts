@@ -74,7 +74,11 @@ interface Slice {
  * Word search keeps elapsed seconds in `attempts`: they break ties in its own
  * ranking, but the overall one converts its points back to the 1..6 scale.
  */
-const slice = (results: RankedDailyResult[], inSeconds = false): Slice => {
+const slice = (
+    results: RankedDailyResult[],
+    firstWordSearch: string | null,
+    inSeconds = false,
+): Slice => {
     const modePoints = Object.fromEntries(
         MODES.map((mode) => [mode, 0]),
     ) as Record<DailyMode, number>;
@@ -101,7 +105,9 @@ const slice = (results: RankedDailyResult[], inSeconds = false): Slice => {
     }
     // The bonus belongs to a day; mode rows never add it.
     const bonusDays = [...wonModesByDay].filter(([date, modes]) =>
-        dailyCompletionModes(date).every((mode) => modes.has(mode)),
+        dailyCompletionModes(date, firstWordSearch).every((mode) =>
+            modes.has(mode),
+        ),
     ).length;
     return {
         points,
@@ -121,6 +127,7 @@ const slice = (results: RankedDailyResult[], inSeconds = false): Slice => {
 export const buildRankingTotals = (
     results: RankedDailyResult[],
     today: string,
+    firstWordSearch: string | null,
 ): DailyRankingTotals[] => {
     if (!results.length) return [];
     const wins = results
@@ -142,10 +149,11 @@ export const buildRankingTotals = (
             (result) => result.date >= start && result.date <= today,
         );
         if (!inPeriod.length) continue;
-        const current = slice(inPeriod);
+        const current = slice(inPeriod, firstWordSearch);
         if (!current.lastFinishedAt) continue;
         const previous = slice(
             inPeriod.filter((result) => result.date !== today),
+            firstWordSearch,
         );
         const zero = {
             coverPoints: 0,
@@ -183,10 +191,11 @@ export const buildRankingTotals = (
             );
             if (!modeResults.length) continue;
             const inSeconds = mode === DailyMode.WORD_SEARCH;
-            const modeCurrent = slice(modeResults, inSeconds);
+            const modeCurrent = slice(modeResults, firstWordSearch, inSeconds);
             if (!modeCurrent.lastFinishedAt) continue;
             const modePrevious = slice(
                 modeResults.filter((result) => result.date !== today),
+                firstWordSearch,
                 inSeconds,
             );
             totals.push({

@@ -32,6 +32,7 @@ import {
     evaluateWordSearchPaths,
     WORD_SEARCH_LEVELS,
 } from "./daily-word-search";
+import type { WordSearchBoards } from "./daily-word-search";
 import { assertProgressCanGrow, evaluateDaily } from "./daily-evaluator";
 import {
     signDailyImageToken,
@@ -73,6 +74,14 @@ import type {
 } from "./daily-image-token";
 
 const MODE_ORDER = Object.values(DailyMode);
+
+/** What puzzle lists show; `meta` holds whole word search boards, so lists leave it out. */
+const PUZZLE_LIST_COLUMNS = {
+    id: true,
+    mode: true,
+    number: true,
+    date: true,
+} as const;
 
 // IGDB stores protocol-relative URLs with the size in the path (e.g. //images.igdb.com/.../t_thumb/x.jpg).
 const igdbImageUrl = (url: string | undefined, size: string) => {
@@ -151,9 +160,9 @@ export class DailyService {
 
     async findToday(userId?: string): Promise<DailyTodayResponseDto> {
         const date = dailyToday();
-        const puzzles = await this.puzzleRepository.findBy({
-            date,
-            kind: "daily",
+        const puzzles = await this.puzzleRepository.find({
+            select: PUZZLE_LIST_COLUMNS,
+            where: { date, kind: "daily" },
         });
         puzzles.sort(
             (a, b) => MODE_ORDER.indexOf(a.mode) - MODE_ORDER.indexOf(b.mode),
@@ -171,6 +180,7 @@ export class DailyService {
         dto: DailyArchiveRequestDto,
     ): Promise<DailyArchiveResponseDto> {
         const [puzzles, total] = await this.puzzleRepository.findAndCount({
+            select: PUZZLE_LIST_COLUMNS,
             where: {
                 ...(dto.mode !== undefined && { mode: dto.mode }),
                 kind: "daily",
@@ -322,10 +332,10 @@ export class DailyService {
             !puzzle ||
             puzzle.date > today ||
             puzzle.mode !== DailyMode.WORD_SEARCH ||
-            !puzzle.meta.wordSearch
+            !puzzle.meta.wordSearch ||
+            !puzzle.meta.wordSearchGuest
         )
             throw new NotFoundException("Puzzle not found");
-        const boards = puzzle.meta.wordSearch;
         const paths = dto.paths ?? [];
 
         if (!userId) {
@@ -334,26 +344,34 @@ export class DailyService {
             const startedAt = !difficulty
                 ? null
                 : dto.startedAt
-                  ? new Date(Math.min(Date.parse(dto.startedAt), now))
+                  ? new Date(Math.min(dto.startedAt.getTime(), now))
                   : dto.start || paths.length
                     ? new Date(now)
                     : null;
             const { foundIds, status } = difficulty
-                ? evaluateWordSearchPaths(boards[difficulty], paths)
+                ? evaluateWordSearchPaths(
+                      puzzle.meta.wordSearchGuest[difficulty],
+                      paths,
+                  )
                 : { foundIds: [], status: DailyStatus.IN_PROGRESS };
             const won = status === DailyStatus.WON;
             const seconds =
                 dto.elapsedSeconds ?? this.elapsedSeconds(startedAt, now);
-            return this.toWordSearchResponse(puzzle, {
-                difficulty: startedAt ? difficulty : null,
-                foundIds,
-                status,
-                attempts: won ? seconds : foundIds.length,
-                startedAt,
-                finishedAt: won ? new Date(now) : null,
-            });
+            return this.toWordSearchResponse(
+                puzzle,
+                puzzle.meta.wordSearchGuest,
+                {
+                    difficulty: startedAt ? difficulty : null,
+                    foundIds,
+                    status,
+                    attempts: won ? seconds : foundIds.length,
+                    startedAt,
+                    finishedAt: won ? new Date(now) : null,
+                },
+            );
         }
 
+        const boards = puzzle.meta.wordSearch;
         // The profile lock serializes the words of one player, as in `play`.
         const { saved, finishedNow } = await this.dataSource.transaction(
             async (manager) => {
@@ -381,6 +399,9 @@ export class DailyService {
                         (id): id is number => id !== null,
                     ),
                 );
+                // Nothing new found (a reload or a wrong line): the row would not change.
+                if (current && foundIds.length === current.guesses.length)
+                    return { saved: current, finishedNow: false };
                 const finished = status === DailyStatus.WON;
                 const attempts = finished
                     ? this.elapsedSeconds(startedAt, now.getTime())
@@ -411,7 +432,7 @@ export class DailyService {
         if (finishedNow)
             this.guildQueueService?.enqueueEvaluation(userId, "daily");
         if (!saved)
-            return this.toWordSearchResponse(puzzle, {
+            return this.toWordSearchResponse(puzzle, boards, {
                 difficulty: null,
                 foundIds: [],
                 status: DailyStatus.IN_PROGRESS,
@@ -419,13 +440,19 @@ export class DailyService {
                 startedAt: null,
                 finishedAt: null,
             });
+        const foundIds = (saved.guesses as (number | null)[]).filter(
+            (id): id is number => id !== null,
+        );
         return this.toWordSearchResponse(
             puzzle,
+            // An imported guest finish was played on the guest board.
+            saved.status === DailyStatus.WON &&
+                !this.hasWords(boards, saved.difficulty, foundIds)
+                ? puzzle.meta.wordSearchGuest
+                : boards,
             {
                 difficulty: saved.difficulty,
-                foundIds: (saved.guesses as (number | null)[]).filter(
-                    (id): id is number => id !== null,
-                ),
+                foundIds,
                 status: saved.status,
                 attempts: saved.attempts,
                 startedAt: saved.createdAt,
@@ -433,6 +460,15 @@ export class DailyService {
             },
             await this.rankingSummary(userId, puzzle, saved),
         );
+    }
+
+    private hasWords(
+        boards: WordSearchBoards,
+        difficulty: WordSearchDifficulty | null,
+        gameIds: number[],
+    ) {
+        const words = difficulty ? boards[difficulty].words : [];
+        return gameIds.every((id) => words.some((word) => word.gameId === id));
     }
 
     private elapsedSeconds(startedAt: Date | null, now: number) {
@@ -445,6 +481,7 @@ export class DailyService {
     /** The grid stays hidden until the clock starts, and each word's place until it is found. */
     private async toWordSearchResponse(
         puzzle: DailyPuzzle,
+        boards: WordSearchBoards,
         play: {
             difficulty: WordSearchDifficulty | null;
             foundIds: number[];
@@ -456,14 +493,23 @@ export class DailyService {
         ranking?: DailyRankingSummaryDto,
     ): Promise<DailyWordSearchPlayResponseDto> {
         const level = play.difficulty && WORD_SEARCH_LEVELS[play.difficulty];
-        const board =
-            play.difficulty && puzzle.meta.wordSearch![play.difficulty];
+        const board = play.difficulty && boards[play.difficulty];
         const found = new Set(play.foundIds);
         const finished = play.status !== DailyStatus.IN_PROGRESS;
         const started = play.startedAt !== null;
-        const answer = finished
-            ? (await this.loadContext([puzzle], [])).games.get(puzzle.gameId)
-            : undefined;
+        const answer =
+            finished && boards === puzzle.meta.wordSearch
+                ? (await this.loadContext([puzzle], [])).games.get(
+                      puzzle.gameId,
+                  )
+                : undefined;
+        const covers = await this.coverUrls(
+            started && board
+                ? board.words
+                      .map((word) => word.gameId)
+                      .filter((id) => !level!.hidden || found.has(id))
+                : [],
+        );
         return {
             puzzleId: puzzle.id,
             number: puzzle.number,
@@ -481,6 +527,7 @@ export class DailyService {
                     ? board.words.map((word, index) => {
                           const done = found.has(word.gameId);
                           const secret = level!.hidden && !done;
+                          const coverUrl = covers.get(word.gameId);
                           return {
                               // A real id would give the hidden title away.
                               gameId: secret ? -(index + 1) : word.gameId,
@@ -488,6 +535,7 @@ export class DailyService {
                               letters: secret ? "" : word.letters,
                               length: word.letters.length,
                               ...(done && { cells: word.cells }),
+                              ...(coverUrl && { coverUrl }),
                           };
                       })
                     : [],
@@ -501,10 +549,26 @@ export class DailyService {
                     coverUrl: answer.coverUrl,
                     year: answer.year,
                 },
-                community: await this.community(puzzle.id),
             }),
+            ...(finished && { community: await this.community(puzzle.id) }),
             ...(ranking && { ranking }),
         };
+    }
+
+    private async coverUrls(gameIds: number[]) {
+        const covers = gameIds.length
+            ? await this.dataSource.getRepository(GameCover).find({
+                  where: { game: { id: In(gameIds) } },
+                  relations: { game: true },
+                  select: { id: true, url: true, game: { id: true } },
+              })
+            : [];
+        return new Map(
+            covers.map((cover) => [
+                Number(cover.game.id),
+                igdbImageUrl(cover.url, "t_cover_big"),
+            ]),
+        );
     }
 
     async findResults(
@@ -513,6 +577,14 @@ export class DailyService {
         kind: DailyPuzzleKind = "daily",
     ): Promise<DailyResultsResponseDto> {
         const results = await this.resultRepository.find({
+            select: {
+                id: true,
+                puzzleId: true,
+                status: true,
+                attempts: true,
+                finishedAt: true,
+                puzzle: PUZZLE_LIST_COLUMNS,
+            },
             where: { userId, puzzle: { kind, ...(mode && { mode }) } },
             relations: { puzzle: true },
             order: { puzzle: { date: "DESC" } },
@@ -606,7 +678,7 @@ export class DailyService {
         item: DailyImportResultsRequestDto["results"][number],
     ) {
         const { difficulty } = item;
-        const board = difficulty && puzzle.meta.wordSearch?.[difficulty];
+        const board = difficulty && puzzle.meta.wordSearchGuest?.[difficulty];
         if (!board || !item.wordSearchPaths || !item.elapsedSeconds)
             return false;
         let play: ReturnType<typeof evaluateWordSearchPaths>;

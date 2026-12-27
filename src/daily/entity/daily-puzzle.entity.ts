@@ -18,8 +18,10 @@ export interface DailyPuzzleMeta {
     artworkId?: number;
     /** Shuffled once at generation: the order hints are revealed in. */
     keywordIds?: number[];
-    /** The day's 10x10 word search board (theme, rows and 7 words with their grid cells). */
+    /** The day's ranked word search boards, one per difficulty. Signed-in players only. */
     wordSearch?: WordSearchBoards;
+    /** What guests play: other boards, so signing out never previews the ranked ones. */
+    wordSearchGuest?: WordSearchBoards;
 }
 
 @Entity()

@@ -158,7 +158,7 @@ describe("DailyRankingService snapshots on MySQL", () => {
         expect(rows.map((row) => row.userId)).not.toContain(fresh);
     });
 
-    it("snapshots all fifteen period and mode partitions", async () => {
+    it("snapshots all eighteen period and mode partitions", async () => {
         const userId = await createUser();
         for (const mode of Object.values(DailyMode))
             await addResult(userId, await puzzle("2026-03-03", mode));
@@ -168,16 +168,16 @@ describe("DailyRankingService snapshots on MySQL", () => {
             await dataSource
                 .getRepository(DailyRankingEntry)
                 .countBy({ userId }),
-        ).toBe(15);
+        ).toBe(18);
 
         await service.snapshot(TODAY);
 
         const rows = await snapshotRows(TODAY);
         const mine = rows.filter((row) => row.userId === userId);
-        expect(mine).toHaveLength(15);
+        expect(mine).toHaveLength(18);
         expect(
             new Set(mine.map((row) => `${row.period}:${row.mode}`)).size,
-        ).toBe(15);
+        ).toBe(18);
         expect(mine.every((row) => row.position >= 1)).toBe(true);
     });
 

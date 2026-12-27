@@ -40,16 +40,18 @@ export const DAILY_MAX_ATTEMPTS: Record<DailyMode, number> = {
 };
 
 /**
- * First day the word search is required for the completion bonus. Earlier days
- * had four modes and keep their bonus. Set to the day after the release.
+ * The modes a player must win on `date` to earn the completion bonus. The word search
+ * counts from the day after its first puzzle: that day may already have had finishes
+ * with four modes, and earlier days never had it.
  */
-export const DAILY_WORD_SEARCH_SINCE = "2026-12-28";
-
-/** The modes a player must win on `date` to earn the completion bonus. */
-export const dailyCompletionModes = (date: string) =>
+export const dailyCompletionModes = (
+    date: string,
+    firstWordSearch: string | null,
+) =>
     Object.values(DailyMode).filter(
         (mode) =>
-            mode !== DailyMode.WORD_SEARCH || date >= DAILY_WORD_SEARCH_SINCE,
+            mode !== DailyMode.WORD_SEARCH ||
+            (firstWordSearch !== null && date > firstWordSearch),
     );
 
 /** Elapsed-seconds ceilings for the 60/50/40/30/20-tenth tiers; >300s scores 10. */

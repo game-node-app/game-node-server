@@ -58,6 +58,8 @@ export class DailyWordSearchWordDto {
     length: number;
     /** Grid cell indexes (`row * size + column`), present only once this word has been found. */
     cells?: number[];
+    /** The game's cover; absent while a hidden word is not found or without a cover. */
+    coverUrl?: string;
 }
 
 export class DailyWordSearchPlayResponseDto {
@@ -87,7 +89,7 @@ export class DailyWordSearchPlayResponseDto {
     /** Finish instant (ISO-8601) once won, else null. */
     @ApiProperty({ type: "string", nullable: true })
     finishedAt: string | null;
-    /** Lead game once the puzzle is finished. */
+    /** Lead game once the puzzle is finished; absent for guests, who play other boards. */
     answer?: DailyAnswerDto;
     /** Players who solved this puzzle and average resolution time (seconds), once finished. */
     community?: DailyCommunityDto;

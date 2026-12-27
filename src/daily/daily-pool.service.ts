@@ -165,9 +165,21 @@ export class DailyPoolService {
             buildWordSearchBoards(freshCandidates, date) ??
             buildWordSearchBoards(candidates, date);
         if (!boards) return null;
+        const rankedIds = new Set(
+            Object.values(boards).flatMap((board) =>
+                board.words.map((word) => word.gameId),
+            ),
+        );
+        const guestSeed = `${date}:guest`;
+        const guestBoards =
+            buildWordSearchBoards(
+                candidates.filter(({ gameId }) => !rankedIds.has(gameId)),
+                guestSeed,
+            ) ?? buildWordSearchBoards(candidates, guestSeed);
+        if (!guestBoards) return null;
         return {
             gameId: boards.medium.words[0].gameId,
-            meta: { wordSearch: boards },
+            meta: { wordSearch: boards, wordSearchGuest: guestBoards },
         };
     }
 
