@@ -3,8 +3,11 @@ import {
     ConflictException,
     Injectable,
 } from "@nestjs/common";
+import { minutes } from "@nestjs/throttler";
 import { InjectRepository } from "@nestjs/typeorm";
 import { Repository } from "typeorm";
+import { AuthService } from "../auth/auth.service";
+import { Cacheable } from "../utils/cacheable";
 import {
     addDays,
     dailyNextResetAt,
@@ -57,6 +60,7 @@ export class DailyCardsService {
         private readonly playRepository: Repository<DailyCardPlay>,
         @InjectRepository(DailyCardVote)
         private readonly voteRepository: Repository<DailyCardVote>,
+        private readonly authService: AuthService,
     ) {}
 
     async findToday(userId?: string): Promise<DailyCardsResponseDto> {
@@ -91,13 +95,13 @@ export class DailyCardsService {
     /** Judges one duel of yesterday's round. */
     async vote(userId: string, winnerId: number, loserId: number) {
         const date = addDays(dailyToday(), -1);
-        const [plays, votes] = await Promise.all([
-            this.playRepository.findBy({ date }),
+        const [round, mine, votes] = await Promise.all([
+            this.roundSummary(date),
+            this.playRepository.findOneBy({ date, userId }),
             this.voteRepository.findBy({ date, userId }),
         ]);
-        const own = plays.find((play) => play.userId === userId)?.cardId;
-        const open = new Set(plays.map((play) => play.cardId));
-        open.delete(own as number);
+        const open = new Set(round.cardIds);
+        open.delete(mine?.cardId as number);
         if (winnerId === loserId || !open.has(winnerId) || !open.has(loserId)) {
             throw new BadRequestException("These cards cannot be judged");
         }
@@ -124,24 +128,17 @@ export class DailyCardsService {
         date: string,
         userId?: string,
     ): Promise<DailyCardsYesterdayDto> {
-        const plays = await this.playRepository.find({
-            where: { date },
-            order: { createdAt: "ASC" },
-        });
-        const mine = userId
-            ? plays.find((play) => play.userId === userId)
-            : undefined;
-        const votes = userId
-            ? await this.voteRepository.findBy({ date, userId })
-            : [];
+        const [round, mine, votes] = await Promise.all([
+            this.roundSummary(date),
+            userId ? this.playRepository.findOneBy({ date, userId }) : null,
+            userId ? this.voteRepository.findBy({ date, userId }) : [],
+        ]);
         const votesLeft = userId
             ? Math.max(0, DAILY_CARDS_MAX_VOTES - votes.length)
             : 0;
         const pair = votesLeft
             ? nextPair(
-                  [...new Set(plays.map((play) => play.cardId))].filter(
-                      (id) => id !== mine?.cardId,
-                  ),
+                  round.cardIds.filter((id) => id !== mine?.cardId),
                   new Set(votes.map((v) => pairKey(v.lowCardId, v.highCardId))),
               )
             : null;
@@ -150,14 +147,26 @@ export class DailyCardsService {
             playedCard: mine ? answer(mine.cardId) : null,
             pair: pair && pair.map(answer),
             votesLeft,
-            results: pair ? null : await this.standings(date, plays),
+            results: pair ? null : round.standings,
         };
     }
 
-    private async standings(
+    /**
+     * The part of a closed round every viewer shares. Cached: it reads all of the round's
+     * plays and votes, and the public home and feed ask for it on each visit.
+     */
+    @Cacheable(DailyCardsService.name, minutes(1))
+    private async roundSummary(
         date: string,
-        plays: DailyCardPlay[],
-    ): Promise<DailyCardResultDto[]> {
+    ): Promise<{ cardIds: number[]; standings: DailyCardResultDto[] }> {
+        const [plays, locked] = await Promise.all([
+            this.playRepository.find({
+                where: { date },
+                order: { createdAt: "ASC" },
+            }),
+            this.authService.getLockedUserIds(),
+        ]);
+        const lockedIds = new Set(locked);
         const results = new Map<number, DailyCardResultDto>();
         for (const { cardId, userId } of plays) {
             const result = results.get(cardId) ?? {
@@ -168,7 +177,10 @@ export class DailyCardsService {
                 userIds: [],
             };
             result.players++;
-            if (result.userIds.length < CREDITED_PLAYERS) {
+            if (
+                result.userIds.length < CREDITED_PLAYERS &&
+                !lockedIds.has(userId)
+            ) {
                 result.userIds.push(userId);
             }
             results.set(cardId, result);
@@ -184,8 +196,11 @@ export class DailyCardsService {
         }
         // Smoothed win rate, so one lucky duel does not beat a card that won most of many.
         const score = (r: DailyCardResultDto) => (r.wins + 1) / (r.duels + 2);
-        return [...results.values()]
-            .sort((a, b) => score(b) - score(a) || b.players - a.players)
-            .slice(0, RESULTS_LIMIT);
+        return {
+            cardIds: [...results.keys()],
+            standings: [...results.values()]
+                .sort((a, b) => score(b) - score(a) || b.players - a.players)
+                .slice(0, RESULTS_LIMIT),
+        };
     }
 }
