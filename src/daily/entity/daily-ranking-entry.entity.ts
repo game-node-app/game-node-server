@@ -56,6 +56,8 @@ export class DailyRankingEntry {
     @Column({ type: "int", unsigned: true, default: 0 })
     specsPoints: number;
     @Column({ type: "int", unsigned: true, default: 0 })
+    wordSearchPoints: number;
+    @Column({ type: "int", unsigned: true, default: 0 })
     wins: number;
     @Column({ type: "int", unsigned: true, default: 0 })
     played: number;

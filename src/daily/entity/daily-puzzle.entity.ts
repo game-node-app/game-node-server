@@ -12,11 +12,14 @@ import type { Relation } from "typeorm";
 import { Game } from "../../game/game-repository/entities/game.entity";
 import { DailyMode } from "../daily.constants";
 import type { DailyPuzzleKind } from "../daily.constants";
+import type { WordSearchBoards } from "../daily-word-search";
 
 export interface DailyPuzzleMeta {
     artworkId?: number;
     /** Shuffled once at generation: the order hints are revealed in. */
     keywordIds?: number[];
+    /** The day's 10x10 word search board (theme, rows and 7 words with their grid cells). */
+    wordSearch?: WordSearchBoards;
 }
 
 @Entity()

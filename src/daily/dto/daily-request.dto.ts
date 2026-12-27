@@ -1,9 +1,11 @@
 import {
     ArrayMaxSize,
     IsArray,
+    IsBoolean,
     IsEnum,
     IsIn,
     IsInt,
+    IsISO8601,
     IsOptional,
     Max,
     Min,
@@ -11,16 +13,20 @@ import {
     ValidateNested,
 } from "class-validator";
 import { MAX_OFFSET } from "../../utils/request-bounds";
-import { Type } from "class-transformer";
+import { Transform, Type } from "class-transformer";
 import { ApiProperty, PickType } from "@nestjs/swagger";
 import { BaseFindDto } from "../../utils/base-find.dto";
-import { DailyMode } from "../daily.constants";
+import { DailyMode, WORD_SEARCH_DIFFICULTIES } from "../daily.constants";
+import {
+    WORD_SEARCH_MAX_SIZE,
+    WORD_SEARCH_MAX_WORDS,
+} from "../daily-word-search";
 import { DailyPuzzle } from "../entity/daily-puzzle.entity";
 import type {
     DailyRankingPeriod,
     DailyRankingScope,
 } from "../daily-ranking.utils";
-import type { DailyPuzzleKind } from "../daily.constants";
+import type { DailyPuzzleKind, WordSearchDifficulty } from "../daily.constants";
 
 // class-validator's `each` checks can't allow null entries, so the skip-aware list gets its own rule.
 const IsGuessList = () =>
@@ -35,6 +41,31 @@ const IsGuessList = () =>
                 ),
             defaultMessage: () =>
                 "guesses must be at most 10 game ids, or null for a skip",
+        },
+    });
+
+const IsWordSearchPaths = () =>
+    ValidateBy({
+        name: "isWordSearchPaths",
+        validator: {
+            validate: (value: unknown) =>
+                Array.isArray(value) &&
+                value.length <= WORD_SEARCH_MAX_WORDS * 2 &&
+                value.every(
+                    (path) =>
+                        Array.isArray(path) &&
+                        path.length >= 4 &&
+                        path.length <= WORD_SEARCH_MAX_SIZE &&
+                        path.every(
+                            (cell) =>
+                                Number.isSafeInteger(cell) &&
+                                cell >= 0 &&
+                                cell <
+                                    WORD_SEARCH_MAX_SIZE * WORD_SEARCH_MAX_SIZE,
+                        ),
+                ),
+            defaultMessage: () =>
+                "paths must be cell-index arrays of length 4..10 within the 10x10 grid",
         },
     });
 
@@ -74,6 +105,48 @@ export class DailyPlayRequestDto {
     hintAt?: number | null;
 }
 
+export class DailyWordSearchPlayRequestDto {
+    /** Explicitly starts the puzzle clock (`DailyResult.createdAt`) and reveals the grid. */
+    @IsOptional()
+    @Transform(({ value }) =>
+        value === true || value === "true"
+            ? true
+            : value === false || value === "false"
+              ? false
+              : value,
+    )
+    @IsBoolean()
+    start?: boolean;
+
+    /** Which board to play. Required to start; fixed afterwards for signed-in players. */
+    @ApiProperty({ enum: WORD_SEARCH_DIFFICULTIES, required: false })
+    @IsOptional()
+    @IsIn(WORD_SEARCH_DIFFICULTIES)
+    difficulty?: WordSearchDifficulty;
+
+    /** Selected cell paths (`row * size + column`) in selection order. */
+    @ApiProperty({
+        type: "array",
+        items: { type: "array", items: { type: "integer" } },
+        required: false,
+    })
+    @IsOptional()
+    @IsWordSearchPaths()
+    paths?: number[][];
+
+    /** Guest start instant (ISO-8601). Ignored when signed in: the server keeps the clock. */
+    @IsOptional()
+    @IsISO8601()
+    startedAt?: string;
+
+    /** Guest elapsed seconds, used only for unranked guest evaluation when signed out. */
+    @IsOptional()
+    @IsInt()
+    @Min(1)
+    @Max(86400)
+    elapsedSeconds?: number;
+}
+
 export class DailyPracticeStartRequestDto {
     /** Practice exists for the two competition modes only. */
     @IsIn([DailyMode.COVER, DailyMode.SPECS])
@@ -84,6 +157,29 @@ export class DailyImportResultItemDto extends DailyPlayRequestDto {
     @IsInt()
     @Min(1)
     puzzleId: number;
+
+    /** Word search only: the board the guest played. */
+    @ApiProperty({ enum: WORD_SEARCH_DIFFICULTIES, required: false })
+    @IsOptional()
+    @IsIn(WORD_SEARCH_DIFFICULTIES)
+    difficulty?: WordSearchDifficulty;
+
+    /** Word search only: cell paths of every word on that board. */
+    @ApiProperty({
+        type: "array",
+        items: { type: "array", items: { type: "integer" } },
+        required: false,
+    })
+    @IsOptional()
+    @IsWordSearchPaths()
+    wordSearchPaths?: number[][];
+
+    /** Word search only: guest resolution time in seconds. */
+    @IsOptional()
+    @IsInt()
+    @Min(1)
+    @Max(86400)
+    elapsedSeconds?: number;
 }
 
 export class DailyImportResultsRequestDto {

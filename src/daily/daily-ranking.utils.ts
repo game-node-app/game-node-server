@@ -1,4 +1,10 @@
-import { addDays, DailyMode, DailyStatus, mondayOf } from "./daily.constants";
+import {
+    addDays,
+    DailyMode,
+    dailyCompletionModes,
+    DailyStatus,
+    mondayOf,
+} from "./daily.constants";
 
 export type DailyRankingPeriod = "today" | "week" | "month" | "all";
 
@@ -38,6 +44,7 @@ export interface DailyRankingTotals {
     artworkPoints: number;
     keywordsPoints: number;
     specsPoints: number;
+    wordSearchPoints: number;
     wins: number;
     played: number;
     winAttempts: number;
@@ -63,7 +70,11 @@ interface Slice {
     lastFinishedAt: Date | null;
 }
 
-const slice = (results: RankedDailyResult[]): Slice => {
+/**
+ * Word search keeps elapsed seconds in `attempts`: they break ties in its own
+ * ranking, but the overall one converts its points back to the 1..6 scale.
+ */
+const slice = (results: RankedDailyResult[], inSeconds = false): Slice => {
     const modePoints = Object.fromEntries(
         MODES.map((mode) => [mode, 0]),
     ) as Record<DailyMode, number>;
@@ -77,7 +88,10 @@ const slice = (results: RankedDailyResult[]): Slice => {
         modePoints[result.mode] += result.points;
         if (result.status === DailyStatus.WON) {
             wins++;
-            winAttempts += result.attempts;
+            winAttempts +=
+                result.mode === DailyMode.WORD_SEARCH && !inSeconds
+                    ? 7 - result.points / 10
+                    : result.attempts;
             const modes = wonModesByDay.get(result.date) ?? new Set();
             modes.add(result.mode);
             wonModesByDay.set(result.date, modes);
@@ -86,8 +100,8 @@ const slice = (results: RankedDailyResult[]): Slice => {
             lastFinishedAt = result.finishedAt;
     }
     // The bonus belongs to a day; mode rows never add it.
-    const bonusDays = [...wonModesByDay.values()].filter(
-        (modes) => modes.size === MODES.length,
+    const bonusDays = [...wonModesByDay].filter(([date, modes]) =>
+        dailyCompletionModes(date).every((mode) => modes.has(mode)),
     ).length;
     return {
         points,
@@ -138,6 +152,7 @@ export const buildRankingTotals = (
             artworkPoints: 0,
             keywordsPoints: 0,
             specsPoints: 0,
+            wordSearchPoints: 0,
         };
         totals.push({
             period,
@@ -148,6 +163,7 @@ export const buildRankingTotals = (
             artworkPoints: current.modePoints[DailyMode.ARTWORK],
             keywordsPoints: current.modePoints[DailyMode.KEYWORDS],
             specsPoints: current.modePoints[DailyMode.SPECS],
+            wordSearchPoints: current.modePoints[DailyMode.WORD_SEARCH],
             wins: current.wins,
             played: current.played,
             winAttempts: current.winAttempts,
@@ -166,10 +182,12 @@ export const buildRankingTotals = (
                 (result) => result.mode === mode,
             );
             if (!modeResults.length) continue;
-            const modeCurrent = slice(modeResults);
+            const inSeconds = mode === DailyMode.WORD_SEARCH;
+            const modeCurrent = slice(modeResults, inSeconds);
             if (!modeCurrent.lastFinishedAt) continue;
             const modePrevious = slice(
                 modeResults.filter((result) => result.date !== today),
+                inSeconds,
             );
             totals.push({
                 period,

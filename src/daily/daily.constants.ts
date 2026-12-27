@@ -9,6 +9,7 @@ export enum DailyMode {
     ARTWORK = "artwork",
     KEYWORDS = "keywords",
     SPECS = "specs",
+    WORD_SEARCH = "word-search",
 }
 
 export enum DailyStatus {
@@ -35,21 +36,60 @@ export const DAILY_MAX_ATTEMPTS: Record<DailyMode, number> = {
     [DailyMode.ARTWORK]: 6,
     [DailyMode.KEYWORDS]: 6,
     [DailyMode.SPECS]: 10,
+    [DailyMode.WORD_SEARCH]: 6,
 };
 
 /**
- * Ranking points in tenths (6 -> 60, 0.6 -> 6): 7 - attempts for the image modes,
- * 0.6 per remaining life for Specs. Only a counted win scores.
+ * First day the word search is required for the completion bonus. Earlier days
+ * had four modes and keep their bonus. Set to the day after the release.
+ */
+export const DAILY_WORD_SEARCH_SINCE = "2026-12-28";
+
+/** The modes a player must win on `date` to earn the completion bonus. */
+export const dailyCompletionModes = (date: string) =>
+    Object.values(DailyMode).filter(
+        (mode) =>
+            mode !== DailyMode.WORD_SEARCH || date >= DAILY_WORD_SEARCH_SINCE,
+    );
+
+/** Elapsed-seconds ceilings for the 60/50/40/30/20-tenth tiers; >300s scores 10. */
+export const WORD_SEARCH_TIME_BRACKETS = [60, 90, 120, 180, 300] as const;
+
+export const WORD_SEARCH_DIFFICULTIES = ["easy", "medium", "hard"] as const;
+
+export type WordSearchDifficulty = (typeof WORD_SEARCH_DIFFICULTIES)[number];
+
+/** Points taken from the time score; a solved board is always worth at least 1. */
+export const WORD_SEARCH_PENALTY: Record<WordSearchDifficulty, number> = {
+    easy: 2,
+    medium: 1,
+    hard: 0,
+};
+
+/**
+ * Ranking points in tenths (6 -> 60, 0.6 -> 6): 7 - attempts for the image/keyword modes,
+ * 0.6 per remaining life for Specs, and time brackets (less the difficulty penalty) for Word Search.
+ * Only a counted win scores.
  */
 export const dailyPoints = (
     mode: DailyMode,
     status: DailyStatus,
     attempts: number,
-) =>
-    status === DailyStatus.WON
-        ? (mode === DailyMode.SPECS ? 6 : 10) *
-          (DAILY_MAX_ATTEMPTS[mode] + 1 - attempts)
-        : 0;
+    difficulty: WordSearchDifficulty = "hard",
+) => {
+    if (status !== DailyStatus.WON) return 0;
+    if (mode === DailyMode.WORD_SEARCH) {
+        const tier = WORD_SEARCH_TIME_BRACKETS.findIndex(
+            (maxSeconds) => attempts <= maxSeconds,
+        );
+        const time = tier === -1 ? 1 : 6 - tier;
+        return Math.max(1, time - WORD_SEARCH_PENALTY[difficulty]) * 10;
+    }
+    return (
+        (mode === DailyMode.SPECS ? 6 : 10) *
+        (DAILY_MAX_ATTEMPTS[mode] + 1 - attempts)
+    );
+};
 
 export interface DailyCoverLevel {
     /** Fraction of the source dimensions kept in the zoomed crop (0..1]. */

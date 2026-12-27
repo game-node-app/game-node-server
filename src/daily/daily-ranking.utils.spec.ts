@@ -53,6 +53,7 @@ describe("computeStreaks", () => {
             artwork: 0,
             keywords: 0,
             specs: 2,
+            "word-search": 0,
         });
     });
 });

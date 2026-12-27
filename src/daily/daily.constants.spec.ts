@@ -32,6 +32,15 @@ describe("daily points", () => {
         expect(dailyPoints(DailyMode.SPECS, DailyStatus.WON, 7)).toBe(24);
     });
 
+    it("scores the word search by resolution time", () => {
+        const points = (seconds: number) =>
+            dailyPoints(DailyMode.WORD_SEARCH, DailyStatus.WON, seconds);
+
+        expect([60, 61, 90, 120, 180, 300, 301].map(points)).toEqual([
+            60, 50, 50, 40, 30, 20, 10,
+        ]);
+    });
+
     it("scores no points for a loss or unfinished play", () => {
         expect(dailyPoints(DailyMode.COVER, DailyStatus.LOST, 6)).toBe(0);
         expect(dailyPoints(DailyMode.COVER, DailyStatus.IN_PROGRESS, 1)).toBe(
