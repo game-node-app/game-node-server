@@ -12,7 +12,7 @@ import { ConfigService } from "@nestjs/config";
 import { CACHE_MANAGER } from "@nestjs/cache-manager";
 import type { Cache } from "cache-manager";
 import { days, minutes } from "@nestjs/throttler";
-import { DataSource, In, LessThan, Repository } from "typeorm";
+import { DataSource, In, LessThan, Not, Repository } from "typeorm";
 import { DailyPuzzle } from "./entity/daily-puzzle.entity";
 import { DailyResult } from "./entity/daily-result.entity";
 import { DailyPracticeRound } from "./entity/daily-practice-round.entity";
@@ -158,11 +158,18 @@ export class DailyService {
             configService.getOrThrow<string>("DAILY_IMAGE_SECRET");
     }
 
-    async findToday(userId?: string): Promise<DailyTodayResponseDto> {
+    async findToday(
+        userId?: string,
+        wordSearch = true,
+    ): Promise<DailyTodayResponseDto> {
         const date = dailyToday();
         const puzzles = await this.puzzleRepository.find({
             select: PUZZLE_LIST_COLUMNS,
-            where: { date, kind: "daily" },
+            where: {
+                date,
+                kind: "daily",
+                ...(!wordSearch && { mode: Not(DailyMode.WORD_SEARCH) }),
+            },
         });
         puzzles.sort(
             (a, b) => MODE_ORDER.indexOf(a.mode) - MODE_ORDER.indexOf(b.mode),

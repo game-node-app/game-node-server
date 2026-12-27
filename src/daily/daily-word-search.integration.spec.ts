@@ -165,6 +165,15 @@ describe("Daily word search on MySQL", () => {
         expect(opened.words.every((word) => word.cells)).toBe(true);
     });
 
+    it("lists word search only when it is asked for", async () => {
+        const ids = async (wordSearch: boolean) =>
+            (await service.findToday(undefined, wordSearch)).puzzles.map(
+                (item) => item.id,
+            );
+        expect(await ids(false)).not.toContain(puzzle.id);
+        expect(await ids(true)).toContain(puzzle.id);
+    });
+
     it("rejects a guest start that is not a real instant", async () => {
         const errors = (startedAt: string) =>
             validate(
