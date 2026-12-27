@@ -4,9 +4,12 @@ services:
   mysql:
     image: mysql:8.4.13
     # Throwaway data: durability off, because schema creation dominates suite time.
+    # The suite opens thousands of tables: the default table cache (4000) grows mysqld past 3 GB.
+    # The memory limit also has to hold the tmpfs data, which peaks at about 1 GB.
     command:
       - --skip-log-bin
       - --innodb-buffer-pool-size=256M
+      - --table-open-cache=400
       - --innodb-flush-log-at-trx-commit=0
       - --innodb-doublewrite=OFF
     environment:
@@ -17,9 +20,9 @@ services:
     ports:
       - "127.0.0.1:${IGDB_TEST_MYSQL_PORT:-13306}:3306"
     cpus: 2
-    mem_limit: 1g
+    mem_limit: 3g
     tmpfs:
-      - /var/lib/mysql:size=1g
+      - /var/lib/mysql:size=2g
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
       interval: 2s
