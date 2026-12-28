@@ -303,6 +303,21 @@ describeWithDevDatabase("Better Auth integration (dev MySQL)", () => {
             ).toEqual(before);
         });
 
+        it("requests only email, profile and openid from Google without incremental auth", async () => {
+            const response = await request(server())
+                .post("/v1/auth/sign-in/social")
+                .set("Origin", website)
+                .send({ provider: "google", callbackURL: website })
+                .expect(200);
+            const url = new URL(response.body.url);
+            expect(url.searchParams.get("include_granted_scopes")).toBeNull();
+            expect(url.searchParams.get("scope")?.split(" ").sort()).toEqual([
+                "email",
+                "openid",
+                "profile",
+            ]);
+        });
+
         it("rejects an unknown provider without starting a flow", async () => {
             const response = await request(server())
                 .post("/v1/auth/sign-in/social")
