@@ -105,6 +105,30 @@ export class DailyPoolService {
         return this.drawFrom(mode, ids);
     }
 
+    /**
+     * Titles for a word search that is not the daily one: the practice pool, so
+     * games reserved as answers never show up.
+     */
+    async wordSearchCandidates(): Promise<
+        { gameId: number; name: string; genre: string | null }[]
+    > {
+        const ids = await this.recognizableGames(DailyMode.WORD_SEARCH);
+        if (!ids.length) return [];
+        const rows: {
+            gameId: number | string;
+            name: string;
+            genre: string | null;
+        }[] = await this.dataSource.query(
+            `SELECT g.id AS gameId, g.name AS name, genre.name AS genre
+            FROM game g
+            LEFT JOIN game_genres_game_genre x ON x.gameId = g.id
+            LEFT JOIN game_genre genre ON genre.id = x.gameGenreId
+            WHERE g.id IN (?)`,
+            [ids],
+        );
+        return rows.map((row) => ({ ...row, gameId: Number(row.gameId) }));
+    }
+
     /** Builds the day's word search boards, excluding the day's other Daily answers. */
     private async pickWordSearch(
         date: string,
