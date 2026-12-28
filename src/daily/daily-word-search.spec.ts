@@ -85,6 +85,18 @@ describe("word search board", () => {
         }
     });
 
+    it("writes exactly half of the medium words backwards", () => {
+        const { size } = level;
+        for (let day = 1; day <= 28; day++) {
+            const board = buildWordSearch(candidates, `day-${day}`, level)!;
+            const backwards = board.words.filter(({ cells: [first, second] }) => {
+                const columns = (second % size) - (first % size);
+                return columns < 0 || (columns === 0 && second < first);
+            });
+            expect(backwards).toHaveLength(3);
+        }
+    });
+
     it("is the same for a day whatever the row order", () => {
         expect(
             buildWordSearch([...candidates].reverse(), "2026-12-27", level),

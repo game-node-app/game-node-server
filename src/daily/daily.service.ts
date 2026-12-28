@@ -513,8 +513,12 @@ export class DailyService {
         const covers = await this.coverUrls(
             started && board
                 ? board.words
+                      .filter(
+                          (word, index) =>
+                              found.has(word.gameId) ||
+                              index < level!.words - level!.hidden,
+                      )
                       .map((word) => word.gameId)
-                      .filter((id) => !level!.hidden || found.has(id))
                 : [],
         );
         return {
@@ -533,7 +537,8 @@ export class DailyService {
                 started && board
                     ? board.words.map((word, index) => {
                           const done = found.has(word.gameId);
-                          const secret = level!.hidden && !done;
+                          const secret =
+                              !done && index >= level!.words - level!.hidden;
                           const coverUrl = covers.get(word.gameId);
                           return {
                               // A real id would give the hidden title away.
