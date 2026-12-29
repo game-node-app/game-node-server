@@ -81,6 +81,11 @@ export interface WordSearchWord {
     letters: string;
     /** Forward grid cell indexes (`row * size + column`) where the word sits. */
     cells: number[];
+    /**
+     * The list shows only the length. Stored with the board, so a rule change
+     * never reaches a puzzle already being played; boards from before have none.
+     */
+    hidden?: boolean;
 }
 
 export type WordSearchBoards = Record<WordSearchDifficulty, WordSearchBoard>;
@@ -159,7 +164,7 @@ const shuffle = <T>(items: T[], random: () => number) => {
     return result;
 };
 
-type UnplacedWord = Omit<WordSearchWord, "cells">;
+type UnplacedWord = Omit<WordSearchWord, "cells" | "hidden">;
 
 /** Counts forward-or-reverse matches across all 4 axes so filler letters never duplicate a word. */
 export const countWordOccurrences = (rows: string[], letters: string) => {
@@ -189,7 +194,7 @@ export const countWordOccurrences = (rows: string[], letters: string) => {
 /** Places every word, crossing only on equal letters, and checks unique occurrences. */
 const placeAll = (
     words: UnplacedWord[],
-    { size, directions, decoys, backwards }: WordSearchLevel,
+    { size, directions, decoys, backwards, hidden }: WordSearchLevel,
     random: () => number,
 ) => {
     // Across, down and diagonal take turns: picking any free spot would bury
@@ -267,9 +272,10 @@ const placeAll = (
         if (words.every((w) => countWordOccurrences(rows, w.letters) === 1)) {
             return {
                 rows,
-                words: words.map((word) => ({
+                words: words.map((word, index) => ({
                     ...word,
                     cells: cellsById.get(word.gameId)!,
+                    hidden: index >= words.length - hidden,
                 })),
             };
         }
