@@ -13,6 +13,7 @@ import {
 import { createBaselineTables } from "../../test/baseline-schema";
 import { setCacheManager } from "../utils/cacheable";
 import { AddPlaytimeStreamState1800500000000 } from "../migrations/1800500000000-AddPlaytimeStreamState";
+import { AddPlaytimeHistoryObservedGame1802100000000 } from "../migrations/1802100000000-AddPlaytimeHistoryObservedGame";
 import { DesktopPlaytimeService } from "./desktop-playtime.service";
 import { UserPlaytime } from "./entity/user-playtime.entity";
 import { UserPlaytimeHistory } from "./entity/user-playtime-history.entity";
@@ -74,6 +75,7 @@ describe("desktop playtime on disposable MySQL", () => {
         const runner = source.createQueryRunner();
         try {
             await new AddPlaytimeStreamState1800500000000().up(runner);
+            await new AddPlaytimeHistoryObservedGame1802100000000().up(runner);
             await runner.query("SET FOREIGN_KEY_CHECKS = 0");
             await runner.query("SET SESSION sql_mode = ''");
             for (const id of [GAME, OTHER_GAME])
@@ -277,6 +279,53 @@ describe("desktop playtime on disposable MySQL", () => {
         expect(
             rows.map((row) => [row.gameId, row.totalPlaytimeInPeriodSeconds]),
         ).toEqual([[OTHER_GAME, 1300]]);
+    });
+
+    it("keeps same-request growth on the new game's side of a move", async () => {
+        const userId = await newUser();
+        await send(userId, LAPTOP, counter("a", 1000));
+        await send(userId, LAPTOP, counter("a", 1300));
+        await send(userId, LAPTOP, counter("a", 1500, OTHER_GAME));
+        const rows = await historyRepository.findBy({ profileUserId: userId });
+        expect(
+            rows
+                .map((row) => [
+                    Number(row.gameId),
+                    row.observedGameId === null
+                        ? null
+                        : Number(row.observedGameId),
+                    row.totalPlaytimeSeconds,
+                ])
+                .sort((a, b) => Number(a[2]) - Number(b[2])),
+        ).toEqual([
+            [OTHER_GAME, GAME, 1000],
+            [OTHER_GAME, GAME, 1300],
+            [OTHER_GAME, null, 1500],
+        ]);
+        const start = new Date(Date.now() - 2 * DAY);
+        const end = new Date(Date.now() + 1000);
+        const defaultTotals = await history.getTotalPlaytimeForPeriod(
+            { userId, startDate: start, endDate: end },
+            { excludeInitialObservations: true },
+        );
+        expect(
+            defaultTotals.map((row) => [
+                row.gameId,
+                row.totalPlaytimeInPeriodSeconds,
+            ]),
+        ).toEqual([[OTHER_GAME, 500]]);
+        const observedTotals = await history.getTotalPlaytimeForPeriod(
+            { userId, startDate: start, endDate: end },
+            { excludeInitialObservations: true, byObservedGame: true },
+        );
+        expect(
+            observedTotals
+                .map((row) => [row.gameId, row.totalPlaytimeInPeriodSeconds])
+                .sort((a, b) => Number(a[0]) - Number(b[0])),
+        ).toEqual([
+            [GAME, 300],
+            [OTHER_GAME, 200],
+        ]);
     });
 
     it("moves desktop history back when the counter returns", async () => {
@@ -950,7 +999,6 @@ describe("desktop playtime on disposable MySQL", () => {
                     ]),
             ).toEqual([[UserPlaytimeSource.DESKTOP, OTHER_GAME, 1000]]);
         });
-
 
         it("keeps the larger one of a total that was sent by hand", async () => {
             const userId = await newUser();

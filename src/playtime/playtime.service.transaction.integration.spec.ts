@@ -19,6 +19,7 @@ import { UserPlaytimeSource } from "./playtime.constants";
 import { createBaselineTables } from "../../test/baseline-schema";
 import { setCacheManager } from "../utils/cacheable";
 import { AddPlaytimeStreamState1800500000000 } from "../migrations/1800500000000-AddPlaytimeStreamState";
+import { AddPlaytimeHistoryObservedGame1802100000000 } from "../migrations/1802100000000-AddPlaytimeHistoryObservedGame";
 
 describe("playtime observation transaction on disposable MySQL", () => {
     const database = `player_import_test_${randomUUID().replaceAll("-", "")}`;
@@ -58,6 +59,7 @@ describe("playtime observation transaction on disposable MySQL", () => {
         const runner = source.createQueryRunner();
         try {
             await new AddPlaytimeStreamState1800500000000().up(runner);
+            await new AddPlaytimeHistoryObservedGame1802100000000().up(runner);
         } finally {
             await runner.release();
         }

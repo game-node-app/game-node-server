@@ -2,8 +2,9 @@ import { testEnvironment } from "../../test/igdb/helpers/test-environment";
 import "reflect-metadata";
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
-import { DataSource } from "typeorm";
+import { DataSource, Repository } from "typeorm";
 import { createBaselineTables } from "../../test/baseline-schema";
+import { AddPlaytimeHistoryObservedGame1802100000000 } from "../migrations/1802100000000-AddPlaytimeHistoryObservedGame";
 import { UserPlaytimeHistory } from "./entity/user-playtime-history.entity";
 import { PlaytimeHistoryService } from "./playtime-history.service";
 import { UserPlaytimeSource } from "./playtime.constants";
@@ -12,6 +13,7 @@ describe("daily playtime attribution on disposable MySQL", () => {
     const database = `playtime_daily_test_${randomUUID().replaceAll("-", "")}`;
     let source: DataSource;
     let admin: DataSource;
+    let historyRepository: Repository<UserPlaytimeHistory>;
     let history: PlaytimeHistoryService;
 
     beforeAll(async () => {
@@ -32,10 +34,14 @@ describe("daily playtime attribution on disposable MySQL", () => {
             entities: [resolve(__dirname, "..", "**/*.entity.ts")],
         }).initialize();
         await createBaselineTables(source, ["user_playtime_history"]);
-        history = new PlaytimeHistoryService(
-            source.getRepository(UserPlaytimeHistory),
-            {} as any,
-        );
+        const runner = source.createQueryRunner();
+        try {
+            await new AddPlaytimeHistoryObservedGame1802100000000().up(runner);
+        } finally {
+            await runner.release();
+        }
+        historyRepository = source.getRepository(UserPlaytimeHistory);
+        history = new PlaytimeHistoryService(historyRepository, {} as any);
     });
 
     afterAll(async () => {
@@ -199,5 +205,223 @@ describe("daily playtime attribution on disposable MySQL", () => {
         ]);
         expect(dailyTotal(daily)).toBe(150);
         expect(await periodTotal(userId, start, end)).toBe(150);
+    });
+
+    it("attributes moved desktop history to the game it was recorded for", async () => {
+        const userId = randomUUID();
+        const gameA = 101;
+        const gameB = 102;
+        const platformId = 6;
+        const source = UserPlaytimeSource.DESKTOP;
+        const start = new Date("2026-11-11T00:00:00.000Z");
+        const end = new Date("2026-11-14T00:00:00.000Z");
+        await observe(userId, [
+            {
+                at: "2026-11-10T10:00:00.000Z",
+                total: 1000,
+                gameId: gameA,
+                platformId,
+                source,
+            },
+            {
+                at: "2026-11-11T10:00:00.000Z",
+                total: 1600,
+                gameId: gameA,
+                platformId,
+                source,
+            },
+        ]);
+        await history.moveSeries(
+            userId,
+            source,
+            { gameId: gameA, platformId },
+            { gameId: gameB, platformId },
+        );
+        await observe(userId, [
+            {
+                at: "2026-11-13T10:00:00.000Z",
+                total: 1900,
+                gameId: gameB,
+                platformId,
+                source,
+            },
+        ]);
+
+        const defaultTotals = await history.getTotalPlaytimeForPeriod({
+            userId,
+            startDate: start,
+            endDate: end,
+        });
+        expect(
+            defaultTotals.map((row) => [
+                row.gameId,
+                row.platformId,
+                row.totalPlaytimeInPeriodSeconds,
+            ]),
+        ).toEqual([[gameB, platformId, 900]]);
+        const observedTotals = await history.getTotalPlaytimeForPeriod(
+            { userId, startDate: start, endDate: end },
+            { byObservedGame: true },
+        );
+        expect(
+            observedTotals
+                .map((row) => [
+                    row.gameId,
+                    row.platformId,
+                    row.totalPlaytimeInPeriodSeconds,
+                ])
+                .sort((a, b) => Number(a[0]) - Number(b[0])),
+        ).toEqual([
+            [gameA, platformId, 600],
+            [gameB, platformId, 300],
+        ]);
+
+        const defaultDays = await history.getDailyPlaytimeForPeriod(
+            userId,
+            start,
+            end,
+        );
+        expect(byDay(defaultDays)).toEqual([
+            {
+                day: "2026-11-11",
+                gameId: gameB,
+                platformId,
+                seconds: 600,
+            },
+            {
+                day: "2026-11-13",
+                gameId: gameB,
+                platformId,
+                seconds: 300,
+            },
+        ]);
+        const observedDays = await history.getDailyPlaytimeForPeriod(
+            userId,
+            start,
+            end,
+            { byObservedGame: true },
+        );
+        expect(byDay(observedDays)).toEqual([
+            {
+                day: "2026-11-11",
+                gameId: gameA,
+                platformId,
+                seconds: 600,
+            },
+            {
+                day: "2026-11-13",
+                gameId: gameB,
+                platformId,
+                seconds: 300,
+            },
+        ]);
+
+        const lateStart = new Date("2026-11-12T00:00:00.000Z");
+        const lateTotal = await history.getTotalPlaytimeForPeriod(
+            { userId, startDate: lateStart, endDate: end },
+            { byObservedGame: true },
+        );
+        expect(
+            lateTotal.map((row) => [
+                row.gameId,
+                row.totalPlaytimeInPeriodSeconds,
+            ]),
+        ).toEqual([[gameB, 300]]);
+    });
+
+    it("keeps the first game across two moves and when moving back", async () => {
+        const userId = randomUUID();
+        const gameA = 201;
+        const gameB = 202;
+        const gameC = 203;
+        const platformId = 6;
+        const source = UserPlaytimeSource.DESKTOP;
+        await observe(userId, [
+            {
+                at: "2026-11-10T10:00:00.000Z",
+                total: 1000,
+                gameId: gameA,
+                platformId,
+                source,
+            },
+        ]);
+        await history.moveSeries(
+            userId,
+            source,
+            { gameId: gameA, platformId },
+            { gameId: gameB, platformId },
+        );
+        await observe(userId, [
+            {
+                at: "2026-11-11T10:00:00.000Z",
+                total: 1300,
+                gameId: gameB,
+                platformId,
+                source,
+            },
+        ]);
+        await history.moveSeries(
+            userId,
+            source,
+            { gameId: gameB, platformId },
+            { gameId: gameC, platformId },
+        );
+        const rows = await historyRepository.findBy({ profileUserId: userId });
+        expect(
+            rows
+                .map((row) => [
+                    Number(row.gameId),
+                    row.observedGameId === null
+                        ? null
+                        : Number(row.observedGameId),
+                    row.totalPlaytimeSeconds,
+                ])
+                .sort((a, b) => Number(a[2]) - Number(b[2])),
+        ).toEqual([
+            [gameC, gameA, 1000],
+            [gameC, gameB, 1300],
+        ]);
+        const start = new Date("2026-11-11T00:00:00.000Z");
+        const end = new Date("2026-11-12T00:00:00.000Z");
+        const observed = await history.getTotalPlaytimeForPeriod(
+            { userId, startDate: start, endDate: end },
+            { byObservedGame: true },
+        );
+        expect(
+            observed.map((row) => [
+                row.gameId,
+                row.totalPlaytimeInPeriodSeconds,
+            ]),
+        ).toEqual([[gameB, 300]]);
+
+        await history.moveSeries(
+            userId,
+            source,
+            { gameId: gameC, platformId },
+            { gameId: gameA, platformId },
+        );
+        const movedBack = await historyRepository.findBy({
+            profileUserId: userId,
+        });
+        expect(
+            movedBack.map((row) => [
+                Number(row.gameId),
+                Number(row.observedGameId),
+            ]),
+        ).toEqual([
+            [gameA, gameA],
+            [gameA, gameB],
+        ]);
+        const backTotals = await history.getTotalPlaytimeForPeriod({
+            userId,
+            startDate: new Date("2026-11-09T00:00:00.000Z"),
+            endDate: new Date("2026-11-12T00:00:00.000Z"),
+        });
+        expect(
+            backTotals.map((row) => [
+                row.gameId,
+                row.totalPlaytimeInPeriodSeconds,
+            ]),
+        ).toEqual([[gameA, 300]]);
     });
 });

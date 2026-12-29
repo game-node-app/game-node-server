@@ -11,6 +11,12 @@ import { ConfigService } from "@nestjs/config";
 import { Test } from "@nestjs/testing";
 import request from "supertest";
 import { DataSource } from "typeorm";
+import {
+    addTransactionalDataSource,
+    deleteDataSourceByName,
+    initializeTransactionalContext,
+    StorageDriver,
+} from "typeorm-transactional";
 import { createAwardsTestDatabase } from "../../test/awards/awards-test-database";
 import { AchievementsProgressService } from "../achievements/achievements-progress.service";
 import { AuthGuard } from "../auth/auth.guard";
@@ -19,8 +25,12 @@ import { CollectionEntryStatus } from "../collections/collections-entries/collec
 import type { CollectionEntryStatusHistorySource } from "../collections/collections-entries/collections-entries.constants";
 import { LevelService } from "../level/level.service";
 import { UserLevel } from "../level/entities/user-level.entity";
+import { DesktopPlaytimeService } from "../playtime/desktop-playtime.service";
 import { PlaytimeHistoryService } from "../playtime/playtime-history.service";
+import { PlaytimeService } from "../playtime/playtime.service";
+import { UserPlaytime } from "../playtime/entity/user-playtime.entity";
 import { UserPlaytimeHistory } from "../playtime/entity/user-playtime-history.entity";
+import { UserPlaytimeStreamState } from "../playtime/entity/user-playtime-stream-state.entity";
 import { Profile } from "../profile/entities/profile.entity";
 import { YearGoal } from "../recap/entity/year-goal.entity";
 import { RecapGoalsService } from "../recap/recap-goals.service";
@@ -114,6 +124,7 @@ describe("Guild contracts (integration)", () => {
     let rewards: GuildRewardsService;
     let evaluator: GuildContractEvaluatorService;
     let contracts: GuildContractsService;
+    let desktop: DesktopPlaytimeService;
     let levelService: LevelService;
     let rawTimeToBeat: TimeToBeatService;
     let nextGameId = 7_100_000;
@@ -123,8 +134,12 @@ describe("Guild contracts (integration)", () => {
     const getTimesToBeat = jest.fn();
 
     beforeAll(async () => {
+        initializeTransactionalContext({
+            storageDriver: StorageDriver.ASYNC_LOCAL_STORAGE,
+        });
         db = await createAwardsTestDatabase(database);
         source = db.source;
+        addTransactionalDataSource(source);
 
         const achievements = new AchievementsProgressService(
             source,
@@ -148,12 +163,20 @@ describe("Guild contracts (integration)", () => {
         const timeToBeat = new GuildTimeToBeatService(rawTimeToBeat);
         board = new GuildBoardService(source, timeToBeat);
         rewards = new GuildRewardsService(source, achievements);
+        const playtimeHistory = new PlaytimeHistoryService(
+            source.getRepository(UserPlaytimeHistory),
+            {} as any,
+        );
         evaluator = new GuildContractEvaluatorService(
             source,
             timeToBeat,
-            new PlaytimeHistoryService(
-                source.getRepository(UserPlaytimeHistory),
-                {} as any,
+            playtimeHistory,
+        );
+        desktop = new DesktopPlaytimeService(
+            source.getRepository(UserPlaytimeStreamState),
+            new PlaytimeService(
+                source.getRepository(UserPlaytime),
+                playtimeHistory,
             ),
         );
         contracts = new GuildContractsService(
@@ -219,6 +242,7 @@ describe("Guild contracts (integration)", () => {
     afterAll(async () => {
         rawTimeToBeat?.onModuleDestroy();
         await app?.close();
+        deleteDataSourceByName("default");
         await db?.destroy();
     });
 
@@ -2982,6 +3006,286 @@ describe("Guild contracts (integration)", () => {
             expect(getTimesToBeat).not.toHaveBeenCalled();
             expect(overview.activeContracts).toHaveLength(2);
             expect(overview.counts.boardCount).toBeGreaterThanOrEqual(3);
+        });
+    });
+
+    describe("desktop rematch playtime credit", () => {
+        const withFrozenNow = async <T>(now: Date, work: () => Promise<T>) => {
+            jest.useFakeTimers({
+                doNotFake: [
+                    "nextTick",
+                    "setImmediate",
+                    "clearImmediate",
+                    "setTimeout",
+                    "clearTimeout",
+                    "setInterval",
+                    "clearInterval",
+                    "queueMicrotask",
+                    "performance",
+                    "hrtime",
+                ],
+            });
+            try {
+                jest.setSystemTime(now);
+                return await work();
+            } finally {
+                jest.useRealTimers();
+            }
+        };
+
+        const sendDesktop = async (
+            userId: string,
+            at: Date,
+            totalPlaytimeSeconds: number,
+            gameId: number,
+            platformId: number,
+        ) => {
+            await withFrozenNow(at, async () => {
+                await desktop.submit(userId, {
+                    deviceId: "laptop-0001",
+                    counters: [
+                        {
+                            key: "a",
+                            gameId,
+                            platformId,
+                            totalPlaytimeSeconds,
+                            firstPlayedDate: new Date(at.getTime() - DAY_MS),
+                            lastPlayedDate: at,
+                        },
+                    ],
+                });
+            });
+        };
+
+        const prepareGames = async (userId: string) => {
+            const gameA = await game();
+            const gameB = await game();
+            const platformId = await platform();
+            await entry(userId, gameA, {
+                status: CollectionEntryStatus.PLAYING,
+            });
+            await entry(userId, gameB, {
+                status: CollectionEntryStatus.PLAYING,
+            });
+            await sendDesktop(
+                userId,
+                new Date(NOW.getTime() - DAY_MS),
+                1000,
+                gameA,
+                platformId,
+            );
+            return { gameA, gameB, platformId };
+        };
+
+        it("does not credit moved desktop playtime to another log_playtime contract", async () => {
+            const userId = await user();
+            const { gameA, gameB, platformId } = await prepareGames(userId);
+            const contractA = await insertContract(userId, {
+                objectiveType: GuildObjectiveType.LOG_PLAYTIME,
+                progressTarget: 60,
+                targetGameId: gameA,
+            });
+            const contractB = await insertContract(userId, {
+                objectiveType: GuildObjectiveType.LOG_PLAYTIME,
+                progressTarget: 60,
+                targetGameId: gameB,
+            });
+
+            await sendDesktop(
+                userId,
+                new Date(NOW.getTime() + 10 * 60_000),
+                4600,
+                gameA,
+                platformId,
+            );
+            await evaluator.evaluateUserContracts(
+                userId,
+                new Date(NOW.getTime() + 15 * 60_000),
+            );
+            expect((await contractOf(contractA)).status).toBe(
+                GuildContractStatus.READY_TO_CLAIM,
+            );
+            expect((await contractOf(contractA)).progressCurrent).toBe(60);
+            expect((await contractOf(contractB)).progressCurrent).toBe(0);
+
+            await sendDesktop(
+                userId,
+                new Date(NOW.getTime() + 20 * 60_000),
+                4600,
+                gameB,
+                platformId,
+            );
+            await evaluator.evaluateUserContracts(
+                userId,
+                new Date(NOW.getTime() + 25 * 60_000),
+            );
+            expect((await contractOf(contractA)).status).toBe(
+                GuildContractStatus.READY_TO_CLAIM,
+            );
+            expect((await contractOf(contractB)).status).toBe(
+                GuildContractStatus.ACTIVE,
+            );
+            expect((await contractOf(contractB)).progressCurrent).toBe(0);
+
+            await sendDesktop(
+                userId,
+                new Date(NOW.getTime() + 30 * 60_000),
+                8200,
+                gameB,
+                platformId,
+            );
+            await evaluator.evaluateUserContracts(
+                userId,
+                new Date(NOW.getTime() + 35 * 60_000),
+            );
+            expect((await contractOf(contractB)).progressCurrent).toBe(60);
+            expect((await contractOf(contractB)).status).toBe(
+                GuildContractStatus.READY_TO_CLAIM,
+            );
+            expect((await contractOf(contractA)).status).toBe(
+                GuildContractStatus.READY_TO_CLAIM,
+            );
+        });
+
+        it("does not credit moved desktop playtime after the first contract was claimed", async () => {
+            const userId = await user();
+            const { gameA, gameB, platformId } = await prepareGames(userId);
+            await profiles.ensureProfile(userId);
+            const contractA = await insertContract(userId, {
+                objectiveType: GuildObjectiveType.LOG_PLAYTIME,
+                progressTarget: 60,
+                targetGameId: gameA,
+            });
+            const contractB = await insertContract(userId, {
+                objectiveType: GuildObjectiveType.LOG_PLAYTIME,
+                progressTarget: 60,
+                targetGameId: gameB,
+            });
+
+            await sendDesktop(
+                userId,
+                new Date(NOW.getTime() + 10 * 60_000),
+                4600,
+                gameA,
+                platformId,
+            );
+            await evaluator.evaluateUserContracts(
+                userId,
+                new Date(NOW.getTime() + 15 * 60_000),
+            );
+            await contracts.claimContract(
+                userId,
+                contractA,
+                new Date(NOW.getTime() + 18 * 60_000),
+            );
+
+            await sendDesktop(
+                userId,
+                new Date(NOW.getTime() + 20 * 60_000),
+                4600,
+                gameB,
+                platformId,
+            );
+            await evaluator.evaluateUserContracts(
+                userId,
+                new Date(NOW.getTime() + 25 * 60_000),
+            );
+            expect((await contractOf(contractA)).status).toBe(
+                GuildContractStatus.COMPLETED,
+            );
+            expect((await contractOf(contractB)).status).toBe(
+                GuildContractStatus.ACTIVE,
+            );
+            expect((await contractOf(contractB)).progressCurrent).toBe(0);
+
+            await sendDesktop(
+                userId,
+                new Date(NOW.getTime() + 30 * 60_000),
+                8200,
+                gameB,
+                platformId,
+            );
+            await evaluator.evaluateUserContracts(
+                userId,
+                new Date(NOW.getTime() + 35 * 60_000),
+            );
+            expect((await contractOf(contractB)).progressCurrent).toBe(60);
+            expect((await contractOf(contractB)).status).toBe(
+                GuildContractStatus.READY_TO_CLAIM,
+            );
+            expect((await contractOf(contractA)).status).toBe(
+                GuildContractStatus.COMPLETED,
+            );
+        });
+
+        it("does not credit moved desktop days to another play_distinct_days contract", async () => {
+            const userId = await user();
+            const { gameA, gameB, platformId } = await prepareGames(userId);
+            const contractA = await insertContract(userId, {
+                objectiveType: GuildObjectiveType.PLAY_DISTINCT_DAYS,
+                progressTarget: 1,
+                targetGameId: gameA,
+            });
+            const contractB = await insertContract(userId, {
+                objectiveType: GuildObjectiveType.PLAY_DISTINCT_DAYS,
+                progressTarget: 1,
+                targetGameId: gameB,
+            });
+
+            await sendDesktop(
+                userId,
+                new Date("2026-06-17T15:00:00Z"),
+                4600,
+                gameA,
+                platformId,
+            );
+            await evaluator.evaluateUserContracts(
+                userId,
+                new Date("2026-06-17T16:00:00Z"),
+            );
+            expect((await contractOf(contractA)).status).toBe(
+                GuildContractStatus.READY_TO_CLAIM,
+            );
+            expect((await contractOf(contractA)).progressCurrent).toBe(1);
+            expect((await contractOf(contractB)).progressCurrent).toBe(0);
+
+            await sendDesktop(
+                userId,
+                new Date("2026-06-18T15:00:00Z"),
+                4600,
+                gameB,
+                platformId,
+            );
+            await evaluator.evaluateUserContracts(
+                userId,
+                new Date("2026-06-18T16:00:00Z"),
+            );
+            expect((await contractOf(contractA)).status).toBe(
+                GuildContractStatus.READY_TO_CLAIM,
+            );
+            expect((await contractOf(contractB)).status).toBe(
+                GuildContractStatus.ACTIVE,
+            );
+            expect((await contractOf(contractB)).progressCurrent).toBe(0);
+
+            await sendDesktop(
+                userId,
+                new Date("2026-06-19T15:00:00Z"),
+                8200,
+                gameB,
+                platformId,
+            );
+            await evaluator.evaluateUserContracts(
+                userId,
+                new Date("2026-06-19T16:00:00Z"),
+            );
+            expect((await contractOf(contractB)).progressCurrent).toBe(1);
+            expect((await contractOf(contractB)).status).toBe(
+                GuildContractStatus.READY_TO_CLAIM,
+            );
+            expect((await contractOf(contractA)).status).toBe(
+                GuildContractStatus.READY_TO_CLAIM,
+            );
         });
     });
 });

@@ -13,6 +13,7 @@ import { createBaselineTables } from "../../test/baseline-schema";
 import { ConnectionProviderRegistry } from "../connection/connection-provider.registry";
 import { AddPlaytimeHistoryProfilePeriod1795200000000 } from "../migrations/1795200000000-AddPlaytimeHistoryProfilePeriod";
 import { AddPlaytimeStreamState1800500000000 } from "../migrations/1800500000000-AddPlaytimeStreamState";
+import { AddPlaytimeHistoryObservedGame1802100000000 } from "../migrations/1802100000000-AddPlaytimeHistoryObservedGame";
 import { ProfileMetricsSummaryService } from "../profile/profile-metrics/profile-metrics-summary.service";
 import { setCacheManager } from "../utils/cacheable";
 import { Period } from "../utils/period";
@@ -120,6 +121,7 @@ describe("Steam first-import playtime estimates on disposable MySQL", () => {
             // Match the deployed schema, which adds this index after the baseline.
             await new AddPlaytimeHistoryProfilePeriod1795200000000().up(runner);
             await new AddPlaytimeStreamState1800500000000().up(runner);
+            await new AddPlaytimeHistoryObservedGame1802100000000().up(runner);
         } finally {
             await runner.release();
         }
