@@ -552,13 +552,14 @@ export class DailyService {
                       puzzle.gameId,
                   )
                 : undefined;
+        // Boards from before words carried `hidden` hid all of hard, none else.
+        const isHidden = (word: { hidden?: boolean }) =>
+            word.hidden ?? play.difficulty === "hard";
         const covers = await this.coverUrls(
             started && board
                 ? board.words
                       .filter(
-                          (word, index) =>
-                              found.has(word.gameId) ||
-                              index < level!.words - level!.hidden,
+                          (word) => found.has(word.gameId) || !isHidden(word),
                       )
                       .map((word) => word.gameId)
                 : [],
@@ -580,8 +581,7 @@ export class DailyService {
                 started && board
                     ? board.words.map((word, index) => {
                           const done = found.has(word.gameId);
-                          const secret =
-                              !done && index >= level!.words - level!.hidden;
+                          const secret = !done && isHidden(word);
                           const coverUrl = covers.get(word.gameId);
                           return {
                               // A real id would give the hidden title away.

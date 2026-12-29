@@ -85,6 +85,18 @@ describe("word search board", () => {
         }
     });
 
+    it("stores which words the list hides", () => {
+        const board = buildWordSearch(candidates, "day", level)!;
+        expect(board.words.map((word) => word.hidden)).toEqual([
+            false,
+            false,
+            false,
+            true,
+            true,
+            true,
+        ]);
+    });
+
     it("writes exactly half of the medium words backwards", () => {
         const { size } = level;
         for (let day = 1; day <= 28; day++) {
