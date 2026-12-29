@@ -62,6 +62,15 @@ export class DailyWordSearchWordDto {
     coverUrl?: string;
 }
 
+export class DailyWordSearchLevelDto {
+    @ApiProperty({ enum: WORD_SEARCH_DIFFICULTIES })
+    difficulty: WordSearchDifficulty;
+    status: DailyStatus;
+    /** Words found while in progress; elapsed seconds once won. */
+    attempts: number;
+    points: number;
+}
+
 export class DailyWordSearchPlayResponseDto {
     puzzleId: number;
     number: number;
@@ -75,6 +84,8 @@ export class DailyWordSearchPlayResponseDto {
     /** The board being played, or null before starting. */
     @ApiProperty({ enum: WORD_SEARCH_DIFFICULTIES, nullable: true })
     difficulty: WordSearchDifficulty | null;
+    /** Signed in: every difficulty already started on this puzzle. */
+    levels: DailyWordSearchLevelDto[];
     /** The genre the words share; null when mixed or before starting. */
     @ApiProperty({ type: "string", nullable: true })
     theme: string | null;

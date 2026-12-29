@@ -13,6 +13,7 @@ import { Profile } from "../../profile/entities/profile.entity";
 import { DailyPuzzle } from "./daily-puzzle.entity";
 import { DailyStatus } from "../daily.constants";
 import type { WordSearchDifficulty } from "../daily.constants";
+import type { WordSearchRuns } from "../daily-word-search-runs";
 
 @Entity()
 @Unique("UQ_daily_result_user_puzzle", ["userId", "puzzleId"])
@@ -56,6 +57,12 @@ export class DailyResult {
     difficulty: WordSearchDifficulty | null;
     @Column({ type: "datetime", nullable: true })
     finishedAt: Date | null;
+    /**
+     * Word search only: one play per difficulty. The columns above mirror the
+     * first one won (or the first started), and `points` is the sum of all.
+     */
+    @Column({ type: "json", nullable: true })
+    runs?: WordSearchRuns | null;
     @CreateDateColumn()
     createdAt: Date;
     @UpdateDateColumn()

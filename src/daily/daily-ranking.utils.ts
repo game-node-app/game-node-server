@@ -94,7 +94,7 @@ const slice = (
             wins++;
             winAttempts +=
                 result.mode === DailyMode.WORD_SEARCH && !inSeconds
-                    ? 7 - result.points / 10
+                    ? Math.max(1, 7 - result.points / 10)
                     : result.attempts;
             const modes = wonModesByDay.get(result.date) ?? new Set();
             modes.add(result.mode);
