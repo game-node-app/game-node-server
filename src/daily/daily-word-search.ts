@@ -18,13 +18,19 @@ const ANY: Direction[] = [
     ...AXES.map(([row, column]): Direction => [-row, -column]),
 ];
 
+/** Reads right to left, or straight up. */
+const isBackwards = ([row, column]: Direction) =>
+    column < 0 || (column === 0 && row < 0);
+
 export interface WordSearchLevel {
     size: number;
     words: number;
     /** Ways a word may be written from its first letter. */
     directions: Direction[];
-    /** The list shows only how long each word is. */
-    hidden: boolean;
+    /** How many words, the last of the list, show only how long they are. */
+    hidden: number;
+    /** Exact number of words written right to left or upwards; chance when absent. */
+    backwards?: number;
     /** Filler leans on the words' own letters, so there are false starts. */
     decoys: boolean;
 }
@@ -36,21 +42,22 @@ export const WORD_SEARCH_LEVELS: Record<WordSearchDifficulty, WordSearchLevel> =
             size: 7,
             words: 5,
             directions: AXES.slice(0, 2),
-            hidden: false,
+            hidden: 0,
             decoys: false,
         },
         medium: {
             size: 8,
             words: 6,
             directions: ANY,
-            hidden: false,
+            hidden: 3,
+            backwards: 3,
             decoys: true,
         },
         hard: {
             size: 8,
             words: 6,
             directions: ANY,
-            hidden: true,
+            hidden: 6,
             decoys: true,
         },
     };
@@ -74,6 +81,11 @@ export interface WordSearchWord {
     letters: string;
     /** Forward grid cell indexes (`row * size + column`) where the word sits. */
     cells: number[];
+    /**
+     * The list shows only the length. Stored with the board, so a rule change
+     * never reaches a puzzle already being played; boards from before have none.
+     */
+    hidden?: boolean;
 }
 
 export type WordSearchBoards = Record<WordSearchDifficulty, WordSearchBoard>;
@@ -152,7 +164,7 @@ const shuffle = <T>(items: T[], random: () => number) => {
     return result;
 };
 
-type UnplacedWord = Omit<WordSearchWord, "cells">;
+type UnplacedWord = Omit<WordSearchWord, "cells" | "hidden">;
 
 /** Counts forward-or-reverse matches across all 4 axes so filler letters never duplicate a word. */
 export const countWordOccurrences = (rows: string[], letters: string) => {
@@ -182,7 +194,7 @@ export const countWordOccurrences = (rows: string[], letters: string) => {
 /** Places every word, crossing only on equal letters, and checks unique occurrences. */
 const placeAll = (
     words: UnplacedWord[],
-    { size, directions, decoys }: WordSearchLevel,
+    { size, directions, decoys, backwards, hidden }: WordSearchLevel,
     random: () => number,
 ) => {
     // Across, down and diagonal take turns: picking any free spot would bury
@@ -199,6 +211,14 @@ const placeAll = (
         );
         const cellsById = new Map<number, number[]>();
         const turns = shuffle(kinds, random);
+        const reversed =
+            backwards === undefined
+                ? null
+                : new Set(
+                      shuffle(words, random)
+                          .slice(0, backwards)
+                          .map((word) => word.gameId),
+                  );
         // Longest first: they have the fewest possible positions.
         for (const [turn, word] of [...words]
             .sort((a, b) => b.letters.length - a.letters.length)
@@ -207,6 +227,11 @@ const placeAll = (
             for (let row = 0; row < size; row++)
                 for (let column = 0; column < size; column++)
                     for (const [dr, dc] of directions) {
+                        if (
+                            reversed &&
+                            isBackwards([dr, dc]) !== reversed.has(word.gameId)
+                        )
+                            continue;
                         const fits = [...word.letters].every((letter, i) => {
                             const cell = grid[row + dr * i]?.[column + dc * i];
                             return cell === "" || cell === letter;
@@ -247,9 +272,10 @@ const placeAll = (
         if (words.every((w) => countWordOccurrences(rows, w.letters) === 1)) {
             return {
                 rows,
-                words: words.map((word) => ({
+                words: words.map((word, index) => ({
                     ...word,
                     cells: cellsById.get(word.gameId)!,
+                    hidden: index >= words.length - hidden,
                 })),
             };
         }
