@@ -1366,9 +1366,11 @@ describe("CapturesService", () => {
             expect(result.hasNextPage).toBe(false);
             expect(result.nextCursor).toBeNull();
             expect(result.data[0].captures.map((item) => item.id)).toEqual([
-                "capture-1",
                 "capture-2",
+                "capture-1",
             ]);
+            expect(result.data[0].id).toMatch(/:capture-1$/);
+            expect(result.data[0].createdAt).toEqual(first.createdAt);
             expect(result.data[1].captures).toHaveLength(1);
             expect(result.data[0].author.userId).toBe("author-1");
         });
@@ -1428,8 +1430,8 @@ describe("CapturesService", () => {
 
             expect(page2.data).toHaveLength(1);
             expect(page2.data[0].captures.map((c) => c.id)).toEqual([
-                "p3-0",
                 "p3-1",
+                "p3-0",
             ]);
             expect(page2.hasNextPage).toBe(false);
             expect(page2.nextCursor).toBeNull();
@@ -1467,8 +1469,8 @@ describe("CapturesService", () => {
             expect(
                 page.data.map((group) => group.captures.map((c) => c.id)),
             ).toEqual([
-                giantBurst.slice(0, 50).map((c) => c.id),
-                giantBurst.slice(50).map((c) => c.id),
+                giantBurst.slice(0, 50).map((c) => c.id).reverse(),
+                giantBurst.slice(50).map((c) => c.id).reverse(),
             ]);
             expect(page.hasNextPage).toBe(true);
 

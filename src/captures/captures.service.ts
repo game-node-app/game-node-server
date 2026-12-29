@@ -2008,6 +2008,8 @@ export class CapturesService {
                 .filter((item): item is CaptureResponseDto => Boolean(item));
             const head = captures[0];
             if (!head?.author) continue;
+            // The scan reads newest first; the card shows its captures in upload order.
+            captures.reverse();
             result.set(group.head.id, {
                 id: `${head.profileUserId}:${head.game?.id ?? "none"}:${head.id}`,
                 author: head.author,

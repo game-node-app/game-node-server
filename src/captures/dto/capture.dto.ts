@@ -1362,7 +1362,10 @@ export class CaptureFeedGroupDto {
     @ApiPropertyOptional({ type: Number, nullable: true })
     playtimeMinutesAtCapture: number | null;
 
-    @ApiProperty({ type: [CaptureResponseDto] })
+    @ApiProperty({
+        type: [CaptureResponseDto],
+        description: "Captures of the group in upload order, oldest first",
+    })
     captures: CaptureResponseDto[];
 }
 

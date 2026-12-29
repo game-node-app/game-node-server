@@ -451,7 +451,7 @@ describe("combined feed randomized pagination property (MySQL 8.4)", () => {
                 } else {
                     seen.push({
                         type: "captures",
-                        id: item.captureGroup!.captures[0].id,
+                        id: item.captureGroup!.captures.at(-1)!.id,
                         ids: item.captureGroup!.captures.map(
                             (capture) => capture.id,
                         ),
@@ -539,7 +539,7 @@ describe("combined feed randomized pagination property (MySQL 8.4)", () => {
             .filter((item) => item.type === "captures")
             .map((item) => item.ids);
         const expectedGroups = groups.map((group) =>
-            group.rows.map((capture) => capture.id),
+            group.rows.map((capture) => capture.id).reverse(),
         );
         if (JSON.stringify(seenGroups) !== JSON.stringify(expectedGroups)) {
             fail(`seed ${seed} group composition mismatch`, {
@@ -722,7 +722,7 @@ describe("combined feed randomized pagination property (MySQL 8.4)", () => {
                     } else {
                         followingSeen.push({
                             type: "captures",
-                            id: item.captureGroup!.captures[0].id,
+                            id: item.captureGroup!.captures.at(-1)!.id,
                             ids: item.captureGroup!.captures.map(
                                 (capture) => capture.id,
                             ),
@@ -786,7 +786,7 @@ describe("combined feed randomized pagination property (MySQL 8.4)", () => {
                 .filter((item) => item.type === "captures")
                 .map((item) => item.ids);
             const followingExpectedGroups = followingGroups.map((group) =>
-                group.rows.map((capture) => capture.id),
+                group.rows.map((capture) => capture.id).reverse(),
             );
             if (
                 JSON.stringify(followingEmittedGroups) !==
@@ -815,7 +815,7 @@ describe("combined feed randomized pagination property (MySQL 8.4)", () => {
             const rest = page1.data.map((item) =>
                 item.type === "post"
                     ? `post:${item.post!.id}`
-                    : `capgroup:${item.captureGroup!.captures[0].id}`,
+                    : `capgroup:${item.captureGroup!.captures.at(-1)!.id}`,
             );
             let deleteCursor = page1.nextCursor ?? undefined;
             let deleteHasNext = page1.hasNextPage;
@@ -830,7 +830,7 @@ describe("combined feed randomized pagination property (MySQL 8.4)", () => {
                     rest.push(
                         item.type === "post"
                             ? `post:${item.post!.id}`
-                            : `capgroup:${item.captureGroup!.captures[0].id}`,
+                            : `capgroup:${item.captureGroup!.captures.at(-1)!.id}`,
                     );
                 }
                 deleteHasNext = response.hasNextPage;
