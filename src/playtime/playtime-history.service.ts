@@ -553,6 +553,38 @@ export class PlaytimeHistoryService {
         }));
     }
 
+    /** Whether a local series of this source already has observations. */
+    public async hasSeries(
+        userId: string,
+        source: UserPlaytimeSource,
+        key: { gameId: number; platformId: number },
+    ) {
+        return await this.playtimeHistoryRepository.existsBy({
+            profileUserId: userId,
+            source,
+            gameId: key.gameId,
+            platformId: key.platformId,
+        });
+    }
+
+    /** Rewrites the observations of one local series to another local key. */
+    public async moveSeries(
+        userId: string,
+        source: UserPlaytimeSource,
+        from: { gameId: number; platformId: number },
+        to: { gameId: number; platformId: number },
+    ) {
+        await this.playtimeHistoryRepository.update(
+            {
+                profileUserId: userId,
+                source,
+                gameId: from.gameId,
+                platformId: from.platformId,
+            },
+            { gameId: to.gameId, platformId: to.platformId },
+        );
+    }
+
     public async save(playtime: CreateUserPlaytimeDto, observedAt: Date) {
         await this.playtimeHistoryRepository.insert({
             ...playtime,
