@@ -1035,6 +1035,46 @@ export class PlaytimeService {
             }),
         );
 
+        if (source === UserPlaytimeSource.DESKTOP) {
+            const movingToByOldKey = new Map<string, Set<string>>();
+            for (const plan of plans) {
+                const oldKey = plan.oldCanonicalKey;
+                if (!oldKey || oldKey === plan.newCanonicalKey) continue;
+                const to = movingToByOldKey.get(oldKey) ?? new Set<string>();
+                to.add(plan.newCanonicalKey);
+                movingToByOldKey.set(oldKey, to);
+            }
+            for (const [oldKey, newKeys] of movingToByOldKey) {
+                if (!deletedKeys.has(oldKey) || newKeys.size !== 1) continue;
+                const newKey = [...newKeys][0];
+                const twinHasTime = (key: string) =>
+                    (twins.get(key)?.totalPlaytimeSeconds ?? 0) > 0;
+                if (twinHasTime(oldKey) || twinHasTime(newKey)) continue;
+                const [fromGameId, fromPlatformId] = oldKey
+                    .split(":")
+                    .map(Number);
+                const [gameId, platformId] = newKey.split(":").map(Number);
+                if (
+                    await this.playtimeHistoryService.hasSeries(
+                        userId,
+                        source,
+                        {
+                            gameId,
+                            platformId,
+                        },
+                    )
+                )
+                    continue;
+                // shortcut: history has no stream id, so if an earlier stream left the old game while another stayed, the last one to leave takes the whole series; upgrade by storing a stream id on history rows.
+                await this.playtimeHistoryService.moveSeries(
+                    userId,
+                    source,
+                    { gameId: fromGameId, platformId: fromPlatformId },
+                    { gameId, platformId },
+                );
+            }
+        }
+
         const latestHistoryTotals =
             typeof (this.playtimeHistoryService as any)
                 .getLatestTotalsForSeries === "function"

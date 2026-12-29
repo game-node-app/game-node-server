@@ -29,7 +29,10 @@ export const evaluateLogPlaytime: GuildEvaluatorFn = async ({
             startDate: playtimeStart(contract.acceptedAt),
             endDate: windowEnd(contract, now),
         },
-        { excludeInitialObservations: true },
+        {
+            excludeInitialObservations: true,
+            byObservedGame: true,
+        },
     );
 
     const secondsByGame = new Map<number, number>();
@@ -96,7 +99,11 @@ export const evaluatePlayDistinctDays: GuildEvaluatorFn = async ({
         contract.profileUserId,
         playtimeStart(contract.acceptedAt),
         windowEnd(contract, now),
-        { excludeInitialObservations: true, saoPauloDays: true },
+        {
+            excludeInitialObservations: true,
+            saoPauloDays: true,
+            byObservedGame: true,
+        },
     );
 
     const secondsByGame = new Map<number, number>();

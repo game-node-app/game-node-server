@@ -18,7 +18,15 @@ The system SHALL persist a changed playtime observation and its current aggregat
 - **THEN** no redundant changed-history entry is created
 
 ### Requirement: Provider stream identity and aliases
-The system SHALL track playtime by stable provider counter identity `(profileUserId, source, streamKey)` with per-platform/counter aliases, rather than by local game or platform rows alone. A stream MAY sum into a local game and MAY move its `gameId` or canonical `platformId` without becoming a new counter. Different sources SHALL remain independent additive streams even for the same local game, except `desktop` and `retroachievements` on one platform, of which only one counts. Within one source, independent counters SHALL be additive; a copied or continued history of the same counter SHALL share one logical stream and count only incremental growth per alias, never duplicate lifetime. Mirrored updates to multiple aliases at the same total SHALL count once. When continuation versus independent history is ambiguous, the conservative baseline SHALL prefer not summing duplicate history. The current `user_playtime` projection SHALL represent active streams, and a transferred stream SHALL keep only its new canonical platform row current while retaining prior history.
+The system SHALL track playtime by stable provider counter identity `(profileUserId, source, streamKey)` with per-platform/counter aliases, rather than by local game or platform rows alone. A stream MAY sum into a local game and MAY move its `gameId` or canonical `platformId` without becoming a new counter. Different sources SHALL remain independent additive streams even for the same local game, except `desktop` and `retroachievements` on one platform, of which only one counts. Within one source, independent counters SHALL be additive; a copied or continued history of the same counter SHALL share one logical stream and count only incremental growth per alias, never duplicate lifetime. Mirrored updates to multiple aliases at the same total SHALL count once. When continuation versus independent history is ambiguous, the conservative baseline SHALL prefer not summing duplicate history. The current `user_playtime` projection SHALL represent active streams, and a transferred stream SHALL keep only its new canonical platform row current while retaining prior history. For the `desktop` source, a known stream that changes its canonical `(gameId, platformId)` SHALL move its `user_playtime_history` rows to the new key with their `createdAt`, totals and dates unchanged only when all hold: the old key has no stream state left (withdrawn zero streams included); every stream leaving the old key in that request goes to one new key; no `desktop` history exists yet at the new key; and `retroachievements` has no time at the old or new key. Otherwise the history SHALL stay where it was. When two old keys move to the same new key in one request, only the first moves; the second finds history and stays. Store sources SHALL keep their history where it was. Moved rows SHALL keep the game they were recorded for in `observedGameId`, set once so the first game survives later moves, while new rows at the new key leave it NULL. Guild playtime objectives SHALL attribute increments and days to `COALESCE(observedGameId, gameId)`; summaries, recaps, awards and journal SHALL use the present `gameId`.
+
+#### Scenario: Desktop stream rematch
+- **WHEN** a desktop stream moves to another game or platform and every desktop rematch condition holds
+- **THEN** its history rows move to the new key with their `createdAt`, totals and dates unchanged, while a store source or any failed condition leaves history where it was
+
+#### Scenario: Moved desktop history attribution
+- **WHEN** a desktop series is rematched to another game, is moved again, or grows after the move
+- **THEN** moved rows keep the first game in `observedGameId`, guild playtime objectives credit their time to that game, and summaries credit the present game while new growth belongs to the new game
 
 #### Scenario: Same game across different sources
 - **WHEN** the same local game has playtime from PSN and Xbox
@@ -57,7 +65,7 @@ The system SHALL track playtime by stable provider counter identity `(profileUse
 - **THEN** each alias keeps its own checkpoint and only newly observed increments enter the logical stream once
 
 ### Requirement: Mapping and platform changes do not create period playtime
-The system SHALL persist history as the cumulative attributed total of each local series `(profileUserId, gameId, source, platformId)` without adding a second trusted-seconds column. Stream growth SHALL produce a delta row whose total equals the series' last attributed history total plus the sum of stream deltas; zero-delta observations, mapping jumps, consolidation, corrections down, and removed streams SHALL NOT write a delta row. When a known stream arrives at a new local series with real growth, persistence SHALL write a zero baseline row followed by the delta row in the same observation so first-observation spreading cannot see the old lifetime. Stream state SHALL update on corrections down without negative period values, and retained/removed streams SHALL NOT recreate false growth if they return. Legacy history rows SHALL remain readable without automatic regeneration.
+The system SHALL persist history as the cumulative attributed total of each local series `(profileUserId, gameId, source, platformId)` without adding a second trusted-seconds column. Stream growth SHALL produce a delta row whose total equals the series' last attributed history total plus the sum of stream deltas; zero-delta observations, mapping jumps, consolidation, corrections down, and removed streams SHALL NOT write a delta row. When a known stream arrives at a new local series with real growth, persistence SHALL write a zero baseline row followed by the delta row in the same observation so first-observation spreading cannot see the old lifetime. A desktop history series moved by a rematch under Provider stream identity and aliases is the same series at its new key, so growth in the same observation SHALL append to the moved series instead. Stream state SHALL update on corrections down without negative period values, and retained/removed streams SHALL NOT recreate false growth if they return. Legacy history rows SHALL remain readable without automatic regeneration.
 
 #### Scenario: Mapping change into a game with history
 - **WHEN** an external title starts mapping into a local game that already has history
@@ -65,7 +73,7 @@ The system SHALL persist history as the cumulative attributed total of each loca
 
 #### Scenario: Known stream moves to another platform or game with real growth
 - **WHEN** a stream already seen on another platform/game reports a new total with a positive increment
-- **THEN** the new local series records a zero baseline row and a delta row for the real increment, while the old series keeps its past history and loses only its current projection row
+- **THEN** the new local series records a zero baseline row and a delta row for the real increment, while the old series keeps its past history and loses only its current projection row, except a moved desktop history series which appends the delta to its moved rows
 
 #### Scenario: Zero-delta platform move
 - **WHEN** a known stream changes platform with the same total
@@ -199,7 +207,7 @@ GameNode Desktop and RetroAchievements both measure an emulated game. For the sa
 - **THEN** the RetroAchievements total is current again, and the period gets no time
 
 ### Requirement: Playtime measured by GameNode Desktop
-The system SHALL accept playtime that GameNode Desktop measured itself under the source `desktop`, through an authenticated `PUT /v1/playtime/desktop` with one opaque device id and 1 to 100 counters. Each counter SHALL have an opaque key, a game, a platform, a lifetime total and optional played dates. Every pair of device and key SHALL be its own additive stream, so devices and local copies of one game add up. A request SHALL change only the counters it names and SHALL answer for each counter, so one unknown game does not refuse the others. A total of zero SHALL withdraw the counter from the current total without a negative or later invented period value. Writes of one user SHALL be serialized. `GET /v1/playtime/desktop` SHALL return only the counters of the signed-in user.
+The system SHALL accept playtime that GameNode Desktop measured itself under the source `desktop`, through an authenticated `PUT /v1/playtime/desktop` with one opaque device id and 1 to 100 counters. Each counter SHALL have an opaque key, a game, a platform, a lifetime total and optional played dates. Every pair of device and key SHALL be its own additive stream, so devices and local copies of one game add up. A request SHALL change only the counters it names and SHALL answer for each counter, so one unknown game does not refuse the others. A total of zero SHALL withdraw the counter from the current total without a negative or later invented period value. Writes of one user SHALL be serialized. `GET /v1/playtime/desktop` SHALL return only the counters of the signed-in user. A desktop counter rematched to another game or platform SHALL move its history with it only under the desktop rematch conditions of Provider stream identity and aliases; otherwise the history stays where it was.
 
 #### Scenario: Two installations
 - **WHEN** two devices of one user report 1,000 and 500 seconds for the same game and the first then reports 1,200
@@ -210,8 +218,9 @@ The system SHALL accept playtime that GameNode Desktop measured itself under the
 - **THEN** no total changes and no history observation is created
 
 #### Scenario: New match
-- **WHEN** a counter arrives with another game and the same total
-- **THEN** its time moves to that game, the other devices' time stays, and no period playtime is created
+- **WHEN** a counter arrives with another game and the same total and the desktop rematch conditions of Provider stream identity and aliases hold
+- **THEN** its time and history move to that game, the other devices' time stays, and no new period playtime is created
+- **AND** when any desktop rematch condition fails, the history stays on the old game
 
 #### Scenario: Withdrawn counter
 - **WHEN** the only counter of a game is sent with a total of zero

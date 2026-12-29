@@ -12,6 +12,7 @@ import {
 import { createBaselineTables } from "../../test/baseline-schema";
 import { AddPlaytimeHistoryProfilePeriod1795200000000 } from "../migrations/1795200000000-AddPlaytimeHistoryProfilePeriod";
 import { AddPlaytimeStreamState1800500000000 } from "../migrations/1800500000000-AddPlaytimeStreamState";
+import { AddPlaytimeHistoryObservedGame1802100000000 } from "../migrations/1802100000000-AddPlaytimeHistoryObservedGame";
 import { setCacheManager } from "../utils/cacheable";
 import { UserPlaytime } from "./entity/user-playtime.entity";
 import { UserPlaytimeHistory } from "./entity/user-playtime-history.entity";
@@ -88,6 +89,7 @@ describe("First-observation playtime estimates on disposable MySQL", () => {
         try {
             await new AddPlaytimeHistoryProfilePeriod1795200000000().up(runner);
             await new AddPlaytimeStreamState1800500000000().up(runner);
+            await new AddPlaytimeHistoryObservedGame1802100000000().up(runner);
         } finally {
             await runner.release();
         }

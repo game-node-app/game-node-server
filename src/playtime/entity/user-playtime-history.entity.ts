@@ -1,4 +1,4 @@
-import { Entity, Index } from "typeorm";
+import { Column, Entity, Index } from "typeorm";
 import { UserPlaytimeBase } from "./user-playtime-base.entity";
 
 @Entity()
@@ -19,4 +19,8 @@ import { UserPlaytimeBase } from "./user-playtime-base.entity";
     "id",
 ])
 @Index("IDX_playtime_history_profile_period", ["profileUserId", "createdAt"])
-export class UserPlaytimeHistory extends UserPlaytimeBase {}
+export class UserPlaytimeHistory extends UserPlaytimeBase {
+    // No FK: a removed game must not block; the value is only compared.
+    @Column({ type: "bigint", nullable: true, default: null })
+    observedGameId: number | null;
+}

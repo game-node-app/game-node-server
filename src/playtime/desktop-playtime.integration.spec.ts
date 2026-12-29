@@ -13,6 +13,7 @@ import {
 import { createBaselineTables } from "../../test/baseline-schema";
 import { setCacheManager } from "../utils/cacheable";
 import { AddPlaytimeStreamState1800500000000 } from "../migrations/1800500000000-AddPlaytimeStreamState";
+import { AddPlaytimeHistoryObservedGame1802100000000 } from "../migrations/1802100000000-AddPlaytimeHistoryObservedGame";
 import { DesktopPlaytimeService } from "./desktop-playtime.service";
 import { UserPlaytime } from "./entity/user-playtime.entity";
 import { UserPlaytimeHistory } from "./entity/user-playtime-history.entity";
@@ -74,6 +75,7 @@ describe("desktop playtime on disposable MySQL", () => {
         const runner = source.createQueryRunner();
         try {
             await new AddPlaytimeStreamState1800500000000().up(runner);
+            await new AddPlaytimeHistoryObservedGame1802100000000().up(runner);
             await runner.query("SET FOREIGN_KEY_CHECKS = 0");
             await runner.query("SET SESSION sql_mode = ''");
             for (const id of [GAME, OTHER_GAME])
@@ -144,6 +146,18 @@ describe("desktop playtime on disposable MySQL", () => {
         );
     const historyRows = (userId: string) =>
         historyRepository.countBy({ profileUserId: userId });
+    const historySnapshot = async (userId: string) =>
+        (await historyRepository.findBy({ profileUserId: userId }))
+            .map((row) => [
+                row.id,
+                row.source,
+                Number(row.gameId),
+                Number(row.platformId),
+                row.totalPlaytimeSeconds,
+                row.createdAt.getTime(),
+                row.updatedAt.getTime(),
+            ])
+            .sort((a, b) => Number(a[0]) - Number(b[0]));
 
     it("adds up two devices and leaves the device that did not write alone", async () => {
         const userId = await newUser();
@@ -214,6 +228,410 @@ describe("desktop playtime on disposable MySQL", () => {
         expect(await totals(userId)).toEqual({ "desktop:101:6": 1500 });
     });
 
+    it("moves desktop history with its counter to another game", async () => {
+        const userId = await newUser();
+        await send(userId, LAPTOP, counter("a", 1000));
+        const before = await historyRepository.findBy({
+            profileUserId: userId,
+        });
+        expect(before).toHaveLength(1);
+        await send(userId, LAPTOP, counter("a", 1000, OTHER_GAME));
+        const after = await historyRepository.findBy({ profileUserId: userId });
+        expect(after).toHaveLength(before.length);
+        expect(
+            after.map((row) => [
+                Number(row.gameId),
+                Number(row.platformId),
+                row.totalPlaytimeSeconds,
+                row.createdAt.getTime(),
+            ]),
+        ).toEqual([
+            [
+                OTHER_GAME,
+                PC,
+                before[0].totalPlaytimeSeconds,
+                before[0].createdAt.getTime(),
+            ],
+        ]);
+        const rows = await history.getTotalPlaytimeForPeriod({
+            userId,
+            startDate: new Date(Date.now() - 2 * DAY),
+            endDate: new Date(Date.now() + 1000),
+        });
+        expect(
+            rows.map((row) => [row.gameId, row.totalPlaytimeInPeriodSeconds]),
+        ).toEqual([[OTHER_GAME, 1000]]);
+        const current = await currentRepository.findOneByOrFail({
+            profileUserId: userId,
+        });
+        expect(current.recentPlaytimeSeconds).toBe(1000);
+    });
+
+    it("adds growth to the moved desktop history", async () => {
+        const userId = await newUser();
+        await send(userId, LAPTOP, counter("a", 1000));
+        await send(userId, LAPTOP, counter("a", 1300, OTHER_GAME));
+        const rows = await history.getTotalPlaytimeForPeriod({
+            userId,
+            startDate: new Date(Date.now() - 2 * DAY),
+            endDate: new Date(Date.now() + 1000),
+        });
+        expect(
+            rows.map((row) => [row.gameId, row.totalPlaytimeInPeriodSeconds]),
+        ).toEqual([[OTHER_GAME, 1300]]);
+    });
+
+    it("keeps same-request growth on the new game's side of a move", async () => {
+        const userId = await newUser();
+        await send(userId, LAPTOP, counter("a", 1000));
+        await send(userId, LAPTOP, counter("a", 1300));
+        await send(userId, LAPTOP, counter("a", 1500, OTHER_GAME));
+        const rows = await historyRepository.findBy({ profileUserId: userId });
+        expect(
+            rows
+                .map((row) => [
+                    Number(row.gameId),
+                    row.observedGameId === null
+                        ? null
+                        : Number(row.observedGameId),
+                    row.totalPlaytimeSeconds,
+                ])
+                .sort((a, b) => Number(a[2]) - Number(b[2])),
+        ).toEqual([
+            [OTHER_GAME, GAME, 1000],
+            [OTHER_GAME, GAME, 1300],
+            [OTHER_GAME, null, 1500],
+        ]);
+        const start = new Date(Date.now() - 2 * DAY);
+        const end = new Date(Date.now() + 1000);
+        const defaultTotals = await history.getTotalPlaytimeForPeriod(
+            { userId, startDate: start, endDate: end },
+            { excludeInitialObservations: true },
+        );
+        expect(
+            defaultTotals.map((row) => [
+                row.gameId,
+                row.totalPlaytimeInPeriodSeconds,
+            ]),
+        ).toEqual([[OTHER_GAME, 500]]);
+        const observedTotals = await history.getTotalPlaytimeForPeriod(
+            { userId, startDate: start, endDate: end },
+            { excludeInitialObservations: true, byObservedGame: true },
+        );
+        expect(
+            observedTotals
+                .map((row) => [row.gameId, row.totalPlaytimeInPeriodSeconds])
+                .sort((a, b) => Number(a[0]) - Number(b[0])),
+        ).toEqual([
+            [GAME, 300],
+            [OTHER_GAME, 200],
+        ]);
+    });
+
+    it("moves desktop history back when the counter returns", async () => {
+        const userId = await newUser();
+        await send(userId, LAPTOP, counter("a", 1000));
+        await send(userId, LAPTOP, counter("a", 1000, OTHER_GAME));
+        await send(userId, LAPTOP, counter("a", 1000));
+        expect(await historyRows(userId)).toBe(1);
+        const rows = await history.getTotalPlaytimeForPeriod({
+            userId,
+            startDate: new Date(Date.now() - 2 * DAY),
+            endDate: new Date(Date.now() + 1000),
+        });
+        expect(
+            rows.map((row) => [row.gameId, row.totalPlaytimeInPeriodSeconds]),
+        ).toEqual([[GAME, 1000]]);
+    });
+
+    it("moves desktop history only when the old game has no stream left", async () => {
+        const userId = await newUser();
+        await send(userId, LAPTOP, counter("a", 1000));
+        await send(userId, TOWER, counter("a", 500));
+        await send(userId, LAPTOP, counter("a", 1000, OTHER_GAME));
+        let rows = await historyRepository.findBy({
+            profileUserId: userId,
+        });
+        expect(
+            rows.map((row) => [
+                Number(row.gameId),
+                Number(row.platformId),
+                row.totalPlaytimeSeconds,
+            ]),
+        ).toEqual([[GAME, PC, 1000]]);
+        let period = await history.getTotalPlaytimeForPeriod({
+            userId,
+            startDate: new Date(Date.now() - 2 * DAY),
+            endDate: new Date(Date.now() + 1000),
+        });
+        expect(
+            period.map((row) => [
+                row.gameId,
+                row.platformId,
+                row.totalPlaytimeInPeriodSeconds,
+            ]),
+        ).toEqual([[GAME, PC, 1000]]);
+        await send(userId, TOWER, counter("a", 500, OTHER_GAME));
+        rows = await historyRepository.findBy({ profileUserId: userId });
+        expect(
+            rows.map((row) => [
+                Number(row.gameId),
+                Number(row.platformId),
+                row.totalPlaytimeSeconds,
+            ]),
+        ).toEqual([[OTHER_GAME, PC, 1000]]);
+        period = await history.getTotalPlaytimeForPeriod({
+            userId,
+            startDate: new Date(Date.now() - 2 * DAY),
+            endDate: new Date(Date.now() + 1000),
+        });
+        expect(
+            period.map((row) => [
+                row.gameId,
+                row.platformId,
+                row.totalPlaytimeInPeriodSeconds,
+            ]),
+        ).toEqual([[OTHER_GAME, PC, 1000]]);
+        expect(await totals(userId)).toEqual({ "desktop:101:6": 1500 });
+    });
+
+    it("does not move desktop history into a game that has it", async () => {
+        const userId = await newUser();
+        await send(
+            userId,
+            LAPTOP,
+            counter("a", 1000),
+            counter("b", 500, OTHER_GAME),
+        );
+        const before = await historyRepository.findBy({
+            profileUserId: userId,
+        });
+        expect(before).toHaveLength(2);
+        await send(userId, LAPTOP, counter("a", 1000, OTHER_GAME));
+        const after = await historyRepository.findBy({ profileUserId: userId });
+        expect(
+            after.map((row) => [Number(row.gameId), row.totalPlaytimeSeconds]),
+        ).toEqual(
+            before.map((row) => [Number(row.gameId), row.totalPlaytimeSeconds]),
+        );
+    });
+
+    it("moves desktop history on a platform change of one user only", async () => {
+        const userId = await newUser();
+        const other = await newUser();
+        await send(userId, LAPTOP, counter("a", 1000, GAME, PC));
+        await send(other, LAPTOP, counter("a", 1000, GAME, PC));
+        await send(userId, LAPTOP, counter("a", 1000, GAME, LINUX));
+        const rows = await historyRepository.findBy({ profileUserId: userId });
+        expect(rows.map((row) => Number(row.platformId))).toEqual([LINUX]);
+        const otherRows = await historyRepository.findBy({
+            profileUserId: other,
+        });
+        expect(otherRows.map((row) => Number(row.platformId))).toEqual([PC]);
+        const period = await history.getTotalPlaytimeForPeriod({
+            userId,
+            platformId: LINUX,
+            startDate: new Date(Date.now() - 2 * DAY),
+            endDate: new Date(Date.now() + 1000),
+        });
+        expect(
+            period.map((row) => [
+                row.gameId,
+                row.platformId,
+                row.totalPlaytimeInPeriodSeconds,
+            ]),
+        ).toEqual([[GAME, LINUX, 1000]]);
+    });
+
+    it("moves only the first desktop history when two old games share a new one", async () => {
+        const userId = await newUser();
+        await send(
+            userId,
+            LAPTOP,
+            counter("a", 1000, GAME, PC),
+            counter("b", 500, GAME, LINUX),
+        );
+        await send(
+            userId,
+            LAPTOP,
+            counter("a", 1000, OTHER_GAME, PC),
+            counter("b", 500, OTHER_GAME, PC),
+        );
+        const rows = await historyRepository.findBy({ profileUserId: userId });
+        expect(
+            rows
+                .map((row) => [
+                    Number(row.gameId),
+                    Number(row.platformId),
+                    row.totalPlaytimeSeconds,
+                ])
+                .sort((a, b) => Number(a[0]) - Number(b[0])),
+        ).toEqual([
+            [GAME, LINUX, 500],
+            [OTHER_GAME, PC, 1000],
+        ]);
+        const period = await history.getTotalPlaytimeForPeriod({
+            userId,
+            startDate: new Date(Date.now() - 2 * DAY),
+            endDate: new Date(Date.now() + 1000),
+        });
+        expect(
+            period
+                .map((row) => [
+                    row.gameId,
+                    row.platformId,
+                    row.totalPlaytimeInPeriodSeconds,
+                ])
+                .sort((a, b) => Number(a[0]) - Number(b[0])),
+        ).toEqual([
+            [GAME, LINUX, 500],
+            [OTHER_GAME, PC, 1000],
+        ]);
+    });
+
+    it("keeps desktop history when two counters swap games in one request", async () => {
+        const userId = await newUser();
+        await send(
+            userId,
+            LAPTOP,
+            counter("a", 1000),
+            counter("b", 500, OTHER_GAME),
+        );
+        const before = await historySnapshot(userId);
+        expect(before).toHaveLength(2);
+        await send(
+            userId,
+            LAPTOP,
+            counter("a", 1000, OTHER_GAME),
+            counter("b", 500),
+        );
+        expect(await historySnapshot(userId)).toEqual(before);
+    });
+
+    it("keeps desktop history when counters of one game go to two games", async () => {
+        const userId = await newUser();
+        await send(userId, LAPTOP, counter("a", 1000), counter("b", 500));
+        const before = await historySnapshot(userId);
+        expect(before).toHaveLength(1);
+        await send(
+            userId,
+            LAPTOP,
+            counter("a", 1000, OTHER_GAME, PC),
+            counter("b", 500, OTHER_GAME, LINUX),
+        );
+        expect(await historySnapshot(userId)).toEqual(before);
+    });
+
+    it("keeps desktop history while another device holds a withdrawn counter", async () => {
+        const userId = await newUser();
+        await send(userId, LAPTOP, counter("a", 1000));
+        await send(userId, TOWER, counter("a", 500));
+        await send(userId, TOWER, counter("a", 0));
+        const before = await historySnapshot(userId);
+        expect(before).toHaveLength(1);
+        await send(userId, LAPTOP, counter("a", 1000, OTHER_GAME));
+        expect(await historySnapshot(userId)).toEqual(before);
+    });
+
+    it("moves corrected desktop history and adds later growth to the new game", async () => {
+        const userId = await newUser();
+        await send(userId, LAPTOP, counter("a", 1000));
+        await send(userId, LAPTOP, counter("a", 600));
+        await send(userId, LAPTOP, counter("a", 600, OTHER_GAME));
+        const moved = await historyRepository.findBy({
+            profileUserId: userId,
+        });
+        expect(
+            moved.map((row) => [
+                Number(row.gameId),
+                Number(row.platformId),
+                row.totalPlaytimeSeconds,
+            ]),
+        ).toEqual([[OTHER_GAME, PC, 1000]]);
+        const periodBefore = await history.getTotalPlaytimeForPeriod({
+            userId,
+            startDate: new Date(Date.now() - 2 * DAY),
+            endDate: new Date(Date.now() + 1000),
+        });
+        const totalBefore = periodBefore.reduce(
+            (sum, row) => sum + row.totalPlaytimeInPeriodSeconds,
+            0,
+        );
+        expect(totalBefore).toBe(1000);
+        await send(userId, LAPTOP, counter("a", 700, OTHER_GAME));
+        const rows = await historyRepository.findBy({ profileUserId: userId });
+        expect(
+            rows
+                .map((row) => [
+                    Number(row.gameId),
+                    Number(row.platformId),
+                    row.totalPlaytimeSeconds,
+                ])
+                .sort((a, b) => Number(a[2]) - Number(b[2])),
+        ).toEqual([
+            [OTHER_GAME, PC, 1000],
+            [OTHER_GAME, PC, 1100],
+        ]);
+        const periodAfter = await history.getTotalPlaytimeForPeriod({
+            userId,
+            startDate: new Date(Date.now() - 2 * DAY),
+            endDate: new Date(Date.now() + 1000),
+        });
+        const totalAfter = periodAfter.reduce(
+            (sum, row) => sum + row.totalPlaytimeInPeriodSeconds,
+            0,
+        );
+        expect(totalAfter - totalBefore).toBe(100);
+    });
+
+    it("keeps history when a store stream changes game", async () => {
+        const userId = await newUser();
+        const changed = new Date(Date.now() - DAY / 4);
+        const importSteam = (gameId: number) =>
+            playtimes.saveImported(
+                [
+                    {
+                        profileUserId: userId,
+                        source: UserPlaytimeSource.STEAM,
+                        gameId,
+                        platformId: PC,
+                        totalPlaytimeSeconds: 1000,
+                        firstPlayedDate: changed,
+                        lastPlayedDate: changed,
+                        recentPlaytimeSeconds: undefined,
+                        totalPlayCount: 0,
+                        streams: [
+                            {
+                                streamKey: "steam-1",
+                                gameId,
+                                platformId: PC,
+                                totalPlaytimeSeconds: 1000,
+                                firstPlayedDate: changed,
+                                lastPlayedDate: changed,
+                                aliases: [
+                                    {
+                                        aliasKey: "steam-1",
+                                        platformId: PC,
+                                        totalPlaytimeSeconds: 1000,
+                                        firstPlayedDate: changed,
+                                        lastPlayedDate: changed,
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+                new Map(),
+            );
+        await importSteam(GAME);
+        expect(await historyRows(userId)).toBe(1);
+        await importSteam(OTHER_GAME);
+        const rows = await historyRepository.findBy({ profileUserId: userId });
+        expect(rows.map((row) => [row.source, Number(row.gameId)])).toEqual([
+            [UserPlaytimeSource.STEAM, GAME],
+        ]);
+    });
+
     it("withdraws a counter and takes it back without new play time", async () => {
         const userId = await newUser();
         await send(userId, LAPTOP, counter("a", 1000));
@@ -243,8 +661,8 @@ describe("desktop playtime on disposable MySQL", () => {
             startDate: new Date(Date.now() - DAY),
             endDate: new Date(),
         });
-        // The only estimate is game A's own first observation.
-        expect(rows.map((row) => row.gameId)).toEqual([GAME]);
+        // Its history moved with the counter, so the estimate is of the new game.
+        expect(rows.map((row) => Number(row.gameId))).toEqual([OTHER_GAME]);
     });
 
     it("refuses a series total above the stored limit and changes nothing", async () => {
@@ -341,6 +759,7 @@ describe("desktop playtime on disposable MySQL", () => {
             userId: string,
             totalPlaytimeSeconds: number,
             platformId = PC,
+            gameId = GAME,
         ) => {
             const values = {
                 platformId,
@@ -352,7 +771,7 @@ describe("desktop playtime on disposable MySQL", () => {
                     {
                         profileUserId: userId,
                         source: RETRO,
-                        gameId: GAME,
+                        gameId,
                         firstPlayedDate: undefined,
                         recentPlaytimeSeconds: undefined,
                         totalPlayCount: 0,
@@ -360,14 +779,14 @@ describe("desktop playtime on disposable MySQL", () => {
                         streams: [
                             {
                                 streamKey: `1:${platformId}`,
-                                gameId: GAME,
+                                gameId,
                                 ...values,
                                 aliases: [{ aliasKey: "1", ...values }],
                             },
                         ],
                     },
                 ],
-                await playtimes.findForImport(userId, RETRO, [GAME]),
+                await playtimes.findForImport(userId, RETRO, [gameId]),
             );
         };
         const inPeriod = async (userId: string) =>
@@ -488,6 +907,97 @@ describe("desktop playtime on disposable MySQL", () => {
                 await playtimes.findLastPlayedByStreams(userId, RETRO)
             ).get(`${GAME}:${PC}`);
             expect(row.lastPlayedDate).toEqual(seen!);
+        });
+
+        it("does not move desktop history next to a twin", async () => {
+            const oldTwin = await newUser();
+            await send(oldTwin, LAPTOP, counter("a", 1000));
+            await retro(oldTwin, 500);
+            await send(oldTwin, LAPTOP, counter("a", 1000, OTHER_GAME));
+            expect(
+                (
+                    await historyRepository.findBy({
+                        profileUserId: oldTwin,
+                    })
+                ).map((row) => [row.source, Number(row.gameId)]),
+            ).toEqual([[UserPlaytimeSource.DESKTOP, GAME]]);
+            const oldTwinPeriod = await history.getTotalPlaytimeForPeriod({
+                userId: oldTwin,
+                startDate: new Date(Date.now() - 2 * DAY),
+                endDate: new Date(Date.now() + 1000),
+            });
+            expect(
+                oldTwinPeriod
+                    .filter((row) => row.totalPlaytimeInPeriodSeconds > 0)
+                    .map((row) => [
+                        row.gameId,
+                        row.totalPlaytimeInPeriodSeconds,
+                    ]),
+            ).toEqual([[GAME, 1000]]);
+
+            const newTwin = await newUser();
+            await send(newTwin, LAPTOP, counter("a", 1000));
+            await retro(newTwin, 500, PC, OTHER_GAME);
+            await send(newTwin, LAPTOP, counter("a", 1000, OTHER_GAME));
+            expect(
+                (
+                    await historyRepository.findBy({
+                        profileUserId: newTwin,
+                    })
+                )
+                    .map((row) => [row.source, Number(row.gameId)])
+                    .sort(),
+            ).toEqual(
+                [
+                    [UserPlaytimeSource.DESKTOP, GAME],
+                    [UserPlaytimeSource.RETROACHIEVEMENTS, OTHER_GAME],
+                ].sort(),
+            );
+            const newTwinPeriod = await history.getTotalPlaytimeForPeriod({
+                userId: newTwin,
+                startDate: new Date(Date.now() - 2 * DAY),
+                endDate: new Date(Date.now() + 1000),
+            });
+            expect(
+                newTwinPeriod
+                    .filter((row) => row.totalPlaytimeInPeriodSeconds > 0)
+                    .map((row) => [
+                        row.gameId,
+                        row.totalPlaytimeInPeriodSeconds,
+                    ]),
+            ).toEqual([[GAME, 1000]]);
+        });
+
+        it("moves desktop history when RetroAchievements has zero time at the new game", async () => {
+            const userId = await newUser();
+            await send(userId, LAPTOP, counter("a", 1000));
+            await retro(userId, 0, PC, OTHER_GAME);
+            await send(userId, LAPTOP, counter("a", 1000, OTHER_GAME));
+            const rows = await historyRepository.findBy({
+                profileUserId: userId,
+            });
+            expect(
+                rows
+                    .filter((row) => row.source === UserPlaytimeSource.DESKTOP)
+                    .map((row) => [
+                        Number(row.gameId),
+                        row.totalPlaytimeSeconds,
+                    ]),
+            ).toEqual([[OTHER_GAME, 1000]]);
+            const period = await history.getTotalPlaytimeForPeriod({
+                userId,
+                startDate: new Date(Date.now() - 2 * DAY),
+                endDate: new Date(Date.now() + 1000),
+            });
+            expect(
+                period
+                    .filter((row) => row.totalPlaytimeInPeriodSeconds > 0)
+                    .map((row) => [
+                        row.source,
+                        row.gameId,
+                        row.totalPlaytimeInPeriodSeconds,
+                    ]),
+            ).toEqual([[UserPlaytimeSource.DESKTOP, OTHER_GAME, 1000]]);
         });
 
         it("keeps the larger one of a total that was sent by hand", async () => {

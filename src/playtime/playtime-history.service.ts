@@ -142,6 +142,8 @@ export interface PlaytimePeriodOptions {
      * so a first lifetime import from Steam/PSN/Xbox contributes zero.
      */
     excludeInitialObservations?: boolean;
+    /** Group increments by the game each row was recorded for, not its present `gameId`. */
+    byObservedGame?: boolean;
     /** Group daily deltas by America/Sao_Paulo dates instead of UTC ones. */
     saoPauloDays?: boolean;
 }
@@ -210,14 +212,17 @@ export class PlaytimeHistoryService {
         return Number(rows[0]?.total ?? 0);
     }
 
-    private previousPlaytimeSubQuery(qb: SelectQueryBuilder<any>) {
+    private previousPlaytimeSubQuery(
+        qb: SelectQueryBuilder<any>,
+        gameColumn: string,
+    ) {
         return qb
             .subQuery()
             .select("previous.totalPlaytimeSeconds")
             .from(UserPlaytimeHistory, "previous")
             .useIndex("IDX_playtime_observation_previous")
             .where("previous.profileUserId = ph.profileUserId")
-            .andWhere("previous.gameId = ph.gameId")
+            .andWhere(`previous.gameId = ${gameColumn}`)
             .andWhere("previous.source = ph.source")
             .andWhere("previous.platformId = ph.platformId")
             .andWhere("previous.createdAt <= ph.createdAt")
@@ -239,8 +244,15 @@ export class PlaytimeHistoryService {
         startDate: Date,
         endDate: Date,
         filters: { source?: UserPlaytimeSource; platformId?: number } = {},
+        byObservedGame = false,
     ) {
         const qb = this.playtimeHistoryRepository.manager.createQueryBuilder();
+        const gameSelect = byObservedGame
+            ? [
+                  "COALESCE(observation.observedGameId, observation.gameId) AS gameId",
+                  "observation.gameId AS seriesGameId",
+              ]
+            : ["observation.gameId AS gameId"];
         // One window pass inside the period; the per-row subquery then runs only for each key's
         // first observation (~450 ms -> ~75 ms for a profile with 5.5k observations in a year).
         const observations = qb
@@ -248,7 +260,7 @@ export class PlaytimeHistoryService {
             .select([
                 "observation.id AS id",
                 "observation.profileUserId AS profileUserId",
-                "observation.gameId AS gameId",
+                ...gameSelect,
                 "observation.source AS source",
                 "observation.platformId AS platformId",
                 "observation.createdAt AS createdAt",
@@ -272,7 +284,10 @@ export class PlaytimeHistoryService {
             });
         }
         qb.from(observations.getQuery(), "ph");
-        const previous = `COALESCE(ph.windowPrevious, ${this.previousPlaytimeSubQuery(qb)})`;
+        const previous = `COALESCE(ph.windowPrevious, ${this.previousPlaytimeSubQuery(
+            qb,
+            byObservedGame ? "ph.seriesGameId" : "ph.gameId",
+        )})`;
         return { qb, previous };
     }
 
@@ -286,6 +301,7 @@ export class PlaytimeHistoryService {
             startDate,
             endDate,
             { source, platformId },
+            options.byObservedGame,
         );
 
         qb.select("ph.gameId", "gameId")
@@ -306,7 +322,7 @@ export class PlaytimeHistoryService {
             // First observations are initial lifetime imports, which this mode never counts.
             options.excludeInitialObservations
                 ? Promise.resolve<FirstObservation[]>([])
-                : this.getFirstObservations(dto),
+                : this.getFirstObservations(dto, options.byObservedGame),
         ]);
         const merged = new Map<string, PlaytimeInPeriod>();
         for (const total of totals) {
@@ -360,6 +376,7 @@ export class PlaytimeHistoryService {
      */
     private async getFirstObservations(
         dto: GetTotalPlaytimePeriodDto,
+        byObservedGame = false,
     ): Promise<FirstObservation[]> {
         const { userId, source, platformId, startDate, endDate } = dto;
         const steamEndDate = new Date(
@@ -382,7 +399,11 @@ export class PlaytimeHistoryService {
             Array<Omit<FirstObservation, "previousSyncAt">>
         >(
             `SELECT
-                ph.gameId AS gameId,
+                ${
+                    byObservedGame
+                        ? "COALESCE(ph.observedGameId, ph.gameId)"
+                        : "ph.gameId"
+                } AS gameId,
                 ph.source AS source,
                 ph.platformId AS platformId,
                 ph.createdAt AS observedAt,
@@ -524,7 +545,13 @@ export class PlaytimeHistoryService {
         end: Date,
         options: PlaytimePeriodOptions = {},
     ): Promise<DailyPlaytime[]> {
-        const { qb, previous } = this.periodObservations(userId, start, end);
+        const { qb, previous } = this.periodObservations(
+            userId,
+            start,
+            end,
+            {},
+            options.byObservedGame,
+        );
         // Fixed UTC-3 offset, matching DAILY_TIME_ZONE's shortcut.
         const dayExpression = options.saoPauloDays
             ? "DATE_FORMAT(CONVERT_TZ(ph.createdAt, '+00:00', '-03:00'), '%Y-%m-%d')"
@@ -551,6 +578,43 @@ export class PlaytimeHistoryService {
             platformId: Number(row.platformId),
             seconds: Number(row.seconds),
         }));
+    }
+
+    /** Whether a local series of this source already has observations. */
+    public async hasSeries(
+        userId: string,
+        source: UserPlaytimeSource,
+        key: { gameId: number; platformId: number },
+    ) {
+        return await this.playtimeHistoryRepository.existsBy({
+            profileUserId: userId,
+            source,
+            gameId: key.gameId,
+            platformId: key.platformId,
+        });
+    }
+
+    /** Rewrites the observations of one local series to another local key. */
+    public async moveSeries(
+        userId: string,
+        source: UserPlaytimeSource,
+        from: { gameId: number; platformId: number },
+        to: { gameId: number; platformId: number },
+    ) {
+        await this.playtimeHistoryRepository.update(
+            {
+                profileUserId: userId,
+                source,
+                gameId: from.gameId,
+                platformId: from.platformId,
+            },
+            {
+                gameId: to.gameId,
+                platformId: to.platformId,
+                observedGameId: () =>
+                    `COALESCE(observedGameId, ${Number(from.gameId)})`,
+            },
+        );
     }
 
     public async save(playtime: CreateUserPlaytimeDto, observedAt: Date) {

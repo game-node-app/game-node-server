@@ -7,7 +7,7 @@ Expands contract evaluation across ten objective types with explicit anti-spam r
 ## ADDED Requirements
 
 ### Requirement: Playtime contract evaluation (`log_playtime`)
-The contract evaluator SHALL evaluate `log_playtime` from positive incremental deltas in `user_playtime_history` inside `[acceptedAt, min(expiresAt, now)]`, counting total minutes played or distinct qualifying games with at least `minPlaytimeSecondsPerGame` delta seconds. Initial lifetime import observations without a prior baseline SHALL contribute zero progress.
+The contract evaluator SHALL evaluate `log_playtime` from positive incremental deltas in `user_playtime_history` inside `[acceptedAt, min(expiresAt, now)]`, counting total minutes played or distinct qualifying games with at least `minPlaytimeSecondsPerGame` delta seconds. Initial lifetime import observations without a prior baseline SHALL contribute zero progress. Both playtime evaluators SHALL attribute each delta to the game the observation row was recorded for (`observedGameId` when set, otherwise its current `gameId`), so moved desktop history does not credit the new game.
 
 #### Scenario: Backlog taste test tracks distinct games played for 45+ minutes
 - **WHEN** a user accepts `backlog_taste_test` (`targetCount: 2`, `minPlaytimeSecondsPerGame: 2700`) and logs 50 minutes on Game A and 30 minutes on Game B after `acceptedAt`
