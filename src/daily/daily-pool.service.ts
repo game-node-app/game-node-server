@@ -106,8 +106,9 @@ export class DailyPoolService {
     }
 
     /**
-     * Titles for a word search that is not the daily one: the practice pool, so
-     * games reserved as answers never show up.
+     * Titles for a word search that is not the daily one: the practice pool,
+     * which skips reserved answers. A daily word search reserves only its first
+     * word, so its other words can show up here.
      */
     async wordSearchCandidates(): Promise<
         { gameId: number; name: string; genre: string | null }[]

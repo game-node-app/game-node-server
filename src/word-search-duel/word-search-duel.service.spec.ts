@@ -1,4 +1,4 @@
-import { createMemoryDuelService } from "./duel-memory";
+import { createMemoryDuelService } from "../../test/word-search-duel/duel-memory";
 
 const titles = [
     "Hades",
@@ -14,6 +14,12 @@ const titles = [
 ].map((name, index) => ({ gameId: index + 1, name, genre: "Indie" }));
 
 describe("word search duel service", () => {
+    const at = (time: number) => jest.spyOn(Date, "now").mockReturnValue(time);
+
+    afterEach(() => {
+        jest.restoreAllMocks();
+    });
+
     it("takes a duel from invite to running match", async () => {
         const service = createMemoryDuelService(titles);
         const { id } = await service.create("host");
@@ -52,6 +58,30 @@ describe("word search duel service", () => {
         ]);
     });
 
+    it("keeps a walkover that a refused move found out", async () => {
+        const service = createMemoryDuelService(titles);
+        const { id } = await service.create("host");
+        await service.join(id, "guest");
+        await service.ready(id, "host");
+        await service.ready(id, "guest");
+        const start = Date.now();
+        // the host keeps polling; the guest is gone
+        for (let second = 5; second <= 14; second += 2) {
+            at(start + second * 1000);
+            await service.find(id, "host");
+        }
+        at(start + 16_000);
+        await expect(service.select(id, "host", [0, 1])).rejects.toThrow(
+            "closed",
+        );
+
+        expect(service.matchOf(id)).toMatchObject({
+            status: "finished",
+            winnerId: "host",
+            reason: "forfeit",
+        });
+    });
+
     it("keeps a player in one duel at a time", async () => {
         const service = createMemoryDuelService(titles);
         const first = await service.create("host");
@@ -74,7 +104,8 @@ describe("word search duel service", () => {
         await service.join(id, "guest");
         await service.ready(id, "host");
         await service.ready(id, "guest");
-        await new Promise((resolve) => setTimeout(resolve, 3100));
+        // past the countdown
+        at(Date.now() + 3100);
         const { words } = await service.find(id, "host");
 
         expect(words.filter((word) => word.coverUrl)).toHaveLength(3);

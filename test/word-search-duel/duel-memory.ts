@@ -3,9 +3,9 @@
  * without a database.
  */
 import type { DataSource } from "typeorm";
-import type { DailyPoolService } from "../daily/daily-pool.service";
-import { WordSearchDuel } from "./entity/word-search-duel.entity";
-import { WordSearchDuelService } from "./word-search-duel.service";
+import type { DailyPoolService } from "../../src/daily/daily-pool.service";
+import { WordSearchDuel } from "../../src/word-search-duel/entity/word-search-duel.entity";
+import { WordSearchDuelService } from "../../src/word-search-duel/word-search-duel.service";
 
 export const createMemoryDuelService = (
     titles: { gameId: number; name: string; genre: string | null }[],

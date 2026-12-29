@@ -351,6 +351,34 @@ describe("duel new cards", () => {
     });
 });
 
+describe("wrong lines", () => {
+    const WRONG = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+    const penaltyOf = (match: DuelMatch) => playerOf(match, HOST).penaltyUntil;
+
+    it("cost a wait that doubles, up to a limit", () => {
+        const match = started();
+        let now = 4000;
+        for (const wait of [2000, 4000, 8000, 8000]) {
+            select(match, HOST, WRONG, now);
+            expect(penaltyOf(match)).toBe(now + wait);
+            expect(codeOf(() => find(match, HOST, "easy", now + 100))).toBe(
+                "penalized",
+            );
+            now += wait;
+        }
+        // a word found starts the count again
+        find(match, HOST, "easy", now);
+        select(match, HOST, WRONG, now);
+        expect(penaltyOf(match)).toBe(now + 2000);
+    });
+
+    it("ignore slips shorter than a word", () => {
+        const match = started();
+        select(match, HOST, [0, 1], 4000);
+        expect(penaltyOf(match)).toBeUndefined();
+    });
+});
+
 describe("duel end", () => {
     it("goes to whoever finds all six first", () => {
         const match = started();

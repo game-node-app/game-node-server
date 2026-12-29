@@ -116,6 +116,8 @@ export const lineOf = (cells: number[], size: number) => {
 };
 
 export interface DuelCandidate {
+    /** Finds the cover: two games may share a title. */
+    gameId?: number;
     name: string;
     /** A-Z only, no longer than the grid's side. */
     letters: string;
@@ -124,6 +126,8 @@ export interface DuelCandidate {
 }
 
 export interface DuelWord {
+    /** Finds the cover: two games may share a title. */
+    gameId?: number;
     name: string;
     letters: string;
     coverUrl?: string;
@@ -286,7 +290,8 @@ export const buildDuelBoard = (
                 random,
             );
             const board = layOutBoard(
-                picked.map(({ name, letters, coverUrl }, index) => ({
+                picked.map(({ gameId, name, letters, coverUrl }, index) => ({
+                    gameId,
                     name,
                     letters,
                     coverUrl,

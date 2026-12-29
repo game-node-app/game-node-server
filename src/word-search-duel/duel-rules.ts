@@ -2,6 +2,7 @@
  * The rules of a word search duel, free of framework and storage: every function
  * changes the `DuelMatch` it receives, as of `now` (epoch milliseconds).
  */
+import { MIN_LETTERS } from "../daily/daily-word-search";
 import { layOutBoard, placementOf, shuffled } from "./duel-board";
 import type {
     DuelBoard,
@@ -102,6 +103,10 @@ export interface DuelPlayer {
     mirrored?: boolean;
     /** When the mirror last did. */
     reflectedAt?: number | null;
+    /** Wrong lines since the last word found. */
+    misses?: number;
+    /** No line is read before this. */
+    penaltyUntil?: number;
 }
 
 export type DuelStatus = "waiting" | "active" | "finished" | "cancelled";
@@ -127,11 +132,11 @@ export type DuelErrorCode =
     | "full"
     | "closed"
     | "not-started"
-    | "invalid-path"
     | "frozen"
     | "no-card"
     | "discard-first"
     | "cooling-down"
+    | "penalized"
     | "protected"
     | "no-hint"
     | "no-target"
@@ -280,7 +285,9 @@ export const tick = (
         )
             finish(match, viewer.userId, "forfeit", now);
     }
-    if (viewer && now - viewer.lastSeenAt >= HEARTBEAT_MS)
+    // An ended duel is read-only, however long its results stay open.
+    const open = match.status === "waiting" || match.status === "active";
+    if (open && viewer && now - viewer.lastSeenAt >= HEARTBEAT_MS)
         viewer.lastSeenAt = now;
 };
 
@@ -340,7 +347,14 @@ const draw = (player: DuelPlayer, level: DuelLevel, behind: boolean) => {
 const sameCells = (a: number[], b: number[]) =>
     a.length === b.length && a.every((value, index) => value === b[index]);
 
-/** A line that spells no word is ignored: hidden words can only be guessed. */
+/** The wait after a wrong line, doubling with each one in a row. */
+export const DUEL_MISS_MS = 2000;
+export const DUEL_MISS_MAX_MS = 8000;
+
+/**
+ * A line that spells no word costs a wait, or hidden words could be found by
+ * trying every line.
+ */
 export const select = (
     match: DuelMatch,
     userId: string,
@@ -351,14 +365,28 @@ export const select = (
     const effect = player.effect;
     if (effect?.card === "freeze" && now >= effect.from && now < effect.until)
         throw new DuelError("frozen");
+    if (now < (player.penaltyUntil ?? 0)) throw new DuelError("penalized");
     const reversed = [...path].reverse();
     const index = player.board.words.findIndex(
-        (word, i) =>
-            !player.found.includes(i) &&
-            (sameCells(word.cells, path) || sameCells(word.cells, reversed)),
+        (word) =>
+            sameCells(word.cells, path) || sameCells(word.cells, reversed),
     );
-    if (index === -1) return false;
+    if (index === -1) {
+        // Shorter than any word is a slip of the finger, not a guess.
+        if (path.length >= MIN_LETTERS) {
+            player.misses = (player.misses ?? 0) + 1;
+            player.penaltyUntil =
+                now +
+                Math.min(
+                    DUEL_MISS_MS * 2 ** (player.misses - 1),
+                    DUEL_MISS_MAX_MS,
+                );
+        }
+        return false;
+    }
+    if (player.found.includes(index)) return false;
 
+    player.misses = 0;
     player.found.push(index);
     player.lastFoundAt = now;
     if (player.found.length === player.board.words.length) {
@@ -544,6 +572,7 @@ export const viewOf = (match: DuelMatch, userId: string, now: number) => {
         blockedAt: isoOrNull(player?.blockedAt ?? null),
         mirrored: !!player?.mirrored,
         reflectedAt: isoOrNull(player?.reflectedAt ?? null),
+        penaltyUntil: isoOrNull(player?.penaltyUntil || null),
         winnerId: match.winnerId,
         reason: match.reason,
     };

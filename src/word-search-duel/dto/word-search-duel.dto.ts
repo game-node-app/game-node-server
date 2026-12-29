@@ -98,6 +98,8 @@ export class WordSearchDuelDto {
     blockedAt: string | null;
     mirrored: boolean;
     reflectedAt: string | null;
+    /** No line is read before this, after wrong ones. */
+    penaltyUntil: string | null;
     winnerId: string | null;
     reason: DuelReason | null;
 }

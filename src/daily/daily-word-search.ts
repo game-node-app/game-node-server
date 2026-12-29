@@ -64,7 +64,7 @@ export const WORD_SEARCH_LEVELS: Record<WordSearchDifficulty, WordSearchLevel> =
 
 export const WORD_SEARCH_MAX_SIZE = 8;
 export const WORD_SEARCH_MAX_WORDS = 6;
-const MIN_LETTERS = 4;
+export const MIN_LETTERS = 4;
 const MAX_LAYOUT_RETRIES = 60;
 const MAX_DRAW_RETRIES = 12;
 
