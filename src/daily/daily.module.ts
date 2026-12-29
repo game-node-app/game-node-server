@@ -34,6 +34,6 @@ import { GuildQueueModule } from "../guild/guild-queue/guild-queue.module";
         DailyRankingService,
     ],
     controllers: [DailyController],
-    exports: [DailyService, DailyRankingService],
+    exports: [DailyService, DailyRankingService, DailyPoolService],
 })
 export class DailyModule {}
