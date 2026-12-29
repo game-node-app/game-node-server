@@ -1162,7 +1162,7 @@ describe("posts with captures (MySQL 8.4)", () => {
                     limit: 20,
                     offset,
                 } as any);
-                seen.push(...page.data.map((group) => group.captures[0].id));
+                seen.push(...page.data.map((group) => group.captures.at(-1)!.id));
             }
             const byCursor: string[] = [];
             const pageSizes: number[] = [];
@@ -1174,7 +1174,7 @@ describe("posts with captures (MySQL 8.4)", () => {
                     cursor,
                 } as any);
                 byCursor.push(
-                    ...result.data.map((group) => group.captures[0].id),
+                    ...result.data.map((group) => group.captures.at(-1)!.id),
                 );
                 pageSizes.push(result.data.length);
                 cursor = result.nextCursor ?? undefined;

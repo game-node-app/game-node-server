@@ -369,7 +369,7 @@ describe("combined feed (MySQL 8.4)", () => {
                 ),
         )!;
         expect(burstGroup.captureGroup!.captures.map((capture) => capture.id)).toEqual(
-            burst.map((capture) => capture.id),
+            burst.map((capture) => capture.id).reverse(),
         );
         expect(burstGroup.captureGroup!.author.userId).toBe(authorC);
 
@@ -506,7 +506,12 @@ describe("combined feed (MySQL 8.4)", () => {
         expect(allPostIds).toContain(newestPost.id);
         expect(allPostIds).toContain(olderPost.id);
         // A burst larger than one group splits every 50 captures from its head; no id repeats.
-        const emittedCaptureIds = expectedCaptureIdsFromItems(walk.items);
+        // Groups come newest first, the captures inside each one oldest first.
+        const emittedCaptureIds = walk.items.flatMap((item) =>
+            (item.captureGroup?.captures ?? [])
+                .map((capture) => capture.id)
+                .reverse(),
+        );
         expect(emittedCaptureIds).toEqual(captures.map((capture) => capture.id));
         const groupSizes = walk.items
             .filter((item) => item.type === "captures")
@@ -614,8 +619,8 @@ describe("combined feed (MySQL 8.4)", () => {
                 ),
         )!;
         expect(groupItem.captureGroup!.captures.map((capture) => capture.id)).toEqual([
-            first.id,
             third.id,
+            first.id,
         ]);
         const postItem = result.items.find(
             (item) => item.type === "post" && item.post!.id === post.id,
