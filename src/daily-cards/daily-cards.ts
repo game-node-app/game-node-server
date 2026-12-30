@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import cards from "./cards.json";
+import retired from "./retired-cards.json";
 
 export const DAILY_CARDS_HAND_SIZE = 7;
 export const DAILY_CARDS_MAX_VOTES = 10;
@@ -10,8 +11,20 @@ export type CardPair = [number, number];
 export const promptIndex = (date: string, total: number) =>
     (Date.parse(`${date}T00:00:00Z`) / 86_400_000) % total;
 
-/** The day's prompt and the answers written for it. */
-export const roundOf = (date: string) =>
+const roundByCard = new Map(
+    [...retired.prompts, ...cards.prompts].flatMap((prompt) =>
+        prompt.answers.map((card) => [card.id, prompt] as const),
+    ),
+);
+
+/**
+ * The day's prompt and the answers written for it. A card already played that day decides the
+ * round, so a deck change never alters a round in progress or a closed one. Replaced prompts
+ * stay in retired-cards.json while their round can still be seen (today and yesterday), and
+ * answer ids are never reused.
+ */
+export const roundOf = (date: string, playedCardId?: number) =>
+    roundByCard.get(playedCardId as number) ??
     cards.prompts[promptIndex(date, cards.prompts.length)];
 
 /** Distinct answer ids for one player and day; stable, so nothing is stored until they play. */

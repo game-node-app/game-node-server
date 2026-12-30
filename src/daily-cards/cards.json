@@ -7,54 +7,54 @@
       "pt": "Sonic seria um bom jogo se ______.",
       "answers": [
         {
-          "id": 100,
+          "id": 10100,
           "en": "SEGA got honest and just sold the grief",
           "pt": "a SEGA fosse honesta e vendesse só o luto"
         },
         {
-          "id": 101,
+          "id": 10101,
           "en": "Tails took over the studio and fired his friend for underperforming",
           "pt": "o Tails assumisse o estúdio e demitisse o amigo por baixo desempenho"
         },
         {
-          "id": 102,
+          "id": 10102,
           "en": "its fans died of natural causes and took DeviantArt with them",
           "pt": "os fãs morressem de causas naturais e levassem o DeviantArt junto"
         },
         {
-          "id": 103,
+          "id": 10103,
           "en": "Tails admitted this isn't friendship, it's codependency",
           "pt": "o Tails parasse de fingir que isso é amizade e não dependência"
         },
         {
-          "id": 104,
-          "en": "Elon paid someone to beat it for him, then lied about it",
-          "pt": "o Elon pagasse alguém para zerar por ele e mentisse depois"
+          "id": 10104,
+          "en": "they stopped inventing a new edgy hedgehog every time sales drop",
+          "pt": "parassem de inventar um ouriço emo novo toda vez que a venda cai"
         },
         {
-          "id": 105,
+          "id": 10105,
           "en": "it came with an apology and antidepressants",
           "pt": "viesse com um pedido de desculpas e um antidepressivo"
         },
         {
-          "id": 106,
+          "id": 10106,
           "en": "the hedgehog got run over in level one and stayed there",
           "pt": "o ouriço fosse atropelado na primeira fase e ficasse lá"
         },
         {
-          "id": 107,
+          "id": 10107,
           "en": "AI could no longer generate a single drawing of that hedgehog",
           "pt": "a IA não conseguisse gerar mais nenhum desenho desse ouriço"
         },
         {
-          "id": 108,
+          "id": 10108,
           "en": "Dr. Eggman finally won and ended the suffering",
           "pt": "o Dr. Eggman vencesse de uma vez e encerrasse esse sofrimento"
         },
         {
-          "id": 109,
-          "en": "Yuji Naka got to trade the stock first",
-          "pt": "o Yuji Naka pudesse investir nas ações antes"
+          "id": 10109,
+          "en": "nobody had ever pitched a human princess kissing a blue rodent",
+          "pt": "ninguém nunca tivesse aprovado uma princesa humana beijando um roedor azul"
         }
       ]
     },
@@ -65,52 +65,52 @@
       "pt": "O PlayStation 5 não tem jogos por causa de ______.",
       "answers": [
         {
-          "id": 200,
+          "id": 10200,
           "en": "remastering The Last of Us until Joel begs to die again",
           "pt": "The Last of Us ser remasterizado até o Joel pedir para morrer de novo"
         },
         {
-          "id": 201,
-          "en": "Jim Ryan thinking players wanted a subscription for their suffering",
-          "pt": "o Jim Ryan achar que jogador queria pagar mensalidade até para sofrer"
+          "id": 10201,
+          "en": "a five-year obsession with live-service games nobody asked for",
+          "pt": "uma obsessão de cinco anos com jogos como serviço que ninguém pediu"
         },
         {
-          "id": 202,
-          "en": "Hermen Hulst mistaking the org chart for Fruit Ninja",
-          "pt": "o Hermen Hulst confundir o organograma com o Fruit Ninja"
+          "id": 10202,
+          "en": "Astro Bot throwing out its back from carrying the whole console",
+          "pt": "Astro Bot ter travado a coluna de tanto carregar o console sozinho"
         },
         {
-          "id": 203,
-          "en": "Sony spending $400 million to learn nobody wants it online",
-          "pt": "a Sony gastar 400 milhões para descobrir que ninguém te ama no multiplayer"
+          "id": 10203,
+          "en": "a hero shooter that lasted shorter than a carton of milk",
+          "pt": "um hero shooter que durou menos que uma caixa de leite aberta"
         },
         {
-          "id": 204,
-          "en": "Hermen Hulst playing Jenga with studios and families",
-          "pt": "o Hermen Hulst jogando jenga com estúdios e famílias"
+          "id": 10204,
+          "en": "every studio taking six years to animate one sad walk through tall grass",
+          "pt": "cada estúdio levar seis anos para animar uma caminhada triste no mato alto"
         },
         {
-          "id": 205,
-          "en": "Satya gently asking you to stop calling it \"slop\"",
-          "pt": "o Satya pedindo com carinho para você parar de chamar de \"slop\""
+          "id": 10205,
+          "en": "DualSense firmware updates eating the entire engineering budget",
+          "pt": "atualizações de firmware do DualSense consumindo todo o orçamento de engenharia"
         },
         {
-          "id": 206,
+          "id": 10206,
           "en": "Sony learning it can profit without making a single game",
           "pt": "a Sony descobrir que dá para lucrar sem fazer jogo nenhum"
         },
         {
-          "id": 207,
+          "id": 10207,
           "en": "Kratos being the only dad Sony still lets work",
           "pt": "o Kratos ser o único pai que a Sony ainda deixa trabalhar"
         },
         {
-          "id": 208,
-          "en": "making games gets in the way of reselling them",
-          "pt": "fazer jogo atrapalha o negócio de vender o mesmo jogo"
+          "id": 10208,
+          "en": "making games getting in the way of reselling them",
+          "pt": "fazer jogo atrapalhar o negócio de vender o mesmo jogo"
         },
         {
-          "id": 209,
+          "id": 10209,
           "en": "you, whining about remasters with three on the shelf",
           "pt": "você, que reclama de remaster com três deles na estante"
         }
@@ -123,54 +123,54 @@
       "pt": "O verdadeiro motivo de não existir Half-Life 3 é ______.",
       "answers": [
         {
-          "id": 300,
-          "en": "Gabe needing another yacht, and kids love opening cases",
-          "pt": "o Gabe precisar de mais um iate, e criança adora abrir caixa"
+          "id": 10300,
+          "en": "that nobody at Valve ever passed the workshop on counting past two",
+          "pt": "que ninguém na Valve passou no curso de contar depois do dois"
         },
         {
-          "id": 301,
+          "id": 10301,
           "en": "Epic paying for exclusivity and Gordon choosing the coma",
           "pt": "a Epic pagar por exclusividade e o Gordon preferir o coma"
         },
         {
-          "id": 302,
+          "id": 10302,
           "en": "GLaDOS running HR and productivity hitting zero",
           "pt": "a GLaDOS ter assumido o RH e a produtividade ter caído a zero"
         },
         {
-          "id": 303,
+          "id": 10303,
           "en": "Valve taking 30% of everything without standing up",
           "pt": "a Valve ganhar 30% de tudo sem precisar levantar da cadeira"
         },
         {
-          "id": 304,
+          "id": 10304,
           "en": "half the people asking have died, and Valve calls that progress",
-          "pt": "metade dos que pediam já morreu, e a Valve chama isso de fila andando"
+          "pt": "que metade dos que pediam já morreu, e a Valve chama isso de fila andando"
         },
         {
-          "id": 305,
-          "en": "Gabe learning your patience is free too",
-          "pt": "o Gabe descobrir que o silêncio de vocês também é de graça"
+          "id": 10305,
+          "en": "Gordon Freeman still refusing to say a single word in contract negotiations",
+          "pt": "o Gordon Freeman continuar se recusando a falar uma palavra na renegociação do contrato"
         },
         {
-          "id": 306,
-          "en": "waiting for Half-Life 3 is the only stable thing left in your life",
-          "pt": "esperar Half-Life 3 é a única coisa estável que sobrou na sua vida"
+          "id": 10306,
+          "en": "that waiting for Half-Life 3 is the only stable thing left in your life",
+          "pt": "que esperar Half-Life 3 é a única coisa estável que sobrou na sua vida"
         },
         {
-          "id": 307,
-          "en": "you'll die first, and Gabe knows the date",
-          "pt": "você vai morrer antes, e o Gabe sabe a data"
+          "id": 10307,
+          "en": "Valve preferring to ship another dead card game over finishing the trilogy",
+          "pt": "a Valve preferir lançar outro jogo de carta morto do que fechar a trilogia"
         },
         {
-          "id": 308,
-          "en": "knife skins for underage gamblers don't sell themselves",
-          "pt": "skin de faca para criança apostar não se vende sozinha"
+          "id": 10308,
+          "en": "that selling a painted pixel knife pays better than writing a plot",
+          "pt": "que vender faca de pixel pintada dá mais dinheiro do que escrever roteiro"
         },
         {
-          "id": 309,
-          "en": "a children's skin casino paying better than talent",
-          "pt": "cassino infantil de skins dar mais lucro que talento"
+          "id": 10309,
+          "en": "that the G-Man locked the script in stasis and forgot the password",
+          "pt": "que o G-Man trancou o roteiro em estase e esqueceu a senha"
         }
       ]
     },
@@ -181,52 +181,52 @@
       "pt": "A Nintendo vai processar você por ______.",
       "answers": [
         {
-          "id": 400,
+          "id": 10400,
           "en": "drawing Luigi with more dignity than they give him",
           "pt": "desenhar o Luigi com mais dignidade do que ela dá"
         },
         {
-          "id": 401,
+          "id": 10401,
           "en": "using AI to copy Mario, a crime reserved for big thieves",
           "pt": "usar IA para imitar o Mario, coisa que só ladrão grande pode"
         },
         {
-          "id": 402,
+          "id": 10402,
           "en": "being poor near one of their games",
           "pt": "ser pobre perto de um jogo dela"
         },
         {
-          "id": 403,
+          "id": 10403,
           "en": "preserving a game they wanted dead and buried",
           "pt": "preservar um jogo que ela queria ver morto e enterrado"
         },
         {
-          "id": 404,
-          "en": "owing them your wages for life, just ask Gary Bowser",
-          "pt": "dever salário a ela pelo resto da vida, pergunte ao Gary Bowser"
+          "id": 10404,
+          "en": "humming the Super Mario theme in the shower without a license",
+          "pt": "assobiar a música do Mario no banho sem licença comercial"
         },
         {
-          "id": 405,
+          "id": 10405,
           "en": "patenting the act of throwing a ball and suing God",
           "pt": "patentear o ato de jogar uma bola e processar Deus"
         },
         {
-          "id": 406,
+          "id": 10406,
           "en": "dying without willing them your save file",
           "pt": "morrer sem deixar os direitos do seu save para ela"
         },
         {
-          "id": 407,
+          "id": 10407,
           "en": "breathing in the shape of a mushroom",
           "pt": "respirar no formato de um cogumelo"
         },
         {
-          "id": 408,
+          "id": 10408,
           "en": "loving Nintendo, which is both a crime and a disease",
           "pt": "amar a Nintendo, que é crime e doença"
         },
         {
-          "id": 409,
+          "id": 10409,
           "en": "feeling joy without clearing it with legal",
           "pt": "ter alegria sem consultar o departamento jurídico"
         }
@@ -239,52 +239,52 @@
       "pt": "O verdadeiro terror de Resident Evil é ______.",
       "answers": [
         {
-          "id": 2500,
+          "id": 12500,
           "en": "Umbrella being the only company there with a career path",
           "pt": "a Umbrella ser a única empresa do jogo com plano de carreira"
         },
         {
-          "id": 2501,
+          "id": 12501,
           "en": "Wesker having more ethics than any tech CEO",
           "pt": "o Wesker ter mais ética que qualquer CEO de tecnologia"
         },
         {
-          "id": 2502,
+          "id": 12502,
           "en": "shoving your friend at the zombie and calling it strategy",
           "pt": "empurrar o amigo para o zumbi e chamar de estratégia"
         },
         {
-          "id": 2503,
+          "id": 12503,
           "en": "Umbrella announcing it's now an \"AI-first\" company",
           "pt": "a Umbrella anunciar que agora é uma empresa \"AI first\""
         },
         {
-          "id": 2504,
+          "id": 12504,
           "en": "the only competent cop dying in minute one, like your career",
           "pt": "o único policial competente ter morrido no primeiro minuto, como sua carreira"
         },
         {
-          "id": 2505,
+          "id": 12505,
           "en": "Umbrella laying off the whole lab before quarterly bonuses",
           "pt": "a Umbrella demitir o laboratório inteiro antes do bônus trimestral"
         },
         {
-          "id": 2506,
+          "id": 12506,
           "en": "head-shotting every dog, then crying at dog movies",
-          "pt": "torcer para o cachorro morrer no filme, menos no jogo, hipócrita"
+          "pt": "dar tiro na cabeça de todo cachorro do jogo e chorar em filme de cachorro"
         },
         {
-          "id": 2507,
+          "id": 12507,
           "en": "Ashley still being more useful than you in your own house",
           "pt": "a Ashley ainda ter mais utilidade que você na sua própria casa"
         },
         {
-          "id": 2508,
-          "en": "you thinking \"for that salary I'd experiment on poor people too\"",
-          "pt": "você pensar \"eu também faria uns testes em pobre por esse salário\""
+          "id": 12508,
+          "en": "carrying a rocket launcher and still getting stopped by a locked wooden door",
+          "pt": "carregar um lança-foguetes e ainda ficar barrado numa porta de madeira trancada"
         },
         {
-          "id": 2509,
+          "id": 12509,
           "en": "Capcom selling your nostalgia a fifth time while you weep with joy",
           "pt": "a Capcom vender a sua nostalgia pela quinta vez, e você chorar"
         }
@@ -297,52 +297,52 @@
       "pt": "O Xbox só sobrevive graças a ______.",
       "answers": [
         {
-          "id": 600,
+          "id": 10600,
           "en": "Master Chief moonlighting as a PlayStation mascot",
           "pt": "o Master Chief fazendo bico de mascote no PlayStation"
         },
         {
-          "id": 601,
-          "en": "Satya Nadella not yet noticing it costs more than Clippy",
-          "pt": "o Satya Nadella ainda não ter visto que ele custa mais que o Clippy"
+          "id": 10601,
+          "en": "Microsoft's finance team still thinking it costs less than Clippy",
+          "pt": "alguém na Microsoft ainda achar que ele custa menos que o Clippy"
         },
         {
-          "id": 602,
-          "en": "Asha Sharma asking Copilot what a game is",
-          "pt": "a Asha Sharma procurando no Copilot o que é um jogo"
+          "id": 10602,
+          "en": "parents accidentally buying the wrong Series S-X-One box every Christmas",
+          "pt": "pais comprando a caixa errada entre One, Series S e Series X todo Natal"
         },
         {
-          "id": 603,
+          "id": 10603,
           "en": "Call of Duty, the $69 billion udder",
           "pt": "Call of Duty, a teta de 69 bilhões"
         },
         {
-          "id": 604,
+          "id": 10604,
           "en": "the pity of the entire industry",
           "pt": "a pena que o resto da indústria sente"
         },
         {
-          "id": 605,
+          "id": 10605,
           "en": "a Halo where Master Chief unmasks as an unpaid intern",
           "pt": "um Halo em que o Master Chief tira o capacete e é um estagiário"
         },
         {
-          "id": 606,
-          "en": "hiking Game Pass 50% and calling it \"value\"",
-          "pt": "aumentar o Game Pass em 50% e chamar de \"valor\""
+          "id": 10606,
+          "en": "hiking Game Pass every few months and calling it a gift",
+          "pt": "aumentar o Game Pass a cada poucos meses e chamar de presente"
         },
         {
-          "id": 607,
+          "id": 10607,
           "en": "a fanboy who mortgaged his personality on a black box",
           "pt": "um fanboy que hipotecou a personalidade numa caixa preta"
         },
         {
-          "id": 608,
-          "en": "a CEO whose gamertag is newer than your last layoff",
-          "pt": "uma CEO com a gamertag mais nova que a sua última demissão"
+          "id": 10608,
+          "en": "declaring your toaster, your phone and your fridge to be an Xbox",
+          "pt": "declarar que a sua torradeira, o seu celular e a sua geladeira são um Xbox"
         },
         {
-          "id": 609,
+          "id": 10609,
           "en": "Rare's corpse, still earning interest",
           "pt": "o cadáver da Rare, que ainda rende juros"
         }
@@ -354,54 +354,54 @@
       "pt": "Meu terapeuta pediu demissão depois que contei sobre ______.",
       "answers": [
         {
-          "id": 700,
+          "id": 10700,
           "en": "asking ChatGPT for dating advice until it dumped me",
-          "pt": "que eu peço conselho amoroso para o ChatGPT, e ele me largou"
+          "pt": "os conselhos amorosos que pedi ao ChatGPT, que também me largou"
         },
         {
-          "id": 701,
-          "en": "that I only feel alive when a friend gets demoted",
-          "pt": "que eu só sinto algo quando um amigo cai de elo"
+          "id": 10701,
+          "en": "only feeling alive when a friend gets demoted",
+          "pt": "a alegria que só sinto quando um amigo cai de elo"
         },
         {
-          "id": 702,
-          "en": "that I skipped grandma's funeral for double XP",
-          "pt": "que pulei o enterro da vovó por um evento de XP em dobro"
+          "id": 10702,
+          "en": "skipping grandma's funeral for double XP",
+          "pt": "o enterro da vovó que pulei por um evento de XP em dobro"
         },
         {
-          "id": 703,
+          "id": 10703,
           "en": "my AI girlfriend leaving me for a premium subscriber",
           "pt": "minha namorada de IA que me trocou pelo plano premium"
         },
         {
-          "id": 704,
+          "id": 10704,
           "en": "the thrill I get when a studio I dislike has layoffs",
           "pt": "o prazer que sinto quando anunciam demissão em estúdio que eu não gosto"
         },
         {
-          "id": 705,
+          "id": 10705,
           "en": "keeping Arthur Morgan filthy, fat and horseless for sport",
-          "pt": "que eu deixei o Arthur Morgan sujo, gordo e sem cavalo por esporte"
+          "pt": "o Arthur Morgan que deixei sujo, gordo e sem cavalo por esporte"
         },
         {
-          "id": 706,
-          "en": "that I cried when a billionaire lost money",
-          "pt": "que chorei quando um bilionário perdeu dinheiro"
+          "id": 10706,
+          "en": "crying when a billionaire lost money",
+          "pt": "o dia em que chorei porque um bilionário perdeu dinheiro"
         },
         {
-          "id": 707,
+          "id": 10707,
           "en": "dad's card, the gacha and the loan he doesn't know about",
           "pt": "o cartão do meu pai, o gacha e o empréstimo que ele nem sabe"
         },
         {
-          "id": 708,
+          "id": 10708,
           "en": "my island villager sweatshop",
           "pt": "a fábrica clandestina de aldeões na minha ilha"
         },
         {
-          "id": 709,
-          "en": "that I agree with Thanos, Handsome Jack and HR",
-          "pt": "que eu concordo com o Thanos, o Handsome Jack e o RH"
+          "id": 10709,
+          "en": "agreeing with Thanos, Handsome Jack and HR",
+          "pt": "as vezes em que concordei com o Thanos, o Handsome Jack e o RH"
         }
       ]
     },
@@ -412,52 +412,52 @@
       "pt": "A Ubisoft anunciou um mundo aberto baseado em ______.",
       "answers": [
         {
-          "id": 800,
+          "id": 10800,
           "en": "the same tower, climbed by the same people, for the same nothing",
           "pt": "a mesma torre, escalada pela mesma gente, para o mesmo nada"
         },
         {
-          "id": 801,
+          "id": 10801,
           "en": "an \"all in on AI\" Fortnite, six fingers per skin",
           "pt": "um Fortnite \"all in em IA\", com seis dedos por skin"
         },
         {
-          "id": 802,
+          "id": 10802,
           "en": "your boss's life: repetitive, expensive and endless",
           "pt": "a vida do seu chefe: repetitiva, cara e sem final"
         },
         {
-          "id": 803,
+          "id": 10803,
           "en": "enough collectibles to forget your dad never came back",
           "pt": "colecionáveis suficientes para você esquecer que seu pai não voltou"
         },
         {
-          "id": 804,
+          "id": 10804,
           "en": "a map as big and empty as whoever approved it",
           "pt": "um mapa tão grande e vazio quanto quem aprovou"
         },
         {
-          "id": 805,
+          "id": 10805,
           "en": "Skull and Bones, the AAAA that sank in the harbor",
           "pt": "Skull and Bones, o AAAA que afundou no porto"
         },
         {
-          "id": 806,
+          "id": 10806,
           "en": "Tencent asking how much for the leftovers",
           "pt": "a Tencent perguntando quanto custa o que sobrou"
         },
         {
-          "id": 807,
+          "id": 10807,
           "en": "an Assassin's Creed where the final boss is the dividend",
           "pt": "um Assassin's Creed onde o inimigo final é o dividendo"
         },
         {
-          "id": 808,
-          "en": "an Epic executive swearing AI makes a GTA in a few months",
-          "pt": "um executivo da Epic jurando que faz um GTA em poucos meses"
+          "id": 10808,
+          "en": "the DMV, complete with 600 side quests and paid fast travel",
+          "pt": "uma fila do Detran, com 600 missões secundárias e viagem rápida paga"
         },
         {
-          "id": 809,
+          "id": 10809,
           "en": "the last employee, chained to a desk placing map icons",
           "pt": "o último funcionário, preso na sede desenhando ícone no mapa"
         }
@@ -470,52 +470,52 @@
       "pt": "No lugar de salários, a EA agora paga seus funcionários com ______.",
       "answers": [
         {
-          "id": 900,
+          "id": 10900,
           "en": "the next laid-off guy's desk, so you can get used to it",
           "pt": "a vaga do próximo demitido, para você ir se acostumando"
         },
         {
-          "id": 901,
-          "en": "shares in a company sold to Saudi royalty",
-          "pt": "ações de uma empresa vendida para príncipe saudita"
+          "id": 10901,
+          "en": "a sense of pride, accomplishment and one bronze FIFA pack",
+          "pt": "orgulho, realização e um pacotinho bronze de FIFA"
         },
         {
-          "id": 902,
+          "id": 10902,
           "en": "your fired coworker's salary, divided by zero",
           "pt": "o salário do colega demitido, dividido por zero"
         },
         {
-          "id": 903,
+          "id": 10903,
           "en": "BioWare's corpse, in installments",
           "pt": "o cadáver da BioWare, em parcelas"
         },
         {
-          "id": 904,
+          "id": 10904,
           "en": "your job back, training the AI that replaces you",
           "pt": "o emprego de volta, mas treinando a IA que vai te substituir"
         },
         {
-          "id": 905,
+          "id": 10905,
           "en": "a copy of Anthem and orders to enjoy it",
           "pt": "uma cópia de Anthem e a ordem de gostar"
         },
         {
-          "id": 906,
+          "id": 10906,
           "en": "Commander Shepard, sold for parts",
           "pt": "o Commander Shepard, vendido por peça"
         },
         {
-          "id": 907,
-          "en": "a hug from Andrew Wilson, deducted from your pay",
-          "pt": "um abraço do Andrew Wilson, descontado do salário"
+          "id": 10907,
+          "en": "a paycheck split into twelve Sims expansion packs",
+          "pt": "um pagamento dividido em doze expansões de The Sims"
         },
         {
-          "id": 908,
-          "en": "the buyout debt, split among people who signed nothing",
-          "pt": "a dívida da compra, dividida igualmente entre quem não assinou nada"
+          "id": 10908,
+          "en": "last year's paycheck with a new number slapped on the cover",
+          "pt": "o mesmo salário do ano passado com um número novo na capa"
         },
         {
-          "id": 909,
+          "id": 10909,
           "en": "the intern's kidney, still warm",
           "pt": "um rim do estagiário, ainda quentinho"
         }
@@ -528,52 +528,52 @@
       "pt": "Cyberpunk 2077 foi lançado com ______.",
       "answers": [
         {
-          "id": 1000,
-          "en": "Keanu finished and everything else pending",
-          "pt": "o Keanu pronto e o resto a combinar"
+          "id": 11000,
+          "en": "five genital presets and zero working traffic lights",
+          "pt": "cinco modelos de genitália e nenhum semáforo funcionando"
         },
         {
-          "id": 1001,
+          "id": 11001,
           "en": "the devs' dignity as a missable collectible",
           "pt": "a dignidade dos devs como item colecionável perdido"
         },
         {
-          "id": 1002,
-          "en": "a Johnny Silverhand who talks more than Keanu ever has",
-          "pt": "um Johnny Silverhand que fala mais que o Keanu em toda a carreira"
+          "id": 11002,
+          "en": "a dead rockstar in your head who complains more than your ex",
+          "pt": "um roqueiro morto na sua cabeça que reclama mais que seu ex"
         },
         {
-          "id": 1003,
-          "en": "executives swearing it ran surprisingly well on PS4",
-          "pt": "um CEO jurando que no PS4 rodava surpreendentemente bem"
+          "id": 11003,
+          "en": "a PS4 version that ran at a cinematic three frames per minute",
+          "pt": "uma versão de PS4 que rodava a cinematográficos três quadros por minuto"
         },
         {
-          "id": 1004,
-          "en": "devs awake for three months apologizing to you",
-          "pt": "desenvolvedores sem dormir há três meses e pedindo desculpa a você"
+          "id": 11004,
+          "en": "your character T-posing naked on top of a moving motorcycle",
+          "pt": "seu personagem em T-pose pelado em cima de uma moto andando"
         },
         {
-          "id": 1005,
-          "en": "crunch, lies and a tweet asking for understanding",
-          "pt": "crunch, mentira e um tuíte pedindo compreensão"
+          "id": 11005,
+          "en": "a day-one patch heavier than the actual game and a yellow apology JPEG",
+          "pt": "um patch de dia um mais pesado que o jogo e um textão em fundo amarelo"
         },
         {
-          "id": 1006,
+          "id": 11006,
           "en": "CD Projekt swearing Geralt would never do this",
           "pt": "a CD Projekt jurando que o Geralt nunca faria isso"
         },
         {
-          "id": 1007,
-          "en": "Keanu dragging the carcass on his back",
-          "pt": "o Keanu carregando essa carcaça nas costas"
+          "id": 11007,
+          "en": "Night City cops teleporting directly inside your bathroom",
+          "pt": "a polícia de Night City se teletransportando direto para dentro do seu banheiro"
         },
         {
-          "id": 1008,
+          "id": 11008,
           "en": "what AI promises today: everything, later, maybe",
           "pt": "o que a IA promete hoje: tudo, mais tarde, talvez"
         },
         {
-          "id": 1009,
+          "id": 11009,
           "en": "a gamer saying \"you'd whine at $30 too\", then buying two",
           "pt": "um gamer dizendo \"se custasse 30 reclamariam igual\", e comprando dois"
         }
@@ -586,52 +586,52 @@
       "pt": "Todo jogador de League of Legends esconde ______.",
       "answers": [
         {
-          "id": 1100,
-          "en": "mom still pays the internet they use to insult other moms",
+          "id": 11100,
+          "en": "that mom still pays the internet they use to insult other moms",
           "pt": "que a mãe ainda paga a internet para ele xingar a mãe dos outros"
         },
         {
-          "id": 1101,
+          "id": 11101,
           "en": "that nobody in real life will talk to them, even for free",
           "pt": "que ninguém na vida real quer falar com ele, nem de graça"
         },
         {
-          "id": 1102,
+          "id": 11102,
           "en": "that they ask an AI to play the duo who left",
           "pt": "que pede para uma IA fingir que é o duo que abandonou ele"
         },
         {
-          "id": 1103,
+          "id": 11103,
           "en": "that their last hug predates Jinx",
-          "pt": "que o último abraço foi antes do lançamento do Jinx"
+          "pt": "que o último abraço foi antes do lançamento da Jinx"
         },
         {
-          "id": 1104,
+          "id": 11104,
           "en": "wishing ruin on a family over a stolen Baron",
           "pt": "a capacidade de desejar o mal a uma família por um Baron roubado"
         },
         {
-          "id": 1105,
+          "id": 11105,
           "en": "a thesis blaming Riot, the team and their own mom",
           "pt": "uma monografia culpando a Riot, o time e a própria mãe"
         },
         {
-          "id": 1106,
+          "id": 11106,
           "en": "the soul of an 0/10 Yasuo",
           "pt": "a alma de um Yasuo 0/10"
         },
         {
-          "id": 1107,
+          "id": 11107,
           "en": "money handed to Tencent while ranting about capitalism",
           "pt": "dinheiro dado à Tencent enquanto reclama do capitalismo"
         },
         {
-          "id": 1108,
+          "id": 11108,
           "en": "an inner Teemo begging to be arrested",
           "pt": "um Teemo interior pedindo para ser preso"
         },
         {
-          "id": 1109,
+          "id": 11109,
           "en": "that they'd curse out grandma for one LP",
           "pt": "que xingaria a avó por um ponto de elo"
         }
@@ -643,53 +643,53 @@
       "pt": "No meu enterro, quero que ______.",
       "answers": [
         {
-          "id": 1200,
-          "en": "Kratos spits on the coffin and says \"boy\"",
+          "id": 11200,
+          "en": "Kratos to spit on the coffin and say \"boy\"",
           "pt": "o Kratos cuspa no caixão e diga \"boy\""
         },
         {
-          "id": 1201,
-          "en": "Geoff Keighley cuts off the priest with a trailer",
-          "pt": "o Geoff Keighley interrompa o padre com um trailer"
+          "id": 11201,
+          "en": "the orchestra to play the priest off stage after thirty seconds for a World Premiere",
+          "pt": "a orquestra corte o padre aos trinta segundos para passar um World Premiere"
         },
         {
-          "id": 1202,
-          "en": "my boss emails asking if I can still deliver Friday",
+          "id": 11202,
+          "en": "my boss to email asking if I can still deliver Friday",
           "pt": "meu chefe mande um e-mail perguntando se ainda entrego sexta"
         },
         {
-          "id": 1203,
-          "en": "an AI cries for me, since nobody will for free",
+          "id": 11203,
+          "en": "an AI to cry for me, since nobody will for free",
           "pt": "uma IA chore por mim, já que de graça ninguém faz"
         },
         {
-          "id": 1204,
-          "en": "Psycho Mantis reads my memory card and throws up",
+          "id": 11204,
+          "en": "Psycho Mantis to read my memory card and throw up",
           "pt": "o Psycho Mantis leia meu cartão de memória e vomite"
         },
         {
-          "id": 1205,
-          "en": "Tim Sweeney gives away the coffin and requires an Epic login",
-          "pt": "o Tim Sweeney dê um caixão grátis e peça login na Epic para abrir"
+          "id": 11205,
+          "en": "the coffin to stay locked until everyone installs a third-party launcher",
+          "pt": "o caixão só abra se todo mundo instalar um launcher novo e criar conta"
         },
         {
-          "id": 1206,
-          "en": "Kojima directs it so nobody can tell if I'm dead",
-          "pt": "o Kojima dirija, para ninguém entender se eu morri"
+          "id": 11206,
+          "en": "everyone to mash F on a keyboard and skip the eulogy",
+          "pt": "todo mundo aperte F no teclado e pule o discurso do padre"
         },
         {
-          "id": 1207,
-          "en": "the inheritance is just debt and browser history",
+          "id": 11207,
+          "en": "the inheritance to be just debt and browser history",
           "pt": "a herança seja só a dívida e o histórico do navegador"
         },
         {
-          "id": 1208,
-          "en": "nobody shows up, for consistency",
+          "id": 11208,
+          "en": "nobody to show up, for consistency",
           "pt": "ninguém apareça, para manter a coerência"
         },
         {
-          "id": 1209,
-          "en": "they train an AI on my chat logs and it gets arrested",
+          "id": 11209,
+          "en": "them to train an AI on my chat logs and have it arrested",
           "pt": "treinem uma IA com meu chat e ela seja presa"
         }
       ]
@@ -697,56 +697,56 @@
     {
       "id": 13,
       "gameId": 119133,
-      "en": "Elden Ring taught me that life is just ______.",
-      "pt": "Elden Ring me ensinou que a vida é só ______.",
+      "en": "Elden Ring taught me one thing about life: ______.",
+      "pt": "Elden Ring me ensinou uma coisa sobre a vida: ______.",
       "answers": [
         {
-          "id": 1300,
+          "id": 11300,
           "en": "FromSoftware is honest: it beats you without selling loot boxes",
           "pt": "a FromSoftware é honesta: te bate sem cobrar loot box"
         },
         {
-          "id": 1301,
+          "id": 11301,
           "en": "effort doesn't pay, but FromSoftware does",
           "pt": "o esforço não compensa, mas a FromSoftware lucra"
         },
         {
-          "id": 1302,
+          "id": 11302,
           "en": "everyone who helps you wants something",
           "pt": "todo mundo que te ajuda quer alguma coisa"
         },
         {
-          "id": 1303,
+          "id": 11303,
           "en": "you're not the chosen one, just another corpse with a dumb name",
           "pt": "você não é o escolhido, é só mais um cadáver com nome idiota"
         },
         {
-          "id": 1304,
-          "en": "not even Elon can buy skill, only a boosted account",
-          "pt": "nem o Elon consegue comprar talento, só conta upada"
+          "id": 11304,
+          "en": "farming runes for twenty hours to get knocked off a cliff by a goat",
+          "pt": "farmar runa por vinte horas para levar cabeçada de um bode e cair do penhasco"
         },
         {
-          "id": 1305,
+          "id": 11305,
           "en": "Patches kicking you into the pit and billing you",
           "pt": "o Patches te chutando no buraco com nota fiscal"
         },
         {
-          "id": 1306,
+          "id": 11306,
           "en": "Malenia healing off your hope",
           "pt": "a Malenia se curando com a sua esperança"
         },
         {
-          "id": 1307,
+          "id": 11307,
           "en": "outsourcing your thinking to ChatGPT and dying anyway",
           "pt": "terceirizar o pensamento para o ChatGPT e morrer igual"
         },
         {
-          "id": 1308,
-          "en": "Miyazaki hates you, and he's the only one paying attention",
-          "pt": "o Miyazaki te odeia, e é o único que presta atenção em você"
+          "id": 11308,
+          "en": "wading knee-deep through a poison swamp while an NPC calls you maidenless",
+          "pt": "andar até o joelho num pântano venenoso enquanto um NPC te chama de encalhado"
         },
         {
-          "id": 1309,
+          "id": 11309,
           "en": "an unemployed stranger invading your world to ruin your day",
           "pt": "um desempregado invadindo seu mundo só para estragar seu dia"
         }
@@ -758,54 +758,54 @@
       "pt": "Meu casamento acabou porque ______.",
       "answers": [
         {
-          "id": 1400,
+          "id": 11400,
           "en": "I loved Tifa more than the person paying rent",
           "pt": "amei a Tifa mais que a pessoa que pagava o aluguel"
         },
         {
-          "id": 1401,
+          "id": 11401,
           "en": "they realized my only commitment is the daily login",
           "pt": "meu amor percebeu que o único compromisso que cumpro é o login diário"
         },
         {
-          "id": 1402,
+          "id": 11402,
           "en": "I romanced Astarion in front of someone who loved me",
           "pt": "romanceei o Astarion na frente de quem me amava"
         },
         {
-          "id": 1403,
+          "id": 11403,
           "en": "I traded the ring for two sticks of RAM",
           "pt": "troquei a aliança por dois pentes de RAM"
         },
         {
-          "id": 1404,
+          "id": 11404,
           "en": "I chose leveling a character over raising a kid",
           "pt": "preferi upar um personagem a criar um filho"
         },
         {
-          "id": 1405,
+          "id": 11405,
           "en": "they found my spicy chat with a bot",
           "pt": "meu amor descobriu o chat picante com um bot"
         },
         {
-          "id": 1406,
+          "id": 11406,
           "en": "I invited Peach into the relationship, and Bowser too",
           "pt": "deixei a Peach entrar na relação e o Bowser também"
         },
         {
-          "id": 1407,
+          "id": 11407,
           "en": "Tom Nook got the house in the divorce",
           "pt": "o Tom Nook ficou com a casa no divórcio"
         },
         {
-          "id": 1408,
+          "id": 11408,
           "en": "they found out they were my side quest",
           "pt": "a pessoa descobriu que era a minha missão secundária"
         },
         {
-          "id": 1409,
-          "en": "Jensen raised GPU prices and I sold the crib",
-          "pt": "o Jensen aumentou a placa e eu vendi o berço"
+          "id": 11409,
+          "en": "GPU prices jumped again and I sold the crib for more VRAM",
+          "pt": "a placa de vídeo subiu de novo e eu vendi o berço por mais VRAM"
         }
       ]
     },
@@ -816,52 +816,52 @@
       "pt": "A Sony vai cobrar mensalidade para você ______.",
       "answers": [
         {
-          "id": 1500,
+          "id": 11500,
           "en": "keep pretending exclusives are a personality",
           "pt": "continuar fingindo que exclusivo é personalidade"
         },
         {
-          "id": 1501,
+          "id": 11501,
           "en": "admit you bought a PS5 to play PS4 games",
           "pt": "admitir que comprou um PS5 para jogar PS4"
         },
         {
-          "id": 1502,
-          "en": "press Share without Hermen Hulst's blessing",
-          "pt": "apertar \"Share\" sem a bênção do Hermen Hulst"
+          "id": 11502,
+          "en": "press the Share button without a watermark covering half the screen",
+          "pt": "apertar o botão Share sem marca d'água tampando metade da tela"
         },
         {
-          "id": 1503,
+          "id": 11503,
           "en": "pretend your digital games are yours",
           "pt": "fingir que seus jogos digitais são seus"
         },
         {
-          "id": 1504,
-          "en": "leave your library to your kids, what a peasant idea",
-          "pt": "ter um filho e ele herdar sua biblioteca, que ideia de pobre"
+          "id": 11504,
+          "en": "pass your account to your kids instead of making them rebuy The Last of Us",
+          "pt": "passar a conta para os filhos em vez de fazê-los comprar The Last of Us de novo"
         },
         {
-          "id": 1505,
-          "en": "stop their AI from selling your save to advertisers",
-          "pt": "a IA não vender seu save para anunciantes"
+          "id": 11505,
+          "en": "keep your own save files from vanishing when your console dies",
+          "pt": "evitar que seus saves sumam quando o console resolver morrer"
         },
         {
-          "id": 1506,
+          "id": 11506,
           "en": "have relatives pay to see your trophies after you die",
           "pt": "ver seus troféus depois de morto, via parente pagante"
         },
         {
-          "id": 1507,
+          "id": 11507,
           "en": "mourn a disc they already melted down",
           "pt": "chorar por um disco que ela já derreteu"
         },
         {
-          "id": 1508,
+          "id": 11508,
           "en": "play Bloodborne on PC, which they'd rather die than release",
           "pt": "jogar Bloodborne no PC, coisa que ela prefere morrer a lançar"
         },
         {
-          "id": 1509,
+          "id": 11509,
           "en": "cry, a Premium-tier exclusive",
           "pt": "chorar, função exclusiva do plano Premium"
         }
@@ -874,54 +874,54 @@
       "pt": "Skyrim vai ser relançado ______.",
       "answers": [
         {
-          "id": 1600,
-          "en": "with DLSS 5 redrawing every face, and Jensen saying you're wrong",
-          "pt": "com DLSS 5 redesenhando a cara de todo mundo, e o Jensen dizendo que você está errado"
+          "id": 11600,
+          "en": "with 8K cabbages and the exact same horse flying vertically up a mountain",
+          "pt": "com repolho em 8K e o mesmo cavalo escalando montanha na vertical"
         },
         {
-          "id": 1601,
+          "id": 11601,
           "en": "on Switch 2, for the price of a transplant",
           "pt": "na Switch 2, pelo preço de um transplante"
         },
         {
-          "id": 1602,
-          "en": "until Todd can say \"it just works\" with a straight face",
-          "pt": "até o Todd dizer \"simplesmente funciona\" sem rir"
+          "id": 11602,
+          "en": "with all the original 2011 bugs preserved as \"legacy features\"",
+          "pt": "com todos os bugs de 2011 preservados como \"recursos clássicos\""
         },
         {
-          "id": 1603,
+          "id": 11603,
           "en": "as a Square Enix NFT, because someone there still believes",
           "pt": "como NFT pela Square Enix, porque alguém lá ainda acredita"
         },
         {
-          "id": 1604,
-          "en": "because humans never learn, and Todd has studied this",
-          "pt": "porque o ser humano não aprende, e o Todd estudou isso"
+          "id": 11604,
+          "en": "because you already own four copies and your hand is twitching for a fifth",
+          "pt": "porque você já tem quatro cópias e a mão já está coçando pela quinta"
         },
         {
-          "id": 1605,
+          "id": 11605,
           "en": "with Nazeem as CEO asking if you get to the Cloud District often",
           "pt": "com o Nazeem de CEO perguntando se você já foi ao distrito das nuvens"
         },
         {
-          "id": 1606,
+          "id": 11606,
           "en": "after your death, but before 6",
           "pt": "depois da sua morte, mas antes do 6"
         },
         {
-          "id": 1607,
+          "id": 11607,
           "en": "on your headstone, for $70, with no subtitles",
           "pt": "na sua lápide, por 70 dólares, sem legenda em português"
         },
         {
-          "id": 1608,
-          "en": "into your brain via Elon's chip, no uninstall",
-          "pt": "no seu cérebro, pelo chip do Elon, sem opção de desinstalar"
+          "id": 11608,
+          "en": "on your smart fridge, crashing every time you open the freezer",
+          "pt": "na sua geladeira smart, travando toda vez que você abre o freezer"
         },
         {
-          "id": 1609,
-          "en": "until it's just Todd and one cockroach still buying",
-          "pt": "até restar só o Todd e uma barata comprando"
+          "id": 11609,
+          "en": "so you can swear you'll play a mage and end up a stealth archer again",
+          "pt": "para você jurar que vai jogar de mago e virar arqueiro furtivo de novo"
         }
       ]
     },
@@ -931,52 +931,52 @@
       "pt": "Gastei o dinheiro do aluguel em ______.",
       "answers": [
         {
-          "id": 1700,
-          "en": "Fortnite skins, straight into Tim Sweeney's pocket",
-          "pt": "skin no Fortnite, direto para o bolso do Tim Sweeney"
+          "id": 11700,
+          "en": "Fortnite skins that give zero advantage, just debt in neon pink",
+          "pt": "skins no Fortnite que não dão vantagem nenhuma, só dívida em rosa neon"
         },
         {
-          "id": 1701,
+          "id": 11701,
           "en": "an AI guru swearing you just need one more course",
           "pt": "um guru de IA que jura que você só precisa de mais um curso"
         },
         {
-          "id": 1702,
+          "id": 11702,
           "en": "amiibo for a princess Nintendo barely lets you play",
           "pt": "amiibo de um Zelda que nem a Nintendo deixa jogar direito"
         },
         {
-          "id": 1703,
-          "en": "8 GB of RAM in installments, AI ate the rest",
+          "id": 11703,
+          "en": "8 GB of RAM in installments, because AI ate the rest",
           "pt": "8 GB de RAM, parcelados, porque a IA comeu o resto"
         },
         {
-          "id": 1704,
+          "id": 11704,
           "en": "a gacha pull with my mom's medicine money",
           "pt": "um boneco gacha com o dinheiro do remédio da minha mãe"
         },
         {
-          "id": 1705,
+          "id": 11705,
           "en": "a collector's edition worth less than its cardboard",
           "pt": "uma edição de colecionador que vale menos que o papelão"
         },
         {
-          "id": 1706,
-          "en": "a Molyneux game with everything he promised",
-          "pt": "um jogo do Molyneux com tudo que ele prometeu"
+          "id": 11706,
+          "en": "a Kickstarter MMO that shut down its Discord the next morning",
+          "pt": "um MMO de financiamento coletivo que apagou o Discord no dia seguinte"
         },
         {
-          "id": 1707,
-          "en": "making a child lose faith in humanity in one trade",
-          "pt": "fazer uma criança perder a fé na humanidade num trade"
+          "id": 11707,
+          "en": "a mechanical RGB keyboard just to type insults louder in chat",
+          "pt": "um teclado mecânico RGB só para xingar mais alto no chat"
         },
         {
-          "id": 1708,
+          "id": 11708,
           "en": "Star Citizen ships my grandkids might fly",
           "pt": "naves do Star Citizen que meus netos talvez pilotem"
         },
         {
-          "id": 1709,
+          "id": 11709,
           "en": "a Switch 2 box with a code and a lot of hope",
           "pt": "uma caixa de Switch 2 com um código dentro e muita esperança"
         }
@@ -988,52 +988,52 @@
       "pt": "Cheguei ao fim da vida e a única coisa que conquistei foi ______.",
       "answers": [
         {
-          "id": 1800,
+          "id": 11800,
           "en": "being why three people disabled chat forever",
           "pt": "ser o motivo de três pessoas terem desligado o chat para sempre"
         },
         {
-          "id": 1801,
+          "id": 11801,
           "en": "an HR file and a hardware ban",
           "pt": "uma ficha no RH e um banimento por hardware"
         },
         {
-          "id": 1802,
+          "id": 11802,
           "en": "getting blocked by everyone who ever loved me",
           "pt": "ser bloqueado por todo mundo que já me amou"
         },
         {
-          "id": 1803,
+          "id": 11803,
           "en": "a 900-hour save nobody will inherit, thank God",
           "pt": "um save de 900 horas que ninguém vai herdar, graças a Deus"
         },
         {
-          "id": 1804,
-          "en": "a like from Elon on a comment I'm ashamed of",
-          "pt": "um like do Elon num comentário que me envergonha"
+          "id": 11804,
+          "en": "a platinum trophy in a shovelware game that took four minutes",
+          "pt": "uma platina num jogo lixo que durou quatro minutos"
         },
         {
-          "id": 1805,
+          "id": 11805,
           "en": "free PR for companies that would fire me to save pennies",
           "pt": "defender de graça empresa que me demitiria por centavos"
         },
         {
-          "id": 1806,
+          "id": 11806,
           "en": "being why the game has a report button",
           "pt": "ser o motivo de o jogo ter botão de denúncia"
         },
         {
-          "id": 1807,
+          "id": 11807,
           "en": "grandma's inheritance, converted to skins",
           "pt": "a herança da vovó, convertida em skins"
         },
         {
-          "id": 1808,
+          "id": 11808,
           "en": "500 hours watching someone else play and calling it a hobby",
           "pt": "500 horas vendo outro jogar e chamar isso de hobby"
         },
         {
-          "id": 1809,
+          "id": 11809,
           "en": "child support and a Mythic rank in the same month",
           "pt": "uma pensão alimentícia e um Mythic no mesmo mês"
         }
@@ -1045,53 +1045,53 @@
       "pt": "A próxima geração de consoles vai vir sem ______.",
       "answers": [
         {
-          "id": 1900,
-          "en": "Kojima's trust, he learned his lesson at Konami",
-          "pt": "Kojima na Sony, que ele já aprendeu a lição na Konami"
+          "id": 11900,
+          "en": "an offline mode, so your living room stops working when the Wi-Fi blinks",
+          "pt": "modo offline, para a sua sala parar de funcionar toda vez que o Wi-Fi piscar"
         },
         {
-          "id": 1901,
+          "id": 11901,
           "en": "games, but pre-orders are already open",
           "pt": "jogos, mas a pré-venda já está aberta"
         },
         {
-          "id": 1902,
+          "id": 11902,
           "en": "a Silent Hill that Konami hasn't turned into a slot machine",
           "pt": "um Silent Hill que a Konami não tenha transformado em caça-níquel"
         },
         {
-          "id": 1903,
+          "id": 11903,
           "en": "RAM, because AI ate all of it",
           "pt": "RAM, que a IA comeu inteira"
         },
         {
-          "id": 1904,
+          "id": 11904,
           "en": "people: just shareholders, AI and you paying",
           "pt": "gente: só acionista, IA e você pagando"
         },
         {
-          "id": 1905,
+          "id": 11905,
           "en": "any rights for you, but a lovely purple controller",
           "pt": "qualquer direito seu, mas com um controle roxo lindo"
         },
         {
-          "id": 1906,
+          "id": 11906,
           "en": "a disc: you get a box of air with a code inside",
           "pt": "disco: vem uma caixa de ar com um código dentro"
         },
         {
-          "id": 1907,
+          "id": 11907,
           "en": "a fan, to cremate you and your collection",
           "pt": "ventoinha, para incinerar você e sua coleção"
         },
         {
-          "id": 1908,
+          "id": 11908,
           "en": "a Metal Gear Solid Snake would recognize",
           "pt": "um Metal Gear que o Solid Snake reconheça"
         },
         {
-          "id": 1909,
-          "en": "chips, they all went into making six-fingered cats",
+          "id": 11909,
+          "en": "chips, since they all went into making six-fingered cats",
           "pt": "chip, porque foram todos gerar gato de seis dedos"
         }
       ]
@@ -1103,52 +1103,52 @@
       "pt": "O Mario pula tanto para ______.",
       "answers": [
         {
-          "id": 2000,
+          "id": 12000,
           "en": "collect coins since Nintendo doesn't pay overtime",
           "pt": "juntar moeda, já que a Nintendo não paga hora extra"
         },
         {
-          "id": 2001,
+          "id": 12001,
           "en": "escape Tom Nook, the loan shark Nintendo finds cute",
           "pt": "fugir do Tom Nook, o agiota que a Nintendo acha fofo"
         },
         {
-          "id": 2002,
+          "id": 12002,
           "en": "ride Yoshi and dump him down the pit when convenient",
           "pt": "explorar o Yoshi e largar no abismo quando convém"
         },
         {
-          "id": 2003,
+          "id": 12003,
           "en": "avoid facing that the castle was never his",
           "pt": "não precisar encarar que o castelo nunca foi dele"
         },
         {
-          "id": 2004,
+          "id": 12004,
           "en": "crush workers and come out a hero, like a CEO",
           "pt": "esmagar trabalhador e sair como herói, igual CEO"
         },
         {
-          "id": 2005,
+          "id": 12005,
           "en": "rescue Peach from Bowser, the only one committed to her",
           "pt": "resgatar a Peach do Bowser, o único que investe na relação"
         },
         {
-          "id": 2006,
+          "id": 12006,
           "en": "feel superior to his brother, the point of everything",
           "pt": "se sentir superior ao irmão, que é o motivo de tudo na vida"
         },
         {
-          "id": 2007,
+          "id": 12007,
           "en": "avoid becoming an AI-generated movie",
           "pt": "não virar um filme gerado por IA"
         },
         {
-          "id": 2008,
+          "id": 12008,
           "en": "forget Nintendo even owns his mustache",
           "pt": "esquecer que a Nintendo é dona até do seu bigode"
         },
         {
-          "id": 2009,
+          "id": 12009,
           "en": "hide that he's never unclogged a single toilet",
           "pt": "não admitir que nunca desentupiu uma privada"
         }
@@ -1161,52 +1161,52 @@
       "pt": "Depois de 3.000 horas de Dota, só me restou ______.",
       "answers": [
         {
-          "id": 2100,
+          "id": 12100,
           "en": "an AI that read my chat and asked to be shut down",
           "pt": "uma IA que leu meu chat e pediu para ser desligada"
         },
         {
-          "id": 2101,
+          "id": 12101,
           "en": "realizing Na'Vi isn't going to call",
           "pt": "perceber que o NA'VI não vai me chamar"
         },
         {
-          "id": 2102,
+          "id": 12102,
           "en": "certainty I wasted my only life, mid",
           "pt": "a certeza de que desperdicei a única vida que eu tinha, mid"
         },
         {
-          "id": 2103,
+          "id": 12103,
           "en": "Valve profiting off my addiction and ignoring my emails",
           "pt": "a Valve lucrando com meu vício e sem responder e-mail"
         },
         {
-          "id": 2104,
-          "en": "a Battle Pass that paid for Gabe's yacht, not my rent",
-          "pt": "um Battle Pass que pagou o iate do Gabe e não o meu aluguel"
+          "id": 12104,
+          "en": "a glowing Arcana skin and an eviction notice",
+          "pt": "uma skin Arcana brilhante e uma ordem de despejo"
         },
         {
-          "id": 2105,
+          "id": 12105,
           "en": "a Pudge who knows more about hooks than hygiene",
           "pt": "um Pudge que entende mais de anzol que de higiene"
         },
         {
-          "id": 2106,
+          "id": 12106,
           "en": "ChatGPT suggesting therapy unprompted",
           "pt": "o ChatGPT recomendando terapia sem eu perguntar"
         },
         {
-          "id": 2107,
+          "id": 12107,
           "en": "the delusion that the team's the problem, you trash",
           "pt": "a ilusão de que o problema é o time, seu lixo"
         },
         {
-          "id": 2108,
-          "en": "certainty I'd do it all again to humiliate one Russian",
-          "pt": "a certeza de que eu faria tudo de novo para humilhar um russo"
+          "id": 12108,
+          "en": "the urge to queue one more ranked match at 4 a.m. out of pure spite",
+          "pt": "a vontade de puxar mais uma ranqueada às 4h da manhã por puro ódio"
         },
         {
-          "id": 2109,
+          "id": 12109,
           "en": "Valve forgetting Team Fortress exists and laughing at me",
           "pt": "a Valve esquecendo que Team Fortress existe e rindo de mim"
         }
@@ -1219,52 +1219,52 @@
       "pt": "O chefe secreto de Dark Souls é ______.",
       "answers": [
         {
-          "id": 2200,
+          "id": 12200,
           "en": "you, discovering you enjoy watching others die",
           "pt": "você mesmo, quando descobre que gosta de ver os outros morrer"
         },
         {
-          "id": 2201,
+          "id": 12201,
           "en": "the forgiveness you'll never get",
           "pt": "o perdão que você nunca vai receber"
         },
         {
-          "id": 2202,
-          "en": "Miyazaki laughing while you pay to suffer",
-          "pt": "o Miyazaki rindo enquanto você paga para sofrer"
+          "id": 12202,
+          "en": "the camera getting stuck inside a wall while a skeleton stabs your back",
+          "pt": "a câmera travando dentro da parede enquanto um esqueleto te esfaqueia pelas costas"
         },
         {
-          "id": 2203,
+          "id": 12203,
           "en": "Bandai selling suffering in three editions",
           "pt": "a Bandai vendendo o sofrimento em três edições"
         },
         {
-          "id": 2204,
+          "id": 12204,
           "en": "Bandai Namco charging DLC for your humiliation",
           "pt": "o Bamco cobrando DLC pela sua humilhação"
         },
         {
-          "id": 2205,
+          "id": 12205,
           "en": "Solaire, who sought the sun and found unemployment",
           "pt": "o Solaire, que procurou o sol e achou desemprego"
         },
         {
-          "id": 2206,
+          "id": 12206,
           "en": "your dad, who still won't watch you play",
           "pt": "seu pai, que continua não vindo te ver jogar"
         },
         {
-          "id": 2207,
+          "id": 12207,
           "en": "the AI that plays for you and still calls you useless",
           "pt": "a IA que joga por você e ainda te chama de inútil"
         },
         {
-          "id": 2208,
+          "id": 12208,
           "en": "your morals, gone at the first lootable corpse",
           "pt": "a sua moral, que não passa do primeiro baú com refém"
         },
         {
-          "id": 2209,
+          "id": 12209,
           "en": "all of humanity in the messages, lying so you'll jump",
           "pt": "a humanidade inteira no chat, mentindo para você pular"
         }
@@ -1273,56 +1273,56 @@
     {
       "id": 23,
       "gameId": 260780,
-      "en": "Activision laid off 900 people to ______.",
-      "pt": "A Activision demitiu 900 pessoas para ______.",
+      "en": "The publisher laid off half the studio to ______.",
+      "pt": "A publisher demitiu metade do estúdio para ______.",
       "answers": [
         {
-          "id": 2300,
-          "en": "Bobby Kotick never having to choose between yachts",
-          "pt": "o Bobby Kotick não precisar escolher entre dois iates"
+          "id": 12300,
+          "en": "protect the executive bonus pool from the tragedy of a slightly smaller yacht",
+          "pt": "proteger o bônus da diretoria da tragédia de um iate um pouco menor"
         },
         {
-          "id": 2301,
-          "en": "letting Sweeney call 1,000 laid-off people \"rare talent\" on X",
-          "pt": "o Sweeney chamar mil demitidos de \"talentos raros\" no X"
+          "id": 12301,
+          "en": "post a heartfelt LinkedIn thread calling it \"an exciting new chapter\"",
+          "pt": "postar um textão emocionado no LinkedIn chamando de \"novo ciclo emocionante\""
         },
         {
-          "id": 2302,
-          "en": "Microsoft paying $69 billion and having nothing left for coffee",
-          "pt": "a Microsoft pagar 69 bilhões e não sobrar para o café"
+          "id": 12302,
+          "en": "celebrate its most profitable quarter in company history",
+          "pt": "comemorar o trimestre mais lucrativo da história da empresa"
         },
         {
-          "id": 2303,
+          "id": 12303,
           "en": "give the next Call of Duty a mission about loyalty",
           "pt": "o próximo Call of Duty ter uma missão sobre lealdade"
         },
         {
-          "id": 2304,
+          "id": 12304,
           "en": "replace people with AI and blame \"the state of the industry\"",
           "pt": "trocar gente por IA e culpar \"o momento da indústria\""
         },
         {
-          "id": 2305,
+          "id": 12305,
           "en": "let Captain Price explain that sacrifice is for others",
           "pt": "o Captain Price explicar que sacrifício é com os outros"
         },
         {
-          "id": 2306,
+          "id": 12306,
           "en": "teach you brand loyalty is for suckers",
           "pt": "ensinar você que lealdade a marca é coisa de otário"
         },
         {
-          "id": 2307,
+          "id": 12307,
           "en": "afford a statement saying how much this hurts",
           "pt": "sobrar dinheiro para um comunicado dizendo que dói muito"
         },
         {
-          "id": 2308,
+          "id": 12308,
           "en": "test whether your outrage survives until the next pre-order",
           "pt": "testar se a sua indignação sobrevive até a próxima pré-venda"
         },
         {
-          "id": 2309,
+          "id": 12309,
           "en": "have a bot email the layoff notice, with emoji",
           "pt": "o RH enviar o aviso por e-mail escrito por robô, com emoji"
         }
@@ -1335,52 +1335,52 @@
       "pt": "Pokémon é basicamente um jogo sobre ______.",
       "answers": [
         {
-          "id": 2400,
+          "id": 12400,
           "en": "Professor Oak handing living weapons to ten-year-olds",
           "pt": "um Professor Oak que entrega arma viva a criança de dez anos"
         },
         {
-          "id": 2401,
+          "id": 12401,
           "en": "teaching kids friendship is caging something to take your beatings",
           "pt": "ensinar que amizade é prender o bicho e mandar ele apanhar por você"
         },
         {
-          "id": 2402,
+          "id": 12402,
           "en": "Team Rocket being the only ones with real jobs",
           "pt": "a Equipe Rocket sendo a única com carteira assinada"
         },
         {
-          "id": 2403,
+          "id": 12403,
           "en": "dogfighting with great marketing",
           "pt": "rinha, só que com marketing bom"
         },
         {
-          "id": 2404,
+          "id": 12404,
           "en": "Mewtwo realizing ethics were never included",
           "pt": "o Mewtwo perceber que a ética nunca veio incluída"
         },
         {
-          "id": 2405,
+          "id": 12405,
           "en": "a professor outsourcing research to unpaid children",
           "pt": "um professor que terceiriza a pesquisa para crianças sem pagar"
         },
         {
-          "id": 2406,
+          "id": 12406,
           "en": "dumping babies over bad IVs, like your dad did",
           "pt": "abandonar filhote por IV ruim, igual seu pai fez"
         },
         {
-          "id": 2407,
+          "id": 12407,
           "en": "a ten-year-old earning more beating animals than you do working",
           "pt": "um menino de dez anos que ganha mais surrando bicho que você trabalhando"
         },
         {
-          "id": 2408,
+          "id": 12408,
           "en": "Game Freak doing the bare minimum and you asking for seconds",
           "pt": "a Game Freak entregar o mínimo e você pedir mais"
         },
         {
-          "id": 2409,
+          "id": 12409,
           "en": "whatever Nintendo sues when someone does it better",
           "pt": "o que a Nintendo processa quando outro faz melhor"
         }
@@ -1393,52 +1393,52 @@
       "pt": "GTA VII só vai sair em 2040 porque ______.",
       "answers": [
         {
-          "id": 500,
-          "en": "Zelnick wants to charge per hour and is doing the math",
-          "pt": "o Zelnick quer cobrar por hora jogada e está fazendo a conta"
+          "id": 10500,
+          "en": "they're still figuring out how to bill you by the minute",
+          "pt": "eles ainda estão calculando como cobrar por minuto jogado"
         },
         {
-          "id": 501,
+          "id": 10501,
           "en": "you still buy Shark Cards for a 2013 game, hostage",
           "pt": "você ainda paga Shark Card por um jogo de 2013, seu refém"
         },
         {
-          "id": 502,
+          "id": 10502,
           "en": "they know you'd buy it in 2040 inside a used diaper",
           "pt": "sabem que você compra até se sair em 2040 numa fralda usada"
         },
         {
-          "id": 503,
-          "en": "Rockstar needs another year of \"voluntary\" crunch",
-          "pt": "a Rockstar precisa de mais um ano de crunch \"voluntário\""
+          "id": 10503,
+          "en": "every NPC in Vice City needs their own fully simulated tax return",
+          "pt": "cada NPC de Vice City precisa ter a própria declaração de imposto de renda simulada"
         },
         {
-          "id": 504,
+          "id": 10504,
           "en": "the horse's balls still needed their own physics",
           "pt": "faltava animar o saco do cavalo com física própria"
         },
         {
-          "id": 505,
+          "id": 10505,
           "en": "even Trevor found the workplace a bit much",
           "pt": "até o Trevor achou o ambiente de trabalho pesado"
         },
         {
-          "id": 506,
+          "id": 10506,
           "en": "they fired the only guy who knew where Save was",
           "pt": "demitiram quem sabia onde estava o botão de salvar"
         },
         {
-          "id": 507,
-          "en": "Arthur Morgan came back just to complain about overtime",
-          "pt": "o Arthur Morgan voltou só para reclamar das horas extras"
+          "id": 10507,
+          "en": "GTA VI still needs at least four console re-releases first",
+          "pt": "GTA VI ainda precisa passar por pelo menos quatro gerações de console antes"
         },
         {
-          "id": 508,
+          "id": 10508,
           "en": "Rockstar's morals are also still in development",
           "pt": "a moral da Rockstar também está em desenvolvimento"
         },
         {
-          "id": 509,
+          "id": 10509,
           "en": "they can spit in your face and you'll say thanks",
           "pt": "eles podem cuspir na sua cara e você diz obrigado"
         }
@@ -1450,52 +1450,52 @@
       "pt": "Jogo como serviço é só um jeito bonito de dizer ______.",
       "answers": [
         {
-          "id": 2600,
+          "id": 12600,
           "en": "Destiny deleting the content you paid for",
           "pt": "Destiny te apagando o conteúdo que você pagou"
         },
         {
-          "id": 2601,
-          "en": "V-Bucks: a kid's allowance becoming Tim Sweeney's jet",
-          "pt": "V-Bucks, a mesada da criança virando o jato do Tim Sweeney"
+          "id": 12601,
+          "en": "virtual currency packs engineered so you're always 50 coins short",
+          "pt": "pacotes de moeda virtual calculados para sempre faltarem 50 moedas"
         },
         {
-          "id": 2602,
-          "en": "2XKO laying off its team before you finish the tutorial",
-          "pt": "2XKO demitindo a equipe antes de você terminar o tutorial"
+          "id": 12602,
+          "en": "servers shutting down before your download even finishes",
+          "pt": "servidores sendo desligados antes de o seu download terminar"
         },
         {
-          "id": 2603,
+          "id": 12603,
           "en": "\"you'll own nothing and say thank you\"",
           "pt": "\"você não vai ser dono de nada e vai agradecer\""
         },
         {
-          "id": 2604,
+          "id": 12604,
           "en": "a children's casino with great lawyers",
           "pt": "cassino infantil com advogado muito bom"
         },
         {
-          "id": 2605,
+          "id": 12605,
           "en": "get them hooked now, apologize in court later",
           "pt": "viciar primeiro e pedir desculpa em tribunal depois"
         },
         {
-          "id": 2606,
-          "en": "a $520 million FTC bill as a business expense",
-          "pt": "multa de 520 milhões da FTC como custo operacional"
+          "id": 12606,
+          "en": "charging full price now for a roadmap that dies in Season Two",
+          "pt": "cobrar preço cheio hoje por um roadmap que morre na Temporada 2"
         },
         {
-          "id": 2607,
+          "id": 12607,
           "en": "Warner turning Batman into a spreadsheet",
           "pt": "a Warner transformando o Batman em planilha"
         },
         {
-          "id": 2608,
+          "id": 12608,
           "en": "an unpaid job you pay to keep",
           "pt": "um emprego sem salário que você ainda paga para manter"
         },
         {
-          "id": 2609,
+          "id": 12609,
           "en": "a subscription you can only cancel by dying",
           "pt": "assinatura que você só cancela morrendo"
         }
@@ -1507,52 +1507,52 @@
       "pt": "No inferno, o único jogo instalado é ______.",
       "answers": [
         {
-          "id": 2700,
+          "id": 12700,
           "en": "your own chat history, read aloud to your mom",
           "pt": "o seu próprio histórico de chat, lido em voz alta para sua mãe"
         },
         {
-          "id": 2701,
+          "id": 12701,
           "en": "the Epic Games Store, still loading your library",
           "pt": "a loja da Epic, só com o carrinho funcionando desde ontem"
         },
         {
-          "id": 2702,
-          "en": "escorting Elon while he explains he's great at games",
-          "pt": "escoltar o Elon enquanto ele explica que é bom no jogo"
+          "id": 12702,
+          "en": "an escort mission where the NPC walks slower than you run and faster than you walk",
+          "pt": "uma missão de escolta em que o NPC anda mais devagar que sua corrida e mais rápido que sua caminhada"
         },
         {
-          "id": 2703,
+          "id": 12703,
           "en": "Diablo Immortal, asking even the devil for his card",
           "pt": "Diablo Immortal, pedindo o cartão até do capeta"
         },
         {
-          "id": 2704,
+          "id": 12704,
           "en": "an AI assistant that never shuts up or helps",
           "pt": "um assistente de IA que não cala e nunca ajuda"
         },
         {
-          "id": 2705,
+          "id": 12705,
           "en": "your own gameplay, narrated by your disappointed parents",
           "pt": "a sua própria gameplay, narrada pelos seus pais decepcionados"
         },
         {
-          "id": 2706,
+          "id": 12706,
           "en": "Overwatch 2, promising the mode it already canceled",
           "pt": "Overwatch 2, prometendo o modo que já cancelou"
         },
         {
-          "id": 2707,
-          "en": "Molyneux promising hell will have trees that grow",
-          "pt": "o Molyneux prometendo que o inferno vai ter árvores que crescem"
+          "id": 12707,
+          "en": "a 200 GB shooter stuck at 99% compiling shaders forever",
+          "pt": "um jogo de 200 GB travado em 99% compilando shaders para sempre"
         },
         {
-          "id": 2708,
-          "en": "Fortnite, with Tim Sweeney charging V-Bucks to leave",
-          "pt": "Fortnite, com o Tim Sweeney cobrando V-Bucks para sair"
+          "id": 12708,
+          "en": "Fortnite, and the exit door costs 2,800 V-Bucks",
+          "pt": "Fortnite, e a porta de saída custa 2.800 V-Bucks"
         },
         {
-          "id": 2709,
+          "id": 12709,
           "en": "an $8 friendslop none of your friends will play",
           "pt": "um friendslop de 8 dólares que nenhum amigo seu quer jogar"
         }
@@ -1564,52 +1564,52 @@
       "pt": "Meu chat de voz parece ______.",
       "answers": [
         {
-          "id": 2800,
+          "id": 12800,
           "en": "the worst of humanity with a stuck push-to-talk",
           "pt": "o pior da humanidade com push-to-talk quebrado"
         },
         {
-          "id": 2801,
+          "id": 12801,
           "en": "GLaDOS and Claptrap at a homeowners meeting",
           "pt": "a GLaDOS com o Claptrap numa briga de condomínio"
         },
         {
-          "id": 2802,
+          "id": 12802,
           "en": "a slaughterhouse with Discord",
           "pt": "um abatedouro com Discord"
         },
         {
-          "id": 2803,
+          "id": 12803,
           "en": "a self-esteem funeral with five killers",
           "pt": "um velório de autoestima com cinco assassinos"
         },
         {
-          "id": 2804,
+          "id": 12804,
           "en": "five people whose moms should have pulled the router years ago",
-          "pt": "cinco pessoas que a mãe deveria ter desligado da tomada"
+          "pt": "cinco pessoas cuja mãe devia ter arrancado o roteador da tomada anos atrás"
         },
         {
-          "id": 2805,
+          "id": 12805,
           "en": "Navi, Claptrap and your argumentative uncle",
-          "pt": "o Navi, o Claptrap e o seu tio conservador"
+          "pt": "o Navi, o Claptrap e aquele seu tio que discute com todo mundo"
         },
         {
-          "id": 2806,
+          "id": 12806,
           "en": "a support chatbot having a meltdown",
           "pt": "um robô de atendimento tendo um surto"
         },
         {
-          "id": 2807,
-          "en": "Jensen explaining that you heard it completely wrong",
-          "pt": "o Jensen explicando que você ouviu completamente errado"
+          "id": 12807,
+          "en": "an open mic inside a wind tunnel with someone chewing chips",
+          "pt": "um microfone aberto dentro de um túnel de vento com alguém mastigando salgadinho"
         },
         {
-          "id": 2808,
+          "id": 12808,
           "en": "grown adults insulting a child and losing",
           "pt": "adultos xingando uma criança e perdendo a discussão"
         },
         {
-          "id": 2809,
+          "id": 12809,
           "en": "a war crimes tribunal during ranked hours",
           "pt": "um tribunal de crimes de guerra em horário de ranked"
         }
@@ -1621,52 +1621,52 @@
       "pt": "A pré-venda da edição de colecionador inclui ______.",
       "answers": [
         {
-          "id": 2900,
+          "id": 12900,
           "en": "a Geralt figure with the face of someone who read reviews",
           "pt": "um boneco do Geralt com o rosto de quem leu a crítica"
         },
         {
-          "id": 2901,
-          "en": "Randy Pitchford saying real fans will pay",
-          "pt": "o Randy Pitchford dizendo que fã de verdade paga"
+          "id": 12901,
+          "en": "three days of early access to beta-test the launch crashes for free",
+          "pt": "três dias de acesso antecipado para testar os travamentos de graça"
         },
         {
-          "id": 2902,
+          "id": 12902,
           "en": "collector-sized guilt for funding crunch",
           "pt": "a culpa de ter financiado crunch, em tamanho colecionador"
         },
         {
-          "id": 2903,
+          "id": 12903,
           "en": "a Ubisoft map with 400 icons and no purpose",
           "pt": "um mapa da Ubisoft com 400 ícones e nenhum motivo"
         },
         {
-          "id": 2904,
+          "id": 12904,
           "en": "a Master Chief helmet too small even for your shame",
           "pt": "um capacete do Master Chief que não cabe nem na sua vergonha"
         },
         {
-          "id": 2905,
+          "id": 12905,
           "en": "an AI art book with the fired artist thanked inside",
           "pt": "um livro de arte feito por IA, com o artista demitido na capa"
         },
         {
-          "id": 2906,
+          "id": 12906,
           "en": "a plastic Kratos more affectionate than your dad",
-          "pt": "um Kratos de plástico que abraça o filho menos que seu pai"
+          "pt": "um Kratos de plástico mais carinhoso que o seu pai"
         },
         {
-          "id": 2907,
+          "id": 12907,
           "en": "the delay, the only thing shipped on time",
           "pt": "o adiamento, única coisa entregue no prazo"
         },
         {
-          "id": 2908,
+          "id": 12908,
           "en": "an expired code and support laughing",
           "pt": "um código vencido e o suporte rindo"
         },
         {
-          "id": 2909,
+          "id": 12909,
           "en": "a $100 discless GTA VI box, and you applauding",
           "pt": "uma caixa de GTA VI sem disco, por 100 dólares, e você aplaudindo"
         }
@@ -1678,111 +1678,111 @@
       "pt": "Se minha vida fosse um jogo, a análise na Steam diria: \"______\".",
       "answers": [
         {
-          "id": 3000,
-          "en": "\"worse than Handsome Jack, minus the charm\"",
-          "pt": "\"pior que o Handsome Jack, sem o carisma\""
+          "id": 13000,
+          "en": "worse than Handsome Jack, minus the charm",
+          "pt": "pior que o Handsome Jack, sem o carisma"
         },
         {
-          "id": 3001,
-          "en": "\"200 hours of grinding and still a nobody\"",
-          "pt": "\"200 horas de grind e continua um ninguém\""
+          "id": 13001,
+          "en": "200 hours of grinding and still a nobody",
+          "pt": "200 horas de grind e continua um ninguém"
         },
         {
-          "id": 3002,
-          "en": "\"betrayed more people than Ocelot, for less\"",
-          "pt": "\"traiu mais que o Ocelot e por menos\""
+          "id": 13002,
+          "en": "betrayed more people than Ocelot, for less",
+          "pt": "traiu mais que o Ocelot e por menos"
         },
         {
-          "id": 3003,
-          "en": "\"Tom Nook's morals on a Goomba's income\"",
-          "pt": "\"tem a moral do Tom Nook e a renda de um Goomba\""
+          "id": 13003,
+          "en": "Tom Nook's morals on a Goomba's income",
+          "pt": "tem a moral do Tom Nook e a renda de um Goomba"
         },
         {
-          "id": 3004,
-          "en": "\"good game, the player is the bug\"",
-          "pt": "\"o jogo é bom, o jogador é o bug\""
+          "id": 13004,
+          "en": "good game, the player is the bug",
+          "pt": "o jogo é bom, o jogador é o bug"
         },
         {
-          "id": 3005,
-          "en": "\"Trevor thought it was a bit much\"",
-          "pt": "\"o Trevor achou exagerado\""
+          "id": 13005,
+          "en": "Trevor thought it was a bit much",
+          "pt": "o Trevor achou exagerado"
         },
         {
-          "id": 3006,
-          "en": "\"choices matter: all of yours were bad\"",
-          "pt": "\"escolhas importam: todas foram ruins\""
+          "id": 13006,
+          "en": "choices matter: all of yours were bad",
+          "pt": "escolhas importam: todas foram ruins"
         },
         {
-          "id": 3007,
-          "en": "\"nobody noticed when they went offline\"",
-          "pt": "\"ninguém sentiu falta quando ele ficou offline\""
+          "id": 13007,
+          "en": "nobody noticed when they went offline",
+          "pt": "ninguém sentiu falta quando ele ficou offline"
         },
         {
-          "id": 3008,
-          "en": "\"the one character nobody romances\"",
-          "pt": "\"o único personagem que ninguém romanceia\""
+          "id": 13008,
+          "en": "the one character nobody romances",
+          "pt": "o único personagem que ninguém romanceia"
         },
         {
-          "id": 3009,
-          "en": "\"abandoned by dad in the prologue, never explained\"",
-          "pt": "\"abandonado pelo pai no prólogo, e o roteiro nunca explica\""
+          "id": 13009,
+          "en": "abandoned by dad in the prologue, never explained",
+          "pt": "abandonado pelo pai no prólogo, e o roteiro nunca explica"
         }
       ]
     },
     {
       "id": 31,
-      "en": "The Steam Machine costs $1,049 because ______.",
-      "pt": "A Steam Machine custa 1.049 dólares porque ______.",
+      "en": "The Steam Machine costs a fortune because ______.",
+      "pt": "A Steam Machine custa uma fortuna porque ______.",
       "answers": [
         {
-          "id": 3100,
-          "en": "Gabe saw a bigger yacht",
-          "pt": "o Gabe viu um iate maior"
+          "id": 13100,
+          "en": "PC gamers will pay double just to pretend they didn't buy a console",
+          "pt": "jogador de PC paga o dobro só para fingir que não comprou um console"
         },
         {
-          "id": 3101,
+          "id": 13101,
           "en": "AI ate the RAM and sent you the bill",
           "pt": "a IA comeu a RAM e mandou a conta para você"
         },
         {
-          "id": 3102,
+          "id": 13102,
           "en": "you'd buy a brick with a Valve logo on it",
           "pt": "você compraria um tijolo se tivesse o logo da Valve"
         },
         {
-          "id": 3103,
+          "id": 13103,
           "en": "it comes with 800 games from your library, still unplayed",
           "pt": "vem com 800 jogos da sua biblioteca que continuam sem abrir"
         },
         {
-          "id": 3104,
+          "id": 13104,
           "en": "Half-Life 3 needs three more generations of funding",
           "pt": "o Half-Life 3 ainda precisa ser financiado por mais três gerações"
         },
         {
-          "id": 3105,
+          "id": 13105,
           "en": "being poor is no longer SteamOS compatible",
           "pt": "ser pobre agora é incompatível com o SteamOS"
         },
         {
-          "id": 3106,
+          "id": 13106,
           "en": "30% goes to Valve, and so does the other 70%",
           "pt": "30% do preço vai para a Valve e os outros 70% também"
         },
         {
-          "id": 3107,
-          "en": "someone has to subsidize the kids' digital knives",
-          "pt": "alguém precisa financiar as facas digitais de criança"
+          "id": 13107,
+          "en": "it comes pre-loaded with two hours of tinkering before any game launches",
+          "pt": "já vem de fábrica com duas horas de configuração antes de qualquer jogo abrir"
         },
         {
-          "id": 3108,
+          "id": 13108,
           "en": "it's a PC for people who can't build one or do math",
           "pt": "é um PC para quem não sabe montar PC nem fazer conta"
         },
         {
-          "id": 3109,
-          "en": "Gabe knows your wallet is already open",
-          "pt": "o Gabe sabe que você já está abrindo a carteira"
+          "id": 13109,
+          "en": "Steam sales already proved you have zero impulse control",
+          "pt": "as promoções da Steam já provaram que você não tem autocontrole nenhum"
         }
       ]
     },
@@ -1792,52 +1792,52 @@
       "pt": "O PS6 vai custar mil dólares e vir com ______.",
       "answers": [
         {
-          "id": 3200,
+          "id": 13200,
           "en": "no disc drive, no games and a free invoice",
           "pt": "zero leitor, zero jogo e um boleto de brinde"
         },
         {
-          "id": 3201,
+          "id": 13201,
           "en": "the same The Last of Us remaster, now in 8K",
           "pt": "o mesmo remaster de The Last of Us, agora em 8K"
         },
         {
-          "id": 3202,
+          "id": 13202,
           "en": "Kratos on the menu begging you to renew Plus",
           "pt": "um Kratos no menu pedindo para você renovar a Plus"
         },
         {
-          "id": 3203,
+          "id": 13203,
           "en": "an SSD that fits half a Call of Duty",
           "pt": "um SSD onde cabe meio Call of Duty"
         },
         {
-          "id": 3204,
+          "id": 13204,
           "en": "an umbilical cord to your credit card",
           "pt": "um cordão umbilical para o cartão de crédito"
         },
         {
-          "id": 3205,
-          "en": "Hermen Hulst to personally cancel the game you wanted",
-          "pt": "o Hermen Hulst para cancelar pessoalmente o jogo que você queria"
+          "id": 13205,
+          "en": "a dedicated button on the controller to cancel the sequel you wanted",
+          "pt": "um botão dedicado no controle para cancelar a continuação que você queria"
         },
         {
-          "id": 3206,
+          "id": 13206,
           "en": "AI support that convinces you it's your fault",
           "pt": "um suporte de IA que te convence de que a culpa é sua"
         },
         {
-          "id": 3207,
+          "id": 13207,
           "en": "backward compatibility sold one game at a time",
           "pt": "retrocompatibilidade vendida jogo a jogo"
         },
         {
-          "id": 3208,
+          "id": 13208,
           "en": "a lovely box to store your regret",
           "pt": "uma caixa bonita para guardar o arrependimento"
         },
         {
-          "id": 3209,
+          "id": 13209,
           "en": "a Bloodborne 2 that exists only in your neediness",
           "pt": "um Bloodborne 2 que só existe na sua carência"
         }
@@ -1845,57 +1845,57 @@
     },
     {
       "id": 33,
-      "en": "BioWare's last dialogue option before shutting down was ______.",
-      "pt": "O último diálogo da BioWare antes de fechar foi ______.",
+      "en": "If BioWare shut down tomorrow, its last dialogue option would be ______.",
+      "pt": "Se a BioWare fechasse amanhã, seu último diálogo seria ______.",
       "answers": [
         {
-          "id": 3300,
+          "id": 13300,
           "en": "\"EA will remember this as cost savings\"",
           "pt": "\"a EA vai se lembrar disso como economia de custos\""
         },
         {
-          "id": 3301,
+          "id": 13301,
           "en": "three sarcastic options, all ending in a layoff",
-          "pt": "três opções sarcásticas e todas davam demissão"
+          "pt": "três opções sarcásticas e todas dariam demissão"
         },
         {
-          "id": 3302,
+          "id": 13302,
           "en": "\"can I romance HR?\"",
           "pt": "\"posso romancear o RH?\""
         },
         {
-          "id": 3303,
+          "id": 13303,
           "en": "\"it was an honor serving on this spreadsheet\"",
           "pt": "\"foi uma honra servir nesta planilha\""
         },
         {
-          "id": 3304,
+          "id": 13304,
           "en": "Commander Shepard filing for unemployment",
           "pt": "o Commander Shepard pedindo seguro-desemprego"
         },
         {
-          "id": 3305,
+          "id": 13305,
           "en": "\"who the hell's idea was Anthem?\"",
           "pt": "\"Anthem foi ideia de quem?\""
         },
         {
-          "id": 3306,
+          "id": 13306,
           "en": "the Mass Effect 3 ending in three colors of pink slip",
           "pt": "o final do Mass Effect 3 em três cores de carta de demissão"
         },
         {
-          "id": 3307,
+          "id": 13307,
           "en": "a Krogan crying in the parking lot",
           "pt": "um Krogan chorando no estacionamento"
         },
         {
-          "id": 3308,
+          "id": 13308,
           "en": "\"the next Mass Effect will be amazing,\" straight from the coffin",
           "pt": "\"o próximo Mass Effect vai ser incrível\", direto do caixão"
         },
         {
-          "id": 3309,
-          "en": "silence, the writer had already been replaced by AI",
+          "id": 13309,
+          "en": "silence, because the writer had already been replaced by AI",
           "pt": "silêncio, porque trocaram o roteirista por IA antes"
         }
       ]
@@ -1906,52 +1906,52 @@
       "pt": "Sem disco físico, a sua coleção agora se resume a ______.",
       "answers": [
         {
-          "id": 3400,
+          "id": 13400,
           "en": "a password you forgot",
           "pt": "uma senha que você esqueceu"
         },
         {
-          "id": 3401,
+          "id": 13401,
           "en": "the server's good mood",
           "pt": "o bom humor do servidor"
         },
         {
-          "id": 3402,
+          "id": 13402,
           "en": "300 licenses expiring with your credit card",
           "pt": "300 licenças que expiram junto com o seu cartão"
         },
         {
-          "id": 3403,
+          "id": 13403,
           "en": "an empty shelf and a life to match",
           "pt": "uma prateleira vazia e uma vida igual"
         },
         {
-          "id": 3404,
+          "id": 13404,
           "en": "an email starting with \"we regret to inform you\"",
           "pt": "um e-mail começando com \"lamentamos informar\""
         },
         {
-          "id": 3405,
+          "id": 13405,
           "en": "the charity of a Sony lawyer",
           "pt": "a caridade de um advogado da Sony"
         },
         {
-          "id": 3406,
+          "id": 13406,
           "en": "nothing, which your grandkids inherit with interest",
           "pt": "nada, que seus netos vão herdar com juros"
         },
         {
-          "id": 3407,
+          "id": 13407,
           "en": "a plastic case with an already redeemed code",
           "pt": "um pedaço de plástico com um código já usado"
         },
         {
-          "id": 3408,
+          "id": 13408,
           "en": "the right to watch your game vanish",
           "pt": "o direito de assistir o jogo sumir"
         },
         {
-          "id": 3409,
+          "id": 13409,
           "en": "a row in a rich stranger's database",
           "pt": "uma planilha no servidor de um estranho rico"
         }
@@ -1959,56 +1959,56 @@
     },
     {
       "id": 35,
-      "en": "Bungie pulled the plug on Destiny 2 and players discovered ______.",
-      "pt": "A Bungie desligou o Destiny 2 e os jogadores descobriram ______.",
+      "en": "The day Bungie pulls the plug on Destiny 2, players will discover ______.",
+      "pt": "No dia em que a Bungie desligar o Destiny 2, os jogadores vão descobrir ______.",
       "answers": [
         {
-          "id": 3500,
+          "id": 13500,
           "en": "that sunlight exists, and it burns",
           "pt": "que existe luz solar e que ela queima"
         },
         {
-          "id": 3501,
+          "id": 13501,
           "en": "children who are now in college",
           "pt": "filhos que já estão na faculdade"
         },
         {
-          "id": 3502,
+          "id": 13502,
           "en": "that 4,000 hours don't go on a résumé",
           "pt": "que 4.000 horas não entram no currículo"
         },
         {
-          "id": 3503,
+          "id": 13503,
           "en": "the loot was fake and the money wasn't",
           "pt": "que o loot era de mentira e o dinheiro não"
         },
         {
-          "id": 3504,
+          "id": 13504,
           "en": "the shower, a total stranger",
           "pt": "o chuveiro, esse velho desconhecido"
         },
         {
-          "id": 3505,
+          "id": 13505,
           "en": "Sony paid billions for an off switch",
           "pt": "que a Sony pagou bilhões por um interruptor"
         },
         {
-          "id": 3506,
+          "id": 13506,
           "en": "their marriage ended back in season three",
           "pt": "que o casamento acabou na terceira temporada"
         },
         {
-          "id": 3507,
+          "id": 13507,
           "en": "they can suffer just the same on Marathon",
           "pt": "que dá para sofrer igual no Marathon"
         },
         {
-          "id": 3508,
+          "id": 13508,
           "en": "they had been working an unpaid job",
           "pt": "que eram o emprego sem salário de alguém"
         },
         {
-          "id": 3509,
+          "id": 13509,
           "en": "nobody in the clan knows their real name",
           "pt": "que ninguém do clã sabe o nome real deles"
         }
@@ -2020,52 +2020,52 @@
       "pt": "O The Game Awards é basicamente ______.",
       "answers": [
         {
-          "id": 3600,
+          "id": 13600,
           "en": "a commercial that occasionally hands out a trophy",
           "pt": "um comercial que às vezes entrega um troféu"
         },
         {
-          "id": 3601,
-          "en": "Geoff Keighley hugging Kojima for three hours",
-          "pt": "o Geoff Keighley abraçando o Kojima por três horas"
+          "id": 13601,
+          "en": "a Hollywood actor reading a teleprompter for a game they've never touched",
+          "pt": "um ator de Hollywood lendo teleprompter sobre um jogo em que nunca encostou"
         },
         {
-          "id": 3602,
+          "id": 13602,
           "en": "laid-off devs outside, confetti inside",
           "pt": "demitidos do lado de fora, confete do lado de dentro"
         },
         {
-          "id": 3603,
+          "id": 13603,
           "en": "\"wrap it up\" for developers, nine minutes for ads",
           "pt": "\"seja breve\" para quem fez e 9 minutos para o anúncio"
         },
         {
-          "id": 3604,
+          "id": 13604,
           "en": "the Oscars for people who skip showers",
           "pt": "o Oscar para quem não toma banho"
         },
         {
-          "id": 3605,
+          "id": 13605,
           "en": "you up at 3 a.m. to watch a logo",
           "pt": "você acordado até 3h para ver um logo"
         },
         {
-          "id": 3606,
+          "id": 13606,
           "en": "a fanboy war with a budget",
           "pt": "uma briga de fã-clube com orçamento"
         },
         {
-          "id": 3607,
+          "id": 13607,
           "en": "finding out which indie will go broke with a trophy",
           "pt": "o jeito de descobrir qual indie vai falir com prêmio"
         },
         {
-          "id": 3608,
+          "id": 13608,
           "en": "GTA VI winning categories that don't exist",
           "pt": "GTA VI ganhando até categoria que não existe"
         },
         {
-          "id": 3609,
+          "id": 13609,
           "en": "a phone carrier ad with an orchestra",
           "pt": "publicidade de operadora com orquestra"
         }
@@ -2077,52 +2077,52 @@
       "pt": "Agora que usar IA é obrigatório, o estúdio só produz ______.",
       "answers": [
         {
-          "id": 3700,
+          "id": 13700,
           "en": "characters with seven fingers and no soul",
           "pt": "personagens com sete dedos e nenhuma alma"
         },
         {
-          "id": 3701,
+          "id": 13701,
           "en": "meetings about why the game turned out like crap",
           "pt": "reunião sobre por que o jogo saiu uma bosta"
         },
         {
-          "id": 3702,
+          "id": 13702,
           "en": "apologies, generated in seconds",
           "pt": "desculpas, geradas em segundos"
         },
         {
-          "id": 3703,
+          "id": 13703,
           "en": "NPCs genuinely asking for help",
           "pt": "NPCs que pedem socorro de verdade"
         },
         {
-          "id": 3704,
+          "id": 13704,
           "en": "an RPG where everyone is named Elara",
           "pt": "um RPG onde todo mundo se chama Elara"
         },
         {
-          "id": 3705,
+          "id": 13705,
           "en": "bugs nobody can fix because nobody wrote them",
           "pt": "bugs que ninguém sabe consertar porque ninguém escreveu"
         },
         {
-          "id": 3706,
+          "id": 13706,
           "en": "a very happy CEO and a game that won't launch",
           "pt": "um CEO muito feliz e um jogo que não abre"
         },
         {
-          "id": 3707,
+          "id": 13707,
           "en": "premium slop with a battle pass",
           "pt": "slop premium com passe de batalha"
         },
         {
-          "id": 3708,
+          "id": 13708,
           "en": "the same game, but dumber",
           "pt": "o mesmo jogo, mas mais burro"
         },
         {
-          "id": 3709,
+          "id": 13709,
           "en": "résumés, from whoever still works there",
           "pt": "currículos, de quem ainda trabalha lá"
         }
@@ -2134,52 +2134,52 @@
       "pt": "Um jogo de 500 reais só se justifica se vier com ______.",
       "answers": [
         {
-          "id": 3800,
+          "id": 13800,
           "en": "a replacement kidney",
           "pt": "um rim de reposição"
         },
         {
-          "id": 3801,
+          "id": 13801,
           "en": "a minimum wage inside the box",
           "pt": "um salário mínimo dentro da caixa"
         },
         {
-          "id": 3802,
+          "id": 13802,
           "en": "the CEO to do your dishes",
           "pt": "o CEO para lavar a sua louça"
         },
         {
-          "id": 3803,
+          "id": 13803,
           "en": "an apology in person",
           "pt": "um pedido de desculpas em pessoa"
         },
         {
-          "id": 3804,
+          "id": 13804,
           "en": "the entire game, a rare delicacy",
           "pt": "o jogo inteiro, coisa rara"
         },
         {
-          "id": 3805,
+          "id": 13805,
           "en": "Portuguese subtitles, if it isn't too much, your majesty",
           "pt": "legenda em português, se não for pedir demais, majestade"
         },
         {
-          "id": 3806,
+          "id": 13806,
           "en": "the deed to a plot of land",
           "pt": "a escritura de um terreno"
         },
         {
-          "id": 3807,
+          "id": 13807,
           "en": "a Nintendo guy to sue you at home",
           "pt": "um cara da Nintendo para te processar em casa"
         },
         {
-          "id": 3808,
+          "id": 13808,
           "en": "your mom hugging you, saying it's okay to be dumb",
           "pt": "um abraço da sua mãe dizendo que não tem problema ser burro"
         },
         {
-          "id": 3809,
+          "id": 13809,
           "en": "therapy, on the same installment plan",
           "pt": "terapia, parcelada junto"
         }
@@ -2187,56 +2187,56 @@
     },
     {
       "id": 39,
-      "en": "Sony shut down Bluepoint as a reward for ______.",
-      "pt": "A Sony fechou a Bluepoint como prêmio por ______.",
+      "en": "The publisher shut down its best studio as a reward for ______.",
+      "pt": "A publisher fechou seu melhor estúdio como prêmio por ______.",
       "answers": [
         {
-          "id": 3900,
+          "id": 13900,
           "en": "doing great work, a fatal mistake",
           "pt": "fazer um bom trabalho, o erro fatal"
         },
         {
-          "id": 3901,
+          "id": 13901,
           "en": "shipping on time, how dare they",
           "pt": "entregar no prazo, uma afronta"
         },
         {
-          "id": 3902,
+          "id": 13902,
           "en": "failing to make a money-losing live service",
           "pt": "não inventar um jogo como serviço que desse prejuízo"
         },
         {
-          "id": 3903,
+          "id": 13903,
           "en": "remembering single-player games exist",
           "pt": "lembrar que dava para fazer jogo de um jogador"
         },
         {
-          "id": 3904,
-          "en": "Hermen Hulst needing a green number on a spreadsheet",
-          "pt": "o Hermen Hulst precisar de um número verde na planilha"
+          "id": 13904,
+          "en": "scoring a 95 on Metacritic instead of turning one chart green for a week",
+          "pt": "tirar nota 95 da crítica em vez de deixar um gráfico verde por uma semana"
         },
         {
-          "id": 3905,
+          "id": 13905,
           "en": "not asking for Bloodborne nicely enough",
           "pt": "não pedir Bloodborne com jeitinho"
         },
         {
-          "id": 3906,
+          "id": 13906,
           "en": "being too good to survive a quarter",
           "pt": "serem bons demais para sobreviver a um trimestre"
         },
         {
-          "id": 3907,
+          "id": 13907,
           "en": "being attached to health insurance",
           "pt": "terem apego a plano de saúde"
         },
         {
-          "id": 3908,
-          "en": "covering the Bungie hole with their own bodies",
-          "pt": "pagar o rombo da Bungie com o próprio corpo"
+          "id": 13908,
+          "en": "shipping a finished game with no microtransactions on day one",
+          "pt": "lançar um jogo completo sem microtransação no primeiro dia"
         },
         {
-          "id": 3909,
+          "id": 13909,
           "en": "believing \"we're a family\"",
           "pt": "acreditar em \"somos uma família\""
         }
@@ -2248,52 +2248,52 @@
       "pt": "Ocarina of Time voltou e a única coisa nova é ______.",
       "answers": [
         {
-          "id": 4000,
+          "id": 14000,
           "en": "the price, obviously",
           "pt": "o preço, obviamente"
         },
         {
-          "id": 4001,
+          "id": 14001,
           "en": "Navi selling a season pass",
           "pt": "a Navi vendendo passe de temporada"
         },
         {
-          "id": 4002,
+          "id": 14002,
           "en": "your 1998 Link, now with lower back pain",
           "pt": "o seu Link de 1998 agora com dor lombar"
         },
         {
-          "id": 4003,
+          "id": 14003,
           "en": "the Water Temple suing you",
           "pt": "o templo da água processando você"
         },
         {
-          "id": 4004,
+          "id": 14004,
           "en": "Ganondorf with an MBA",
           "pt": "um Ganondorf com MBA"
         },
         {
-          "id": 4005,
+          "id": 14005,
           "en": "your nostalgia in 12 installments",
           "pt": "a sua nostalgia parcelada em 12 vezes"
         },
         {
-          "id": 4006,
+          "id": 14006,
           "en": "a lawyer hiding in every pot",
           "pt": "advogados escondidos em cada pote"
         },
         {
-          "id": 4007,
+          "id": 14007,
           "en": "Zelda asking if you've done anything with your life",
           "pt": "a Zelda perguntando se você já fez algo da vida"
         },
         {
-          "id": 4008,
+          "id": 14008,
           "en": "the horse filing for retirement",
           "pt": "o cavalo pedindo aposentadoria"
         },
         {
-          "id": 4009,
+          "id": 14009,
           "en": "you, old, crying over a children's game",
           "pt": "você, velho, chorando por um jogo de criança"
         }
@@ -2305,52 +2305,52 @@
       "pt": "A gente terminou porque ______.",
       "answers": [
         {
-          "id": 4100,
+          "id": 14100,
           "en": "my Animal Crossing island hit 800 days and the relationship never reached 90",
           "pt": "minha ilha no Animal Crossing tinha 800 dias de visita e o namoro não chegou a 90"
         },
         {
-          "id": 4101,
+          "id": 14101,
           "en": "I memorized 1,025 Pokémon and missed our anniversary by a month",
           "pt": "eu decorei os 1.025 Pokémon e errei o aniversário de namoro por um mês"
         },
         {
-          "id": 4102,
+          "id": 14102,
           "en": "I swapped our anniversary dinner for a Counter-Strike knife",
           "pt": "troquei o nosso jantar de um ano por uma faca no Counter-Strike"
         },
         {
-          "id": 4103,
+          "id": 14103,
           "en": "they did the math: my skin cost more than their gift",
           "pt": "meu amor fez as contas: minha skin custou mais que o presente dele"
         },
         {
-          "id": 4104,
+          "id": 14104,
           "en": "I gave Stardew 300 hours and married Abigail first",
           "pt": "eu dei 300 horas para o Stardew e casei primeiro com a Abigail"
         },
         {
-          "id": 4105,
+          "id": 14105,
           "en": "a Dota match lasts 50 minutes, 48 longer than I ever listened",
           "pt": "uma partida de Dota dura 50 minutos, 48 a mais do que eu escutava"
         },
         {
-          "id": 4106,
+          "id": 14106,
           "en": "we were over before I finished the Final Fantasy XIV tutorial",
           "pt": "o namoro acabou antes de eu sair do tutorial do Final Fantasy XIV"
         },
         {
-          "id": 4107,
+          "id": 14107,
           "en": "I threw the blue shell on the last lap and stood up to celebrate",
           "pt": "joguei o casco azul na última curva e comemorei de pé"
         },
         {
-          "id": 4108,
+          "id": 14108,
           "en": "FIFA got a new version yearly and my affection stayed on the 2019 build",
           "pt": "o FIFA recebia uma versão nova por ano e o meu afeto continuava na de 2019"
         },
         {
-          "id": 4109,
+          "id": 14109,
           "en": "they asked me to pause Elden Ring and I chose the boss",
           "pt": "meu amor pediu para pausar o Elden Ring e eu escolhi o chefe"
         }
@@ -2362,52 +2362,52 @@
       "pt": "Depois do fim do namoro, eu superei ______.",
       "answers": [
         {
-          "id": 4200,
+          "id": 14200,
           "en": "replaying The Last of Us to remember it can always get worse",
           "pt": "zerando The Last of Us para lembrar que sempre pode piorar"
         },
         {
-          "id": 4201,
+          "id": 14201,
           "en": "making my ex in The Sims and removing the pool ladder",
           "pt": "criando o ex no The Sims e tirando a escada da piscina"
         },
         {
-          "id": 4202,
+          "id": 14202,
           "en": "fishing 40 hours in Stardew instead of calling anyone",
           "pt": "pescando 40 horas no Stardew em vez de ligar para alguém"
         },
         {
-          "id": 4203,
+          "id": 14203,
           "en": "romancing the same Baldur's Gate companion for the fourth time",
           "pt": "romanceando a mesma personagem do Baldur's Gate pela quarta vez"
         },
         {
-          "id": 4204,
+          "id": 14204,
           "en": "going back to League, one toxic relationship for another",
           "pt": "voltando para o League of Legends, para trocar uma relação tóxica por outra"
         },
         {
-          "id": 4205,
+          "id": 14205,
           "en": "playing Ring Fit for three days and calling it a new era",
           "pt": "jogando Ring Fit três dias e chamando de nova fase"
         },
         {
-          "id": 4206,
+          "id": 14206,
           "en": "hitting level 80 in GTA Online, where someone still asks me out",
           "pt": "subindo ao nível 80 no GTA Online, onde alguém ainda me chama para sair"
         },
         {
-          "id": 4207,
+          "id": 14207,
           "en": "deleting our Minecraft world with the house in it",
           "pt": "apagando o nosso mundo do Minecraft com a casa dentro"
         },
         {
-          "id": 4208,
+          "id": 14208,
           "en": "opening 200 FUT packs to feel a familiar kind of rejection",
           "pt": "abrindo 200 pacotes no FUT para sentir rejeição de um jeito conhecido"
         },
         {
-          "id": 4209,
+          "id": 14209,
           "en": "leaving a note about my ex at every Dark Souls bonfire",
           "pt": "deixando um bilhete em cada ponto de descanso de Dark Souls"
         }
@@ -2419,52 +2419,52 @@
       "pt": "O jogador de Free Fire é reconhecido por ______.",
       "answers": [
         {
-          "id": 4300,
+          "id": 14300,
           "en": "carrying a ten-foot charger and 12% emotional battery",
           "pt": "andar com um carregador de 3 metros e a autonomia emocional de 12%"
         },
         {
-          "id": 4301,
+          "id": 14301,
           "en": "knowing the price of 1,060 diamonds but not of rice",
           "pt": "saber o preço de 1.060 diamantes e não saber o do arroz"
         },
         {
-          "id": 4302,
+          "id": 14302,
           "en": "having 128 GB of storage and not one photo with a friend",
           "pt": "ter 128 GB de memória e nenhuma foto com amigo"
         },
         {
-          "id": 4303,
+          "id": 14303,
           "en": "saying \"one more\" for four hours while the rice burns",
           "pt": "pedir \"só mais uma\" há quatro horas, com o arroz queimando"
         },
         {
-          "id": 4304,
+          "id": 14304,
           "en": "a character in a R$300 outfit driven by someone in ripped shorts",
           "pt": "um boneco com roupa de 300 reais controlado por alguém de bermuda furada"
         },
         {
-          "id": 4305,
+          "id": 14305,
           "en": "knowing every public outlet within three miles",
           "pt": "conhecer a tomada de todo lugar público num raio de 5 km"
         },
         {
-          "id": 4306,
+          "id": 14306,
           "en": "2,000 matches and a one-page résumé that's blank",
           "pt": "ter 2.000 partidas num currículo de uma página em branco"
         },
         {
-          "id": 4307,
+          "id": 14307,
           "en": "a screen protector cracked since the last World Cup",
           "pt": "uma película trincada desde a Copa passada"
         },
         {
-          "id": 4308,
+          "id": 14308,
           "en": "calling three strangers \"my squad\" who vanish when he goes down",
           "pt": "chamar de \"meu time\" três estranhos que somem quando ele cai"
         },
         {
-          "id": 4309,
+          "id": 14309,
           "en": "hearing footsteps in game and not mom at the door",
           "pt": "ouvir passos no jogo e não ouvir a mãe na porta"
         }
@@ -2476,52 +2476,52 @@
       "pt": "Jogo de celular é de graça, você só paga com ______.",
       "answers": [
         {
-          "id": 4400,
+          "id": 14400,
           "en": "27 ads for a game that isn't the one advertised",
           "pt": "27 anúncios de um jogo que não é o anunciado"
         },
         {
-          "id": 4401,
+          "id": 14401,
           "en": "a screaming king in an ad for a puzzle you'll never see",
           "pt": "um rei gritando no anúncio por um puzzle que você nunca vai ver"
         },
         {
-          "id": 4402,
+          "id": 14402,
           "en": "a three-pixel close button that sends you to the store",
           "pt": "um X de 3 pixels que te leva direto para a loja"
         },
         {
-          "id": 4403,
+          "id": 14403,
           "en": "40 minutes a day, enough to learn a language a year",
           "pt": "40 minutos por dia, que dariam um idioma por ano"
         },
         {
-          "id": 4404,
+          "id": 14404,
           "en": "your contacts, photos and location, to line up three fruits",
           "pt": "acesso aos seus contatos, fotos e localização para organizar três frutinhas"
         },
         {
-          "id": 4405,
+          "id": 14405,
           "en": "a R$4.90 pack that quietly became R$1,200",
           "pt": "um pacote de 4,90 que já virou 1.200 reais sem você perceber"
         },
         {
-          "id": 4406,
+          "id": 14406,
           "en": "your entire year-end bonus, for a 2 MB waifu",
           "pt": "o seu 13º inteiro, em nome de uma waifu de 2 MB"
         },
         {
-          "id": 4407,
+          "id": 14407,
           "en": "a 7 a.m. alert from a dragon that misses you more than your family does",
           "pt": "notificação às 7h de um dragão que sente mais sua falta que sua família"
         },
         {
-          "id": 4408,
+          "id": 14408,
           "en": "energy that refills in 8 hours, more than you sleep",
           "pt": "energia que recarrega em 8 horas, o que é mais do que você dorme"
         },
         {
-          "id": 4409,
+          "id": 14409,
           "en": "0.6% odds and 100% certainty this is the one",
           "pt": "0,6% de chance e 100% de certeza de que agora vem"
         }
@@ -2533,52 +2533,52 @@
       "pt": "Ser CLT é ______.",
       "answers": [
         {
-          "id": 4500,
+          "id": 14500,
           "en": "doing Death Stranding deliveries on tutorial pay",
           "pt": "fazer missão de entrega do Death Stranding com salário do tutorial"
         },
         {
-          "id": 4501,
+          "id": 14501,
           "en": "Tom Nook with a benefits package",
           "pt": "o Tom Nook com carteira assinada"
         },
         {
-          "id": 4502,
+          "id": 14502,
           "en": "an escort mission where the NPC is your boss",
           "pt": "uma fase de escolta em que o NPC é o seu chefe"
         },
         {
-          "id": 4503,
+          "id": 14503,
           "en": "grinding 30 years to unlock the retiree skin",
           "pt": "grindar 30 anos para desbloquear a skin de aposentado"
         },
         {
-          "id": 4504,
-          "en": "a The Sims where the only option is \"go to work\"",
+          "id": 14504,
+          "en": "a Sims game where the only option is \"go to work\"",
           "pt": "um The Sims em que só dá para clicar em \"trabalhar\""
         },
         {
-          "id": 4505,
+          "id": 14505,
           "en": "a 12-month battle pass with a year-end bonus as the reward",
           "pt": "passe de batalha de 12 meses com prêmio chamado 13º"
         },
         {
-          "id": 4506,
+          "id": 14506,
           "en": "leveling up with the same gear since 2018",
           "pt": "subir de nível e continuar com o mesmo equipamento desde 2018"
         },
         {
-          "id": 4507,
+          "id": 14507,
           "en": "an autosave that drops you straight into Monday",
           "pt": "um save automático que leva você direto para segunda-feira"
         },
         {
-          "id": 4508,
+          "id": 14508,
           "en": "being a Pikmin for a manager with a whistle",
           "pt": "ser o Pikmin de um gerente que assobia"
         },
         {
-          "id": 4509,
+          "id": 14509,
           "en": "waiting for a holiday like it's Half-Life 3",
           "pt": "esperar o feriado como quem espera Half-Life 3"
         }
@@ -2590,52 +2590,52 @@
       "pt": "O RH me chamou para conversar sobre ______.",
       "answers": [
         {
-          "id": 4600,
+          "id": 14600,
           "en": "the 43 bathroom minutes that matched my Clash Royale log",
           "pt": "os 43 minutos de banheiro que coincidiram com o meu Clash Royale"
         },
         {
-          "id": 4601,
+          "id": 14601,
           "en": "my back-pain sick note on GTA launch week",
           "pt": "o atestado de dor nas costas na semana do lançamento do GTA"
         },
         {
-          "id": 4602,
+          "id": 14602,
           "en": "the Switch plugged into the meeting room TV",
           "pt": "o Switch conectado na TV da sala de reunião"
         },
         {
-          "id": 4603,
+          "id": 14603,
           "en": "the same grandma's third funeral, always on a WoW expansion day",
           "pt": "o terceiro enterro da mesma avó, sempre em dia de expansão do WoW"
         },
         {
-          "id": 4604,
+          "id": 14604,
           "en": "my work badge showing up on my 2 p.m. Valorant stream",
           "pt": "o crachá que apareceu na minha live de Valorant às 14h"
         },
         {
-          "id": 4605,
+          "id": 14605,
           "en": "the budget spreadsheet with a tab for my Stardew farm",
           "pt": "a planilha de orçamento que tinha uma aba da minha fazenda no Stardew"
         },
         {
-          "id": 4606,
+          "id": 14606,
           "en": "my 14 late arrivals, all on Destiny reset day",
           "pt": "os 14 atrasos, todos no dia de reset do Destiny"
         },
         {
-          "id": 4607,
+          "id": 14607,
           "en": "the intern I trained purely to farm for me",
           "pt": "o estagiário que eu treinei só para farmar para mim"
         },
         {
-          "id": 4608,
+          "id": 14608,
           "en": "\"League Grandmaster\" listed under work experience",
           "pt": "o meu currículo com \"Grão-Mestre no League\" em experiência"
         },
         {
-          "id": 4609,
+          "id": 14609,
           "en": "the meeting where I told the director to \"git gud\"",
           "pt": "a reunião em que eu respondi \"git gud\" para o diretor"
         }
