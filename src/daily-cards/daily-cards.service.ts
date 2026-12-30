@@ -14,6 +14,7 @@ import {
     dailyToday,
 } from "../daily/daily.constants";
 import cards from "./cards.json";
+import retired from "./retired-cards.json";
 import {
     DAILY_CARDS_MAX_VOTES,
     dealHand,
@@ -34,19 +35,25 @@ const RESULTS_LIMIT = 10;
 const CREDITED_PLAYERS = 3;
 
 const answers = new Map(
-    cards.prompts.flatMap((p) => p.answers).map((card) => [card.id, card]),
+    [...retired.prompts, ...cards.prompts]
+        .flatMap((p) => p.answers)
+        .map((card) => [card.id, card]),
 );
 const answer = (id: number): DailyCardDto => answers.get(id) as DailyCardDto;
 // Picked field by field so the prompt never carries the whole answer list to the client.
-const prompt = (date: string): DailyCardDto => {
-    const { id, en, pt, gameId } = roundOf(date) as DailyCardDto;
+const promptOf = (round: ReturnType<typeof roundOf>): DailyCardDto => {
+    const { id, en, pt, gameId } = round as DailyCardDto;
     return { id, en, pt, gameId };
 };
-const handOf = (date: string, userId: string) =>
+const handOf = (
+    date: string,
+    userId: string,
+    round: ReturnType<typeof roundOf>,
+) =>
     dealHand(
         date,
         userId,
-        roundOf(date).answers.map((card) => card.id),
+        round.answers.map((card) => card.id),
     );
 
 const isDuplicate = (error: unknown) =>
@@ -68,11 +75,12 @@ export class DailyCardsService {
         const played = userId
             ? await this.playRepository.findOneBy({ date, userId })
             : null;
+        const round = await this.openRound(date, played);
         return {
             date,
             nextResetAt: dailyNextResetAt(date),
-            prompt: prompt(date),
-            hand: userId ? handOf(date, userId).map(answer) : [],
+            prompt: promptOf(round),
+            hand: userId ? handOf(date, userId, round).map(answer) : [],
             playedCard: played ? answer(played.cardId) : null,
             yesterday: await this.findRound(addDays(date, -1), userId),
         };
@@ -80,7 +88,8 @@ export class DailyCardsService {
 
     async play(userId: string, cardId: number) {
         const date = dailyToday();
-        if (!handOf(date, userId).includes(cardId)) {
+        const round = await this.openRound(date);
+        if (!handOf(date, userId, round).includes(cardId)) {
             throw new BadRequestException("This card is not in your hand");
         }
         try {
@@ -124,6 +133,17 @@ export class DailyCardsService {
         return this.findToday(userId);
     }
 
+    /** Today's round, set by the viewer's own card or else by the first card played. */
+    private async openRound(date: string, played?: DailyCardPlay | null) {
+        const first =
+            played ??
+            (await this.playRepository.findOne({
+                where: { date },
+                order: { createdAt: "ASC" },
+            }));
+        return roundOf(date, first?.cardId);
+    }
+
     private async findRound(
         date: string,
         userId?: string,
@@ -143,7 +163,8 @@ export class DailyCardsService {
               )
             : null;
         return {
-            prompt: prompt(date),
+            // The cards come in the order they were played.
+            prompt: promptOf(roundOf(date, round.cardIds[0])),
             playedCard: mine ? answer(mine.cardId) : null,
             pair: pair && pair.map(answer),
             votesLeft,
