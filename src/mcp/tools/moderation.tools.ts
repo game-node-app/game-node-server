@@ -12,10 +12,14 @@ import { HandleReportRequestDto } from "../../report/dto/handle-report-request.d
 import type { ReportDetailDto } from "../../report/dto/report-response.dto";
 import type { Report } from "../../report/entity/report.entity";
 import {
+    REPORT_AUTHOR_MESSAGE_MAX_LENGTH,
     ReportContentAction,
+    ReportProfileField,
+    ReportSourceType,
     ReportUserAction,
 } from "../../report/report.constants";
 import type { ReportTargetSnapshot } from "../../report/report.constants";
+import { assertReportDecision } from "../../report/report-target.handlers";
 import { ReportService } from "../../report/report.service";
 import { ReviewsService } from "../../reviews/reviews.service";
 import { EUserRoles } from "../../utils/constants";
@@ -57,6 +61,21 @@ type ReportViewRow = Pick<
     userAction?: ReportUserAction | null;
     reportCount?: number;
 };
+
+interface HandleReportInput {
+    report_id: number;
+    content_action: ReportContentAction;
+    user_action: ReportUserAction;
+    profile_fields?: ReportProfileField[];
+    author_message?: string;
+}
+
+const handleReportDto = (input: HandleReportInput): HandleReportRequestDto => ({
+    contentAction: input.content_action,
+    userAction: input.user_action,
+    profileFields: input.profile_fields,
+    authorMessage: input.author_message,
+});
 
 type LockoutStatus = "active" | "suspended" | "banned";
 
@@ -158,13 +177,29 @@ export class ModerationTools implements McpToolsProvider {
                 name: "handle_report",
                 title: "Handle report",
                 description:
-                    "Close every open report on a target with the same two decisions as the report queue: content_action keep or remove the reported content, and user_action none, alert, suspend for 14 days or ban the reported user. remove, suspend and ban need confirm with the user first.",
+                    "Close every open report on a target with the same two decisions as the report queue: content_action keep or remove the reported content, and user_action none, alert, suspend for 14 days or ban the reported user. For a reported profile, remove clears only the parts named in profile_fields. author_message is shown to the reported user in the notification. remove, suspend and ban need confirm with the user first.",
                 kind: "destructive",
                 roles: [EUserRoles.ADMIN, EUserRoles.MOD],
                 input: {
                     report_id: reportId,
                     content_action: z.enum(Object.values(ReportContentAction)),
                     user_action: z.enum(Object.values(ReportUserAction)),
+                    profile_fields: z
+                        .array(z.enum(Object.values(ReportProfileField)))
+                        .min(1)
+                        .optional()
+                        .describe(
+                            "Only for remove on a profile, where it is required. username is replaced with a generated one.",
+                        ),
+                    author_message: z
+                        .string()
+                        .trim()
+                        .min(1)
+                        .max(REPORT_AUTHOR_MESSAGE_MAX_LENGTH)
+                        .optional()
+                        .describe(
+                            "Plain text for the reported user, in their language: what broke the rules and what to change. Never name the reporter.",
+                        ),
                 },
                 confirm: (input) =>
                     input.content_action === ReportContentAction.REMOVE ||
@@ -563,24 +598,9 @@ export class ModerationTools implements McpToolsProvider {
         return detail;
     }
 
-    private async reportPreview(
-        ctx: McpToolContext,
-        input: {
-            report_id: number;
-            content_action: ReportContentAction;
-            user_action: ReportUserAction;
-        },
-    ) {
+    private async reportPreview(ctx: McpToolContext, input: HandleReportInput) {
         const detail = await this.reportDecision(ctx, input.report_id);
-        if (
-            input.content_action === ReportContentAction.REMOVE &&
-            !this.reportService.handlers[detail.sourceType].remove
-        ) {
-            throw new HttpException(
-                "The reported content type cannot be removed.",
-                HttpStatus.BAD_REQUEST,
-            );
-        }
+        assertReportDecision(detail.sourceType, handleReportDto(input));
         if (
             input.user_action === ReportUserAction.BAN &&
             !ctx.roles.includes(EUserRoles.ADMIN)
@@ -595,7 +615,9 @@ export class ModerationTools implements McpToolsProvider {
         );
         const contentEffect =
             input.content_action === ReportContentAction.REMOVE
-                ? "permanently deletes the reported content"
+                ? detail.sourceType === ReportSourceType.PROFILE
+                    ? `permanently clears the profile's ${input.profile_fields?.join(", ")}`
+                    : "permanently deletes the reported content"
                 : "keeps the reported content";
         const userEffect =
             input.user_action === ReportUserAction.BAN
@@ -615,6 +637,7 @@ export class ModerationTools implements McpToolsProvider {
             },
             content_action: input.content_action,
             user_action: input.user_action,
+            author_message: input.author_message ?? null,
             reports_closed: detail.reports.length,
             effect: `${contentEffect} and ${userEffect}; closes ${detail.reports.length} open report(s)`,
         };
@@ -622,18 +645,14 @@ export class ModerationTools implements McpToolsProvider {
 
     private async handleReport(
         ctx: McpToolContext,
-        input: {
-            report_id: number;
-            content_action: ReportContentAction;
-            user_action: ReportUserAction;
-        },
+        input: HandleReportInput,
     ): Promise<CallToolResult> {
         return run(async () => {
             const detail = await this.reportDecision(ctx, input.report_id);
-            const dto = await validateDto(HandleReportRequestDto, {
-                contentAction: input.content_action,
-                userAction: input.user_action,
-            });
+            const dto = await validateDto(
+                HandleReportRequestDto,
+                handleReportDto(input),
+            );
             if (!(dto instanceof HandleReportRequestDto)) return dto;
             await this.reportService.handle(ctx.userId, detail.id, dto);
             return ok({

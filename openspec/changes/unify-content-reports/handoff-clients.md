@@ -169,17 +169,25 @@ group (`sourceType` + `targetId` + open/closed state).
 }
 ```
 
-Both fields are required and have no default. Independent choices: content is
+`contentAction` and `userAction` are required and have no default. Independent choices: content is
 kept or removed, and separately the author is not sanctioned, alerted,
 suspended for 14 days, or banned. `keep` + `none` dismisses the report.
 `remove` + `none` removes the content without sanctioning anyone. Every other
 combination is allowed. One decision closes every open report on that target
 with the same values.
 
+Two optional fields:
+
+- `profileFields`: `bio`, `avatar`, `banner`, `username`. Required for `remove`
+  on a `profile`, which clears only those parts. `username` is replaced with a
+  generated one.
+- `authorMessage`: plain text, at most 240 characters, delivered as
+  `preview.reason` in the author's notification.
+
 | Status    | When                                                                                                                                                                                              |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 201       | Applied and every open report on the target is closed. Empty body.                                                                                                                                |
-| 400       | A choice is missing, the report is already closed (including the loser of two concurrent decisions), `remove` for a `profile`, or `ban` by a moderator without the `admin` role. Nothing changes. |
+| 400       | A choice is missing, the report is already closed (including the loser of two concurrent decisions), `remove` for a `profile` without `profileFields`, `profileFields` in any other decision, `authorMessage` on a dismissal, or `ban` by a moderator without the `admin` role. Nothing changes. |
 | 401 / 403 | As above.                                                                                                                                                                                         |
 | 404       | Unknown report id.                                                                                                                                                                                |
 
@@ -284,9 +292,8 @@ The old form has one select (`discard`/`alert`/`suspend`/`ban`) and a
 `deleteReportedContent` checkbox that starts checked. Both are gone. Replace it
 with two independent choices and no preselected value:
 
-- Content: `keep` or `remove`. For `sourceType: "profile"` the server rejects
-  `remove` with 400, so disable or hide it and say why ("profiles are not
-  removed through reports").
+- Content: `keep` or `remove`. For `sourceType: "profile"`, `remove`
+  also needs the profile parts to clear (`profileFields`).
 - Author: `none`, `alert`, `suspend` (14 days), `ban` (admin only). Hide or
   disable `ban` for a moderator who is not an admin; the server answers 400.
 
@@ -294,7 +301,8 @@ Keep Confirm disabled until both choices are made, and describe the selected
 outcome (the old `actionDescription` switch can stay, reworded: `keep` +
 `none` = dismiss, `remove` + `none` = remove content without sanction,
 `keep` + `alert` = alert and keep, and so on). There is no undo for `remove`.
-The body posted to `POST /v1/report/:id/handle` is exactly the two enum fields.
+The body posted to `POST /v1/report/:id/handle` is the two enum fields plus
+`profileFields` and `authorMessage` when they apply.
 Invalidate both the queue (`useReports`) and the detail (`useReport`) after
 success, since handling closes every report on the target.
 
@@ -431,6 +439,5 @@ What stays compatible for released apps:
 - No report response is read by released mobile or web apps; only the admin app
   and the MCP tools read the staff routes.
 
-Not in this change: hiding or restoring content, clearing a profile's username,
-bio or images from a report, appeals, and notifying reporters of the outcome.
-Removing a profile is rejected; removing anything else is permanent.
+Not in this change: hiding or restoring content, appeals, and notifying reporters of the outcome.
+A profile is cleared in parts, never removed. Every removal is permanent.

@@ -14,7 +14,7 @@ With `admin:read`, `list_reports` and `get_report` SHALL be available to `ADMIN`
 - **THEN** the result includes the content as reported and says it no longer exists
 
 ### Requirement: Handle report tool
-With `admin:moderation`, `handle_report` SHALL be available to `ADMIN` and `MOD`, accept a report id, a required `content_action` (`keep`, `remove`), a required `user_action` (`none`, `alert`, `suspend`, `ban`) and `confirm`, and apply them as `POST /v1/report/:id/handle` does. `suspend`, `ban` and `remove` SHALL need `confirm: true`.
+With `admin:moderation`, `handle_report` SHALL be available to `ADMIN` and `MOD`, accept a report id, a required `content_action` (`keep`, `remove`), a required `user_action` (`none`, `alert`, `suspend`, `ban`) optional `profile_fields` and `author_message`, and `confirm`, and apply them as `POST /v1/report/:id/handle` does. `suspend`, `ban` and `remove` SHALL need `confirm: true`.
 
 #### Scenario: Discard without confirmation
 - **WHEN** a mod calls `handle_report` with `content_action: "keep"` and `user_action: "none"`

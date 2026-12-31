@@ -6,8 +6,16 @@ import { CommentService } from "../comment/comment.service";
 import { PostsService } from "../posts/posts.service";
 import { ProfileService } from "../profile/profile.service";
 import { ReviewsService } from "../reviews/reviews.service";
-import { ReportSourceType } from "./report.constants";
-import type { ReportTargetSnapshot } from "./report.constants";
+import {
+    ReportContentAction,
+    ReportSourceType,
+    ReportUserAction,
+} from "./report.constants";
+import type { HandleReportRequestDto } from "./dto/handle-report-request.dto";
+import type {
+    ReportProfileField,
+    ReportTargetSnapshot,
+} from "./report.constants";
 
 export interface ReportTarget {
     /** Author of the reported content; the report stores it as `targetProfileUserId`. */
@@ -21,12 +29,45 @@ export type ReportTargetCleanup = () => Promise<void>;
 export interface ReportTargetHandler {
     /** Without a viewer only existence is checked, so staff still find private content. */
     find(id: string, viewerId?: string): Promise<ReportTarget | null>;
-    /** Absent for targets that cannot be removed, which is what makes `remove` a 400. */
-    remove?(
+    /** `profileFields` is only set for profiles, which are cleared in parts instead of removed. */
+    remove(
         manager: EntityManager,
         authorId: string,
         id: string,
+        profileFields?: ReportProfileField[],
     ): Promise<ReportTargetCleanup | undefined>;
+}
+
+/** Refuses contradictory decisions; shared by the handler and the MCP preview. */
+export function assertReportDecision(
+    sourceType: ReportSourceType,
+    dto: HandleReportRequestDto,
+) {
+    const removesContent = dto.contentAction === ReportContentAction.REMOVE;
+    const clearsProfile =
+        removesContent && sourceType === ReportSourceType.PROFILE;
+    if (clearsProfile && !dto.profileFields?.length) {
+        throw new HttpException(
+            "A profile cannot be removed. Choose which profile fields to clear.",
+            HttpStatus.BAD_REQUEST,
+        );
+    }
+    if (!clearsProfile && dto.profileFields) {
+        throw new HttpException(
+            "Profile fields can only be cleared by removing content from a reported profile.",
+            HttpStatus.BAD_REQUEST,
+        );
+    }
+    if (
+        dto.authorMessage &&
+        !removesContent &&
+        dto.userAction === ReportUserAction.NONE
+    ) {
+        throw new HttpException(
+            "A dismissed report does not notify the author, so it cannot carry a message.",
+            HttpStatus.BAD_REQUEST,
+        );
+    }
 }
 
 export interface ReportTargetServices {
@@ -172,6 +213,8 @@ export function buildReportTargetHandlers({
                     },
                 };
             },
+            remove: (manager, _authorId, id, profileFields = []) =>
+                profileService.clearFields(manager, id, profileFields),
         },
         [ReportSourceType.POST]: {
             find: async (id) => {

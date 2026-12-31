@@ -11,6 +11,7 @@ import { UpdateProfileDto } from "./dto/update-profile.dto";
 import { InjectRepository } from "@nestjs/typeorm";
 import { Profile } from "./entities/profile.entity";
 import { In, Not, Repository } from "typeorm";
+import type { EntityManager } from "typeorm";
 import { UserOnboarding } from "../onboarding/entities/user-onboarding.entity";
 import { isDuplicateProfileKeyError } from "./profile-errors";
 import { ProfileAvatar } from "./entities/profile-avatar.entity";
@@ -38,6 +39,7 @@ import {
 } from "./profile-slug";
 import type { SlugAvailabilityDto } from "./dto/slug-availability.dto";
 import { length } from "class-validator";
+import { ReportProfileField } from "../report/report.constants";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** A generated candidate can lose a rare race for its username or address; retry it this often. */
@@ -70,15 +72,9 @@ export class ProfileService {
      */
     async create(userId: string) {
         for (let attempt = 1; attempt <= PROFILE_CREATE_ATTEMPTS; attempt++) {
-            const username = generateUsername("-", 4, 20);
-            const slug = toProfileSlug(username);
-            // Two unique keys may be taken: the username and the address derived from it.
-            const candidateInUse =
-                (await this.existsByUserName(username)) ||
-                (slug !== null &&
-                    (isReservedProfileSlug(slug) ||
-                        (await this.existsBySlug(slug))));
-            if (candidateInUse) continue;
+            const candidate = await this.generateFreeUsername();
+            if (!candidate) continue;
+            const { username, slug } = candidate;
 
             try {
                 await this.profileRepository.manager.transaction(
@@ -108,6 +104,108 @@ export class ProfileService {
             "Could not create a profile",
             HttpStatus.INTERNAL_SERVER_ERROR,
         );
+    }
+
+    /** One random candidate, or null when it is already in use. */
+    private async generateFreeUsername() {
+        const username = generateUsername("-", 4, 20);
+        const slug = toProfileSlug(username);
+        // Two unique keys may be taken: the username and the address derived from it.
+        const inUse =
+            (await this.existsByUserName(username)) ||
+            (slug !== null &&
+                (isReservedProfileSlug(slug) ||
+                    (await this.existsBySlug(slug))));
+        return inUse ? null : { username, slug };
+    }
+
+    /**
+     * Staff clearing of a reported profile, inside the caller's transaction. Returns the storage
+     * and translation cleanup to run after commit.
+     */
+    async clearFields(
+        manager: EntityManager,
+        userId: string,
+        fields: ReportProfileField[],
+    ): Promise<(() => Promise<void>) | undefined> {
+        const slots = PROFILE_IMAGE_ALLOWED_IDENTIFIERS.filter((slot) =>
+            (fields as string[]).includes(slot),
+        );
+        const videos = manager.getRepository(ProfileVideo);
+        // Slot rows first, like updateProfileImage; deleting them also cancels a running conversion.
+        const slotVideos = slots.length
+            ? await videos.find({
+                  where: { profileUserId: userId, type: In(slots) },
+                  order: { id: "ASC" },
+                  lock: { mode: "pessimistic_write" },
+              })
+            : [];
+
+        const profiles = manager.getRepository(Profile);
+        const profile = await profiles.findOne({
+            where: { userId },
+            relations: { avatar: true, banner: true },
+        });
+        if (!profile) return undefined;
+
+        const clearsBio = fields.includes(ReportProfileField.BIO);
+        // The column is nullable; its public type predates that and is kept for clients.
+        if (clearsBio) profile.bio = null as unknown as string;
+        if (fields.includes(ReportProfileField.USERNAME)) {
+            let candidate: Awaited<
+                ReturnType<ProfileService["generateFreeUsername"]>
+            > = null;
+            for (
+                let attempt = 1;
+                !candidate && attempt <= PROFILE_CREATE_ATTEMPTS;
+                attempt++
+            ) {
+                candidate = await this.generateFreeUsername();
+            }
+            if (!candidate) {
+                throw new HttpException(
+                    "Could not generate a username",
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                );
+            }
+            profile.username = candidate.username;
+            profile.slug = candidate.slug;
+            // No cooldown: the user did not pick this username and may choose another one now.
+            profile.usernameLastUpdatedAt = null;
+        }
+
+        const { avatar, banner } = profile;
+        const removed: { filename: string; extension: string }[] = [];
+        if (slots.includes("avatar") && avatar) {
+            profile.avatar = null;
+            removed.push(avatar);
+        }
+        if (slots.includes("banner") && banner) {
+            profile.banner = null;
+            removed.push(banner);
+        }
+        await profiles.save(profile);
+        if (avatar && !profile.avatar)
+            await manager.getRepository(ProfileAvatar).delete(avatar.id);
+        if (banner && !profile.banner)
+            await manager.getRepository(ProfileBanner).delete(banner.id);
+        if (slotVideos.length)
+            await videos.delete(slotVideos.map((video) => video.id));
+
+        return async () => {
+            for (const image of removed)
+                await this.deleteObject(`${image.filename}.${image.extension}`);
+            for (const video of slotVideos)
+                await this.deleteObject(
+                    video.filename ? `${video.filename}.mp4` : null,
+                );
+            // The worker drops the translations of an empty bio.
+            if (clearsBio)
+                await this.contentTranslationQueue.enqueue(
+                    ContentTranslationSourceType.PROFILE_BIO,
+                    userId,
+                );
+        };
     }
 
     private async storeImage(

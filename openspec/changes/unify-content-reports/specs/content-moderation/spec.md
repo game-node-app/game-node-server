@@ -116,12 +116,23 @@ Handling a report SHALL require two explicit choices: a content action (`keep` o
 - **WHEN** staff handle a report without one of the two choices
 - **THEN** the system responds with HTTP 400 and the report stays open
 
-### Requirement: Profiles cannot be removed through a report
-The system SHALL reject the content action `remove` for a reported profile.
+### Requirement: Reported profiles are cleared in parts
+A profile SHALL NOT be removed through a report. The content action `remove` on a reported profile SHALL name at least one part to clear: `bio`, `avatar`, `banner` or `username`. Only the named parts SHALL change. Clearing `avatar` or `banner` SHALL also remove that slot's video and delete the stored files after commit. Clearing `username` SHALL replace it with a generated one and let the user choose another without waiting. Naming parts in any other decision SHALL be rejected.
 
-#### Scenario: Remove chosen for a profile
-- **WHEN** staff handle a profile report with `remove`
+#### Scenario: Bio and banner are cleared
+- **WHEN** staff handle a profile report with `remove` and the parts `bio` and `banner`
+- **THEN** both are emptied, the picture and username stay, and the report is closed
+
+#### Scenario: Remove chosen without parts
+- **WHEN** staff handle a profile report with `remove` and no parts
 - **THEN** the system responds with HTTP 400, nobody is sanctioned and the report stays open
+
+### Requirement: Staff can write to the author
+A decision MAY carry a plain-text message of at most 240 characters, which SHALL be delivered in the author's moderation notification. A message on a dismissal (`keep` and `none`) SHALL be rejected, because a dismissal notifies nobody.
+
+#### Scenario: Alert with a message
+- **WHEN** staff handle a report with `keep`, `alert` and a message
+- **THEN** the author's notification contains that message
 
 ### Requirement: One decision closes all open reports on a target
 Handling a report SHALL close every open report on the same target, recording the same decision, the staff member and the date on each. Handling a report that is already closed SHALL be rejected without further effect.
