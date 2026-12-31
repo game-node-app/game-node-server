@@ -100,7 +100,8 @@ export class ProfileMetricsSummaryService {
         );
 
         const secondsByGame = sumBy(visibleCurrentRows, (row) => row.gameId);
-        const topGames = this.buildTopGames(secondsByGame);
+        const playedGames = this.rankGames(secondsByGame);
+        const topGames = playedGames.slice(0, TOP_GAMES_LIMIT);
 
         const [topGenre, topPlatform] = await Promise.all([
             this.findTopGenre(secondsByGame),
@@ -112,6 +113,7 @@ export class ProfileMetricsSummaryService {
             current: toWindow(visibleCurrentRows),
             previous: toWindow(visiblePreviousRows),
             topGames,
+            playedGames,
             topGenre,
             topPlatform,
             playedInPeriod: counts.played,
@@ -120,10 +122,10 @@ export class ProfileMetricsSummaryService {
         };
     }
 
-    private buildTopGames(
+    private rankGames(
         secondsByGame: Map<number, number>,
     ): ProfileMetricsSummaryGameDto[] {
-        return topEntries(secondsByGame, TOP_GAMES_LIMIT).map(
+        return topEntries(secondsByGame, secondsByGame.size).map(
             ([gameId, totalPlaytimeSeconds]) => ({
                 gameId,
                 totalPlaytimeSeconds,
@@ -234,6 +236,7 @@ function emptySummary(
         current: { ...emptyWindow },
         previous: { ...emptyWindow },
         topGames: [],
+        playedGames: [],
         topGenre: null,
         topPlatform: null,
         playedInPeriod: 0,

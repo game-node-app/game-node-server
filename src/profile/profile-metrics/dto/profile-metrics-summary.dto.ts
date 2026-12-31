@@ -45,6 +45,11 @@ export class ProfileMetricsSummaryResponseDto {
     /** The five most played games of the current window, most played first. */
     topGames: ProfileMetricsSummaryGameDto[];
     /**
+     * Every game with playtime in the current window, most played first.
+     * `topGames` is its first five.
+     */
+    playedGames: ProfileMetricsSummaryGameDto[];
+    /**
      * Genre with the most playtime. A game counts fully toward each of its
      * genres. `null` when nothing was played or the games have no genre.
      */
