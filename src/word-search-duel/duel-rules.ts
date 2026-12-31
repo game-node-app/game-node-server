@@ -3,6 +3,18 @@
  * changes the `DuelMatch` it receives, as of `now` (epoch milliseconds).
  */
 import { MIN_LETTERS } from "../daily/daily-word-search";
+import {
+    DuelError,
+    finish,
+    joinDuel,
+    leaderOf,
+    lifecycleViewOf,
+    opponentOf,
+    playerOf,
+    runningPlayer,
+    tickDuel,
+} from "../duel/duel-lifecycle";
+import type { DuelShell } from "../duel/duel-lifecycle";
 import { layOutBoard, placementOf, shuffled } from "./duel-board";
 import type {
     DuelBoard,
@@ -11,8 +23,17 @@ import type {
     Random,
 } from "./duel-board";
 
-export const DUEL_INVITE_MS = 5 * 60_000;
-export const DUEL_COUNTDOWN_MS = 3_000;
+export {
+    DUEL_AWAY_MS,
+    DUEL_COUNTDOWN_MS,
+    DUEL_DISCONNECT_MS,
+    DUEL_INVITE_MS,
+    DuelError,
+    leaveDuel as leave,
+    readyDuel as ready,
+} from "../duel/duel-lifecycle";
+export type { DuelStatus } from "../duel/duel-lifecycle";
+
 /** By grid side: more words, more time. */
 const TIME_LIMITS: Record<number, number> = {
     8: 5 * 60_000,
@@ -21,9 +42,6 @@ const TIME_LIMITS: Record<number, number> = {
 };
 export const timeLimitOf = (match: Pick<DuelMatch, "board">) =>
     TIME_LIMITS[match.board.rows.length];
-export const DUEL_DISCONNECT_MS = 14_000;
-/** Silence after which the opponent is told the walkover is coming, 10 s of it. */
-export const DUEL_AWAY_MS = DUEL_DISCONNECT_MS - 10_000;
 export const DUEL_HAND_LIMIT = 2;
 export const DUEL_COOLDOWN_MS = 8_000;
 export const DUEL_IMMUNITY_MS = 5_000;
@@ -31,9 +49,6 @@ export const DUEL_IMMUNITY_MS = 5_000;
 export const DUEL_WARNING_MS = 1_000;
 /** How far behind, in words, a player draws from the deck one level up. */
 export const DUEL_COMEBACK_GAP = 2;
-/** `lastSeenAt` is only rewritten this often. */
-const HEARTBEAT_MS = 2_000;
-
 export const DUEL_CARDS = [
     "fog",
     "hint",
@@ -109,47 +124,18 @@ export interface DuelPlayer {
     penaltyUntil?: number;
 }
 
-export type DuelStatus = "waiting" | "active" | "finished" | "cancelled";
 export type DuelReason = "words" | "time" | "forfeit";
 
-export interface DuelMatch {
-    status: DuelStatus;
-    createdAt: number;
-    startsAt: number | null;
-    finishedAt: number | null;
-    winnerId: string | null;
+export interface DuelMatch extends DuelShell<DuelPlayer> {
     reason: DuelReason | null;
     theme: string | null;
     difficulty?: DuelDifficulty;
     board: DuelBoard;
     /** The same deck order for every player. */
     decks: Record<DuelLevel, DuelCard[]>;
-    players: DuelPlayer[];
 }
 
-export type DuelErrorCode =
-    | "not-a-player"
-    | "full"
-    | "closed"
-    | "not-started"
-    | "frozen"
-    | "no-card"
-    | "discard-first"
-    | "cooling-down"
-    | "penalized"
-    | "protected"
-    | "no-hint"
-    | "no-target"
-    | "no-effect"
-    | "shield-up";
-
-export class DuelError extends Error {
-    constructor(readonly code: DuelErrorCode) {
-        super(code);
-    }
-}
-
-const newPlayer = (
+export const newPlayer = (
     match: Pick<DuelMatch, "board" | "decks">,
     userId: string,
     now: number,
@@ -205,40 +191,13 @@ export const createMatch = (
     return match;
 };
 
-const playerOf = (match: DuelMatch, userId: string) => {
-    const player = match.players.find((item) => item.userId === userId);
-    if (!player) throw new DuelError("not-a-player");
-    return player;
-};
-
-const opponentOf = (match: DuelMatch, userId: string) =>
-    match.players.find((item) => item.userId !== userId);
-
-const finish = (
-    match: DuelMatch,
-    winnerId: string | null,
-    reason: DuelReason,
-    now: number,
-) => {
-    match.status = "finished";
-    match.winnerId = winnerId;
-    match.reason = reason;
-    match.finishedAt = now;
-};
-
 /** More words wins; tied, whoever reached that count first. */
-const leader = (match: DuelMatch) => {
-    const [first, second] = [...match.players].sort(
-        (a, b) =>
-            b.found.length - a.found.length ||
-            (a.lastFoundAt ?? Infinity) - (b.lastFoundAt ?? Infinity),
+const leader = (match: DuelMatch) =>
+    leaderOf(
+        match.players,
+        (player) => player.found.length,
+        (player) => player.lastFoundAt,
     );
-    const tied =
-        second &&
-        first.found.length === second.found.length &&
-        first.lastFoundAt === second.lastFoundAt;
-    return tied ? null : first.userId;
-};
 
 const moveWords = (player: DuelPlayer, random: Random) => {
     const board = layOutBoard(
@@ -258,10 +217,6 @@ export const tick = (
     now: number,
     random: Random,
 ) => {
-    if (match.status === "waiting") {
-        if (now - match.createdAt >= DUEL_INVITE_MS) match.status = "cancelled";
-    }
-    const viewer = match.players.find((item) => item.userId === viewerId);
     if (match.status === "active") {
         for (const player of match.players) {
             const effect = player.effect;
@@ -274,56 +229,12 @@ export const tick = (
                 effect.applied = true;
             }
         }
-        // Only a player who never left can claim the other one did.
-        const opponent = viewer && opponentOf(match, viewer.userId);
-        if (now >= match.startsAt! + timeLimitOf(match))
-            finish(match, leader(match), "time", now);
-        else if (
-            opponent &&
-            now - viewer.lastSeenAt < DUEL_DISCONNECT_MS &&
-            now - opponent.lastSeenAt >= DUEL_DISCONNECT_MS
-        )
-            finish(match, viewer.userId, "forfeit", now);
     }
-    // An ended duel is read-only, however long its results stay open.
-    const open = match.status === "waiting" || match.status === "active";
-    if (open && viewer && now - viewer.lastSeenAt >= HEARTBEAT_MS)
-        viewer.lastSeenAt = now;
+    tickDuel(match, viewerId, now, timeLimitOf(match), () => leader(match));
 };
 
-export const join = (match: DuelMatch, userId: string, now: number) => {
-    if (match.players.some((item) => item.userId === userId)) return;
-    if (match.status !== "waiting") throw new DuelError("closed");
-    if (match.players.length > 1) throw new DuelError("full");
-    match.players.push(newPlayer(match, userId, now));
-};
-
-/** The match starts, after a countdown, once both players confirm. */
-export const ready = (match: DuelMatch, userId: string, now: number) => {
-    const player = playerOf(match, userId);
-    if (match.status !== "waiting") return;
-    player.ready = true;
-    player.lastSeenAt = now;
-    if (match.players.length === 2 && match.players.every((p) => p.ready)) {
-        match.status = "active";
-        match.startsAt = now + DUEL_COUNTDOWN_MS;
-        for (const item of match.players) item.lastSeenAt = now;
-    }
-};
-
-export const leave = (match: DuelMatch, userId: string, now: number) => {
-    playerOf(match, userId);
-    if (match.status === "waiting") match.status = "cancelled";
-    else if (match.status === "active")
-        finish(match, opponentOf(match, userId)!.userId, "forfeit", now);
-};
-
-const runningPlayer = (match: DuelMatch, userId: string, now: number) => {
-    const player = playerOf(match, userId);
-    if (match.status !== "active") throw new DuelError("closed");
-    if (now < match.startsAt!) throw new DuelError("not-started");
-    return player;
-};
+export const join = (match: DuelMatch, userId: string, now: number) =>
+    joinDuel(match, userId, () => newPlayer(match, userId, now));
 
 const LEVELS: DuelLevel[] = ["easy", "medium", "hard"];
 
@@ -495,43 +406,15 @@ export const viewOf = (match: DuelMatch, userId: string, now: number) => {
     const blanked =
         effect?.card === "blank" && now >= effect.from && now < effect.until;
 
+    const lifecycle = lifecycleViewOf(match, userId, now, timeLimitOf(match));
+
     return {
-        status: match.status,
-        serverTime: new Date(now).toISOString(),
-        isHost: match.players[0].userId === userId,
-        joined: !!player,
-        ready: !!player?.ready,
-        opponent:
-            player && opponent
-                ? {
-                      userId: opponent.userId,
-                      ready: opponent.ready,
-                      found: opponent.found.length,
-                      cards: opponent.hand.length,
-                      /** When their absence hands the viewer the match. */
-                      forfeitAt: isoOrNull(
-                          match.status === "active" &&
-                              now - opponent.lastSeenAt >= DUEL_AWAY_MS
-                              ? opponent.lastSeenAt + DUEL_DISCONNECT_MS
-                              : null,
-                      ),
-                  }
-                : null,
-        /** Someone else's seat is still open. */
-        open: !player && match.status === "waiting" && match.players.length < 2,
-        hostId: match.players[0].userId,
-        /** When an unstarted invite lapses. */
-        expiresAt: isoOrNull(
-            match.status === "waiting"
-                ? match.createdAt + DUEL_INVITE_MS
-                : null,
-        ),
-        startsAt: isoOrNull(match.startsAt),
-        endsAt: isoOrNull(
-            match.startsAt === null
-                ? null
-                : match.startsAt + timeLimitOf(match),
-        ),
+        ...lifecycle,
+        opponent: lifecycle.opponent && {
+            ...lifecycle.opponent,
+            found: opponent!.found.length,
+            cards: opponent!.hand.length,
+        },
         difficulty: match.difficulty ?? "medium",
         size: match.board.rows.length,
         theme: player && started ? match.theme : null,
@@ -573,8 +456,6 @@ export const viewOf = (match: DuelMatch, userId: string, now: number) => {
         mirrored: !!player?.mirrored,
         reflectedAt: isoOrNull(player?.reflectedAt ?? null),
         penaltyUntil: isoOrNull(player?.penaltyUntil || null),
-        winnerId: match.winnerId,
-        reason: match.reason,
     };
 };
 
