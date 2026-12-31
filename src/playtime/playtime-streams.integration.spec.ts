@@ -260,7 +260,7 @@ describe("playtime stream identity on disposable MySQL", () => {
                 });
             });
 
-        it("spreads the time from before the first sync once the dates are known", async () => {
+        it("counts the time from before the first sync once the dates prove the year", async () => {
             const userId = randomUUID();
             const synced = new Date("2026-11-03T18:00:00Z");
             const submitted = new Date("2026-12-30T12:00:00Z");
@@ -294,6 +294,15 @@ describe("playtime stream identity on disposable MySQL", () => {
             );
             const [current] = await rowsFor(userId);
             expect(current).toMatchObject({ firstPlayedDate, lastPlayedDate });
+
+            await submitAt(
+                userId,
+                510,
+                276_600,
+                { firstPlayedDate: new Date("2024-03-05T18:00:00Z") },
+                submitted,
+            );
+            expect(await periodTotal(userId, yearStart, submitted)).toBe(0);
         });
 
         it("counts growth once and keeps the real played date at the next sync", async () => {

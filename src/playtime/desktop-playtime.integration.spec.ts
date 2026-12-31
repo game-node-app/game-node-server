@@ -734,22 +734,23 @@ describe("desktop playtime on disposable MySQL", () => {
         expect(await totals(userId)).toEqual({ "desktop:100:6": 1500 });
     });
 
-    it("spreads the first total between the first and the last session", async () => {
+    it("counts the first total only in a period that holds all its sessions", async () => {
         const userId = await newUser();
         await send(userId, LAPTOP, {
             ...counter("a", 3600),
             firstPlayedDate: new Date(Date.now() - 4 * DAY),
             lastPlayedDate: new Date(Date.now() - 2 * DAY),
         });
-        const rows = await history.getTotalPlaytimeForPeriod({
-            userId,
-            startDate: new Date(Date.now() - 3 * DAY),
-            endDate: new Date(),
-        });
-        expect(rows).toHaveLength(1);
-        expect(
-            Math.abs(rows[0].totalPlaytimeInPeriodSeconds - 1800),
-        ).toBeLessThanOrEqual(1);
+        const since = async (days: number) =>
+            (
+                await history.getTotalPlaytimeForPeriod({
+                    userId,
+                    startDate: new Date(Date.now() - days * DAY),
+                    endDate: new Date(),
+                })
+            ).map((row) => row.totalPlaytimeInPeriodSeconds);
+        expect(await since(3)).toEqual([0]);
+        expect(await since(5)).toEqual([3600]);
     });
 
     describe("next to RetroAchievements", () => {

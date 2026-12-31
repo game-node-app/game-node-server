@@ -165,7 +165,7 @@ describe("Steam first-import playtime estimates on disposable MySQL", () => {
             platformId,
         });
 
-    it("splits the first Steam recent total across adjacent weeks and hides lifetime time", async () => {
+    it("counts the first Steam recent total only in windows that hold its 14 days and hides lifetime time", async () => {
         const userId = randomUUID();
         const library = [
             {
@@ -238,23 +238,16 @@ describe("Steam first-import playtime estimates on disposable MySQL", () => {
             new Date(NOW.getTime() - 7 * DAY_MS),
             NOW,
         );
-        expect(previous).toEqual([
-            expect.objectContaining({
-                gameId: 501,
-                source: UserPlaytimeSource.STEAM,
-                platformId: PC_PLATFORM_ID,
-                totalPlaytimeInPeriodSeconds: 5 * HOUR_SECONDS,
-                estimatedPlaytimeSeconds: 5 * HOUR_SECONDS,
-            }),
+        expect(previous).toEqual([]);
+        expect(current).toEqual([
+            expect.objectContaining({ totalPlaytimeInPeriodSeconds: 0 }),
         ]);
-        expect(current).toEqual(previous);
 
         expect(
             await read(userId, new Date(NOW.getTime() - 30 * DAY_MS), NOW),
         ).toEqual([
             expect.objectContaining({
                 totalPlaytimeInPeriodSeconds: 10 * HOUR_SECONDS,
-                estimatedPlaytimeSeconds: 10 * HOUR_SECONDS,
             }),
         ]);
         expect(
@@ -269,7 +262,6 @@ describe("Steam first-import playtime estimates on disposable MySQL", () => {
         ).toEqual([
             expect.objectContaining({
                 totalPlaytimeInPeriodSeconds: 10 * HOUR_SECONDS,
-                estimatedPlaytimeSeconds: 10 * HOUR_SECONDS,
             }),
         ]);
         expect(
@@ -307,7 +299,7 @@ describe("Steam first-import playtime estimates on disposable MySQL", () => {
         );
     });
 
-    it("reports the real estimate on rolling week, month and year summary windows", async () => {
+    it("reports the proven recent time on rolling week, month and year summary windows", async () => {
         const userId = randomUUID();
         await withFrozenNow(NOW, async () => {
             await importRows([
@@ -333,15 +325,15 @@ describe("Steam first-import playtime estimates on disposable MySQL", () => {
         await withFrozenNow(NOW, async () => {
             const week = await summary.generateSummary(userId, Period.WEEK);
             expect(week.current).toEqual({
-                totalPlaytimeSeconds: 5 * HOUR_SECONDS,
-                estimatedPlaytimeSeconds: 5 * HOUR_SECONDS,
-                totalGames: 1,
+                totalPlaytimeSeconds: 0,
+                estimatedPlaytimeSeconds: 0,
+                totalGames: 0,
             });
             expect(week.previous).toEqual(week.current);
             const month = await summary.generateSummary(userId, Period.MONTH);
             expect(month.current).toEqual({
                 totalPlaytimeSeconds: 10 * HOUR_SECONDS,
-                estimatedPlaytimeSeconds: 10 * HOUR_SECONDS,
+                estimatedPlaytimeSeconds: 0,
                 totalGames: 1,
             });
             expect(month.previous).toEqual({
@@ -355,7 +347,7 @@ describe("Steam first-import playtime estimates on disposable MySQL", () => {
         });
     });
 
-    it("keeps the first estimate while later samples only add positive lifetime increments", async () => {
+    it("keeps the first recent time while later samples only add positive lifetime increments", async () => {
         const userId = randomUUID();
         const observe = async (totalHours: number, recentHours: number) =>
             importRows([
@@ -378,8 +370,7 @@ describe("Steam first-import playtime estimates on disposable MySQL", () => {
         );
         expect(afterGrowth).toEqual([
             expect.objectContaining({
-                totalPlaytimeInPeriodSeconds: 15_429 + 5 * HOUR_SECONDS,
-                estimatedPlaytimeSeconds: 15_429,
+                totalPlaytimeInPeriodSeconds: 5 * HOUR_SECONDS,
             }),
         ]);
 
@@ -398,8 +389,18 @@ describe("Steam first-import playtime estimates on disposable MySQL", () => {
             ),
         ).toEqual([
             expect.objectContaining({
-                totalPlaytimeInPeriodSeconds: 10_286 + 10 * HOUR_SECONDS,
-                estimatedPlaytimeSeconds: 10_286,
+                totalPlaytimeInPeriodSeconds: 10 * HOUR_SECONDS,
+            }),
+        ]);
+        expect(
+            await read(
+                userId,
+                new Date(NOW.getTime() - 14 * DAY_MS),
+                new Date(NOW.getTime() + 3 * DAY_MS),
+            ),
+        ).toEqual([
+            expect.objectContaining({
+                totalPlaytimeInPeriodSeconds: 20 * HOUR_SECONDS,
             }),
         ]);
         // A cumulative correction establishes the next baseline without a history row.
@@ -431,81 +432,32 @@ describe("Steam first-import playtime estimates on disposable MySQL", () => {
             await read(userId, new Date(NOW.getTime() - 7 * DAY_MS), NOW),
         ).toEqual([
             expect.objectContaining({
-                totalPlaytimeInPeriodSeconds: 60 + 5 * HOUR_SECONDS,
-                estimatedPlaytimeSeconds: 5 * HOUR_SECONDS,
+                totalPlaytimeInPeriodSeconds: 60,
             }),
         ]);
     });
 
-    it("keeps a first observation's overlap when it happens after the previous window end", async () => {
-        const userId = randomUUID();
-        const observedAt = new Date("2026-01-11T12:00:00.000Z");
-        await historyRepository.insert({
-            ...steam(userId, 601, 1_000 * HOUR_SECONDS, 10 * HOUR_SECONDS),
-            createdAt: observedAt,
-        });
-
-        const previousStart = new Date("2026-01-01T12:00:00.000Z");
-        const currentStart = new Date("2026-01-08T12:00:00.000Z");
-        const currentEnd = new Date("2026-01-15T12:00:00.000Z");
-        const previous = await read(userId, previousStart, currentStart);
-        const current = await read(userId, currentStart, currentEnd);
-
-        expect(previous).toEqual([
-            expect.objectContaining({
-                totalPlaytimeInPeriodSeconds: 5 * HOUR_SECONDS,
-                estimatedPlaytimeSeconds: 5 * HOUR_SECONDS,
-            }),
-        ]);
-        expect(current).toEqual([
-            expect.objectContaining({
-                totalPlaytimeInPeriodSeconds: 7_714,
-                estimatedPlaytimeSeconds: 7_714,
-            }),
-        ]);
-        expect(
-            previous[0].totalPlaytimeInPeriodSeconds +
-                current[0].totalPlaytimeInPeriodSeconds,
-        ).toBe(7_714 + 5 * HOUR_SECONDS);
-    });
-
-    it("crosses a year boundary with conserved rounding", async () => {
+    it("counts recent time across a period edge only in a window that holds all of it", async () => {
         const userId = randomUUID();
         await historyRepository.insert({
             ...steam(userId, 602, 1_000 * HOUR_SECONDS, 10 * HOUR_SECONDS),
             createdAt: new Date("2026-01-05T00:00:00.000Z"),
         });
+        const window = (start: string, end: string) =>
+            read(userId, new Date(start), new Date(end));
 
-        const previous = await read(
-            userId,
-            new Date("2025-01-01T00:00:00.000Z"),
-            new Date("2026-01-01T00:00:00.000Z"),
-        );
-        const current = await read(
-            userId,
-            new Date("2026-01-01T00:00:00.000Z"),
-            new Date("2027-01-01T00:00:00.000Z"),
-        );
-
-        expect(previous).toEqual([
+        expect(await window("2025-01-01", "2026-01-01")).toEqual([]);
+        expect(await window("2026-01-01", "2027-01-01")).toEqual([
+            expect.objectContaining({ totalPlaytimeInPeriodSeconds: 0 }),
+        ]);
+        expect(await window("2025-12-10", "2026-01-10")).toEqual([
             expect.objectContaining({
-                totalPlaytimeInPeriodSeconds: 25_714,
-                estimatedPlaytimeSeconds: 25_714,
+                totalPlaytimeInPeriodSeconds: 10 * HOUR_SECONDS,
             }),
         ]);
-        expect(current).toEqual([
-            expect.objectContaining({
-                totalPlaytimeInPeriodSeconds: 10_286,
-                estimatedPlaytimeSeconds: 10_286,
-            }),
-        ]);
-        expect(
-            previous[0].totalPlaytimeInPeriodSeconds +
-                current[0].totalPlaytimeInPeriodSeconds,
-        ).toBe(10 * HOUR_SECONDS);
     });
 
-    it("handles exact overlap edges and lets the estimate expire with the sliding window", async () => {
+    it("handles exact window edges", async () => {
         const userId = randomUUID();
         await historyRepository.insert({
             ...steam(userId, 603, 1_000 * HOUR_SECONDS, 2 * HOUR_SECONDS),
@@ -522,7 +474,6 @@ describe("Steam first-import playtime estimates on disposable MySQL", () => {
         ).toEqual([
             expect.objectContaining({
                 totalPlaytimeInPeriodSeconds: 2 * HOUR_SECONDS,
-                estimatedPlaytimeSeconds: 2 * HOUR_SECONDS,
             }),
         ]);
         expect(
@@ -582,7 +533,7 @@ describe("Steam first-import playtime estimates on disposable MySQL", () => {
                 createdAt: NOW,
             },
         ]);
-        const startDate = new Date(NOW.getTime() - 7 * DAY_MS);
+        const startDate = new Date(NOW.getTime() - 14 * DAY_MS);
         const byIdentity = (rows: Awaited<ReturnType<typeof read>>) =>
             new Map(
                 rows.map((row) => [
@@ -595,25 +546,17 @@ describe("Steam first-import playtime estimates on disposable MySQL", () => {
         expect(all).toHaveLength(4);
         const identities = byIdentity(all);
         expect(identities.get("steam:701:6")).toMatchObject({
-            totalPlaytimeInPeriodSeconds: 5 * HOUR_SECONDS,
-            estimatedPlaytimeSeconds: 5 * HOUR_SECONDS,
+            totalPlaytimeInPeriodSeconds: 10 * HOUR_SECONDS,
         });
         expect(identities.get("steam:702:6")).toMatchObject({
             totalPlaytimeInPeriodSeconds: 0,
         });
-        expect(
-            identities.get("steam:702:6")?.estimatedPlaytimeSeconds,
-        ).toBeUndefined();
         expect(identities.get("steam:702:48")).toMatchObject({
-            totalPlaytimeInPeriodSeconds: HOUR_SECONDS,
-            estimatedPlaytimeSeconds: HOUR_SECONDS,
+            totalPlaytimeInPeriodSeconds: 2 * HOUR_SECONDS,
         });
         expect(identities.get("psn:701:6")).toMatchObject({
             totalPlaytimeInPeriodSeconds: 0,
         });
-        expect(
-            identities.get("psn:701:6")?.estimatedPlaytimeSeconds,
-        ).toBeUndefined();
 
         expect(
             (
@@ -644,16 +587,14 @@ describe("Steam first-import playtime estimates on disposable MySQL", () => {
                 ),
             ).get("steam:702:48"),
         ).toMatchObject({
-            totalPlaytimeInPeriodSeconds: HOUR_SECONDS,
-            estimatedPlaytimeSeconds: HOUR_SECONDS,
+            totalPlaytimeInPeriodSeconds: 2 * HOUR_SECONDS,
         });
         expect(
             byIdentity(await read(otherUserId, startDate, NOW)).get(
                 "steam:701:6",
             ),
         ).toMatchObject({
-            totalPlaytimeInPeriodSeconds: HOUR_SECONDS,
-            estimatedPlaytimeSeconds: HOUR_SECONDS,
+            totalPlaytimeInPeriodSeconds: 2 * HOUR_SECONDS,
         });
     });
 
@@ -683,7 +624,7 @@ describe("Steam first-import playtime estimates on disposable MySQL", () => {
 
         const log = jest.spyOn(source.logger, "logQuery");
         try {
-            const startDate = new Date("2026-11-08T12:00:00.000Z");
+            const startDate = new Date("2026-10-25T12:00:00.000Z");
             const endDate = new Date("2026-11-15T12:00:00.000Z");
             const started = performance.now();
             const totals = await read(userId, startDate, endDate);
@@ -696,16 +637,12 @@ describe("Steam first-import playtime estimates on disposable MySQL", () => {
             const aggregation = queries.find(([sql]) =>
                 sql.includes("SUM(GREATEST"),
             );
-            const estimate = queries.find(([sql]) =>
-                sql.includes("gameSourceFirstAt"),
-            );
+            const estimate = queries.find(([sql]) => sql.includes("firstObs"));
 
             expect(totals).toHaveLength(1_000);
             expect(
                 totals.every(
-                    (row) =>
-                        row.totalPlaytimeInPeriodSeconds === 1_100 &&
-                        row.estimatedPlaytimeSeconds === 900,
+                    (row) => row.totalPlaytimeInPeriodSeconds === 3_800,
                 ),
             ).toBe(true);
             expect(

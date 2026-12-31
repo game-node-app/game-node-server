@@ -106,7 +106,6 @@ describe("recap likes from retained statistics facts", () => {
                         platformId: 6,
                         source: "steam",
                         totalPlaytimeInPeriodSeconds: 60,
-                        estimatedPlaytimeSeconds: 36,
                     },
                 ]),
             } as any,

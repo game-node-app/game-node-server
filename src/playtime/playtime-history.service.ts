@@ -15,37 +15,6 @@ const nonNegativeSeconds = (value: unknown) => {
     return Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
 };
 
-/**
- * Spreads `amount` evenly over [from, to] and keeps the part overlapping
- * (startDate, endDate]. Rounding both cumulative edges conserves the total
- * between adjacent windows. An empty or inverted interval puts the whole
- * amount at `to`.
- */
-export function spreadPlaytimeSeconds(
-    amount: unknown,
-    from: Date,
-    to: Date,
-    startDate: Date,
-    endDate: Date,
-) {
-    const seconds = nonNegativeSeconds(amount);
-    const span = to.getTime() - from.getTime();
-    if (span <= 0) {
-        return startDate.getTime() < to.getTime() &&
-            to.getTime() <= endDate.getTime()
-            ? seconds
-            : 0;
-    }
-    const cumulative = (date: Date) => {
-        const elapsed = Math.min(
-            Math.max(date.getTime() - from.getTime(), 0),
-            span,
-        );
-        return Math.round(seconds * (elapsed / span));
-    };
-    return cumulative(endDate) - cumulative(startDate);
-}
-
 type FirstObservation = {
     gameId: number;
     source: UserPlaytimeSource;
@@ -55,110 +24,47 @@ type FirstObservation = {
     totalPlaytimeSeconds: number;
     firstPlayedDate: Date | null;
     lastPlayedDate: Date | null;
-    /** Latest earlier sync of the same source; only fetched for Xbox candidates. */
-    previousSyncAt: Date | null;
-    /** Provider dates of a Steam series, which can arrive after its first observation. */
+    /** Dates of the current row, which can arrive after the first observation. */
     seriesFirstPlayedDate?: Date | null;
     seriesLastPlayedDate?: Date | null;
 };
 
-/** Largest timestamp strictly before `observedAt` in a sorted ascending array, or null. */
-export function findPreviousSyncAt(
-    syncTimes: Date[],
-    observedAt: Date,
-): Date | null {
-    const target = observedAt.getTime();
-    let low = 0;
-    let high = syncTimes.length - 1;
-    let best = -1;
-    while (low <= high) {
-        const mid = (low + high) >>> 1;
-        if (syncTimes[mid].getTime() < target) {
-            best = mid;
-            low = mid + 1;
-        } else {
-            high = mid - 1;
-        }
-    }
-    return best >= 0 ? syncTimes[best] : null;
-}
-
 /**
- * Time played before a game's first observation, as an amount and the
- * interval it is spread over, or null when it cannot be told apart from
- * lifetime time.
+ * Time of a game's first observation that was certainly played in (startDate, endDate]:
+ * all of it when the whole played interval is inside, otherwise nothing.
  */
-export function firstObservationSpread(observation: FirstObservation) {
+export function provenFirstObservationSeconds(
+    observation: FirstObservation,
+    startDate: Date,
+    endDate: Date,
+) {
     const { source, observedAt, firstPlayedDate, lastPlayedDate } = observation;
-    if (source === UserPlaytimeSource.STEAM) {
-        // Steam's recent total covers the 14 days before the observation.
-        return {
-            amount: Math.min(
-                nonNegativeSeconds(observation.recentPlaytimeSeconds),
-                nonNegativeSeconds(observation.totalPlaytimeSeconds),
-            ),
-            from: new Date(observedAt.getTime() - STEAM_RECENT_WINDOW_MS),
-            to: observedAt,
-        };
-    }
-    const to = new Date(
-        Math.min(
-            lastPlayedDate?.getTime() ?? observedAt.getTime(),
-            observedAt.getTime(),
-        ),
-    );
-    if (firstPlayedDate) {
-        return {
-            amount: observation.totalPlaytimeSeconds,
-            from: firstPlayedDate,
-            to,
-        };
-    }
-    const { previousSyncAt } = observation;
-    // Xbox: a game new to an already syncing connection was played since the
-    // previous sync. The query drops games seen before on another platform.
-    if (
-        source === UserPlaytimeSource.XBOX &&
-        previousSyncAt &&
-        (lastPlayedDate == null || lastPlayedDate >= previousSyncAt)
-    ) {
-        return {
-            amount: observation.totalPlaytimeSeconds,
-            from: previousSyncAt,
-            to,
-        };
-    }
-    // shortcut: Epic/GOG are excluded because a newly mapped old game (e.g. the Epic namespace fill) brings its lifetime total, upgrade when they expose a real last-played date.
-    return null;
-}
-
-/**
- * Steam lifetime time from before the recent window of the first observation,
- * or null while nobody told when the game was first played.
- */
-export function steamEarlierSpread(observation: FirstObservation) {
-    const { source, observedAt, lastPlayedDate, seriesLastPlayedDate } =
-        observation;
-    const from = observation.seriesFirstPlayedDate;
-    if (source !== UserPlaytimeSource.STEAM || !from) return null;
     const total = nonNegativeSeconds(observation.totalPlaytimeSeconds);
-    // Without a date of its own, the first observation came from the Steam sync, whose recent total covers the last 14 days.
-    const end = Math.min(
-        lastPlayedDate?.getTime() ??
-            observedAt.getTime() - STEAM_RECENT_WINDOW_MS,
-        seriesLastPlayedDate?.getTime() ?? Infinity,
-        observedAt.getTime(),
-    );
-    return {
-        amount: Math.max(
-            total - nonNegativeSeconds(observation.recentPlaytimeSeconds),
-            0,
-        ),
-        from,
-        to: new Date(
-            Math.min(Math.max(end, from.getTime()), observedAt.getTime()),
-        ),
-    };
+    const recent =
+        source === UserPlaytimeSource.STEAM
+            ? nonNegativeSeconds(observation.recentPlaytimeSeconds)
+            : 0;
+    const isInside = (from: number, to: number) =>
+        Math.min(from, to) >= startDate.getTime() &&
+        to > startDate.getTime() &&
+        Math.max(from, to) <= endDate.getTime();
+
+    const observed = observedAt.getTime();
+    const first = firstPlayedDate ?? observation.seriesFirstPlayedDate;
+    // Old Steam rows with recent time can hold an invented last played date, so only the observation ends them.
+    const last =
+        recent > 0
+            ? observed
+            : Math.min(
+                  lastPlayedDate?.getTime() ?? observed,
+                  observation.seriesLastPlayedDate?.getTime() ?? observed,
+                  observed,
+              );
+    if (first && isInside(first.getTime(), last)) return total;
+    // Steam's recent total covers the 14 days before the observation.
+    return isInside(observed - STEAM_RECENT_WINDOW_MS, observed)
+        ? Math.min(recent, total)
+        : 0;
 }
 
 export interface DailyPlaytime {
@@ -349,7 +255,7 @@ export class PlaytimeHistoryService {
             qb.where(`${previous} IS NOT NULL`);
         }
 
-        const [totals, estimates] = await Promise.all([
+        const [totals, firstObservations] = await Promise.all([
             qb.getRawMany<PlaytimeInPeriod>(),
             // First observations are initial lifetime imports, which this mode never counts.
             options.excludeInitialObservations
@@ -370,40 +276,25 @@ export class PlaytimeHistoryService {
                 ),
             });
         }
-        for (const estimate of estimates) {
-            const seconds = [
-                firstObservationSpread(estimate),
-                steamEarlierSpread(estimate),
-            ].reduce(
-                (sum, spread) =>
-                    spread
-                        ? sum +
-                          spreadPlaytimeSeconds(
-                              spread.amount,
-                              spread.from,
-                              spread.to,
-                              startDate,
-                              endDate,
-                          )
-                        : sum,
-                0,
+        for (const observation of firstObservations) {
+            const seconds = provenFirstObservationSeconds(
+                observation,
+                startDate,
+                endDate,
             );
             if (seconds <= 0) continue;
-            const gameId = Number(estimate.gameId);
-            const platformId = Number(estimate.platformId);
-            const key = `${gameId}:${platformId}:${estimate.source}`;
+            const gameId = Number(observation.gameId);
+            const platformId = Number(observation.platformId);
+            const key = `${gameId}:${platformId}:${observation.source}`;
             const current = merged.get(key);
             if (current) {
                 current.totalPlaytimeInPeriodSeconds += seconds;
-                current.estimatedPlaytimeSeconds =
-                    (current.estimatedPlaytimeSeconds ?? 0) + seconds;
             } else {
                 merged.set(key, {
                     gameId,
-                    source: estimate.source,
+                    source: observation.source,
                     platformId,
                     totalPlaytimeInPeriodSeconds: seconds,
-                    estimatedPlaytimeSeconds: seconds,
                 } as PlaytimeInPeriod);
             }
         }
@@ -411,17 +302,14 @@ export class PlaytimeHistoryService {
     }
 
     /**
-     * First observations of each (game, source, platform) that may overlap the
-     * period; `firstObservationSpread` decides how much of them counts.
+     * First observations of each (game, source, platform) that may be inside the
+     * period; `provenFirstObservationSeconds` decides whether they count.
      */
     private async getFirstObservations(
         dto: GetTotalPlaytimePeriodDto,
         byObservedGame = false,
     ): Promise<FirstObservation[]> {
         const { userId, source, platformId, startDate, endDate } = dto;
-        const steamEndDate = new Date(
-            endDate.getTime() + STEAM_RECENT_WINDOW_MS,
-        );
         const seriesParams: unknown[] = [userId];
         const sourceFilter = source ? "AND source = ?" : "";
         if (source) seriesParams.push(source);
@@ -433,11 +321,8 @@ export class PlaytimeHistoryService {
             outerParams.push(platformId);
         }
 
-        // Covering-index GROUP BY picks one first row per series and checks cross-platform Xbox
-        // flips on those grouped rows instead of probing otherPlatform/previous per raw row.
-        const rows = await this.playtimeHistoryRepository.query<
-            Array<Omit<FirstObservation, "previousSyncAt">>
-        >(
+        // Covering-index GROUP BY picks one first row per series instead of probing each raw row.
+        return await this.playtimeHistoryRepository.query<FirstObservation[]>(
             `SELECT
                 ${
                     byObservedGame
@@ -455,24 +340,14 @@ export class PlaytimeHistoryService {
                 dated.lastPlayedDate AS seriesLastPlayedDate
              FROM (
                  SELECT
-                     seriesFirst.gameId,
-                     seriesFirst.source,
-                     seriesFirst.platformId,
-                     seriesFirst.firstAt,
-                     MIN(seriesFirst.firstAt) OVER (
-                         PARTITION BY seriesFirst.gameId, seriesFirst.source
-                     ) AS gameSourceFirstAt
-                 FROM (
-                     SELECT
-                         gameId,
-                         source,
-                         platformId,
-                         MIN(createdAt) AS firstAt
-                     FROM user_playtime_history USE INDEX (IDX_playtime_observation_previous)
-                     WHERE profileUserId = ?
-                         ${sourceFilter}
-                     GROUP BY gameId, source, platformId
-                 ) seriesFirst
+                     gameId,
+                     source,
+                     platformId,
+                     MIN(createdAt) AS firstAt
+                 FROM user_playtime_history USE INDEX (IDX_playtime_observation_previous)
+                 WHERE profileUserId = ?
+                     ${sourceFilter}
+                 GROUP BY gameId, source, platformId
              ) firstObs
              STRAIGHT_JOIN user_playtime_history ph USE INDEX (IDX_playtime_observation_previous)
                  ON ph.profileUserId = ?
@@ -496,12 +371,8 @@ export class PlaytimeHistoryService {
                  AND dated.platformId = ph.platformId
              WHERE ${outerFilters.join(" AND ")}
                  AND (
-                     (ph.source = ? AND ph.recentPlaytimeSeconds > 0 AND ph.createdAt < ?)
-                     OR (ph.source = ? AND dated.firstPlayedDate <= ?)
-                     OR (ph.source <> ? AND ph.firstPlayedDate IS NOT NULL
-                         AND LEAST(ph.firstPlayedDate, COALESCE(ph.lastPlayedDate, ph.createdAt), ph.createdAt) <= ?)
-                     OR (ph.source = ? AND ph.firstPlayedDate IS NULL
-                         AND firstObs.firstAt = firstObs.gameSourceFirstAt)
+                     (ph.source = ? AND ph.recentPlaytimeSeconds > 0 AND ph.createdAt <= ?)
+                     OR COALESCE(ph.firstPlayedDate, dated.firstPlayedDate) BETWEEN ? AND ?
                  )`,
             [
                 ...seriesParams,
@@ -509,43 +380,11 @@ export class PlaytimeHistoryService {
                 userId,
                 ...outerParams,
                 UserPlaytimeSource.STEAM,
-                steamEndDate,
-                UserPlaytimeSource.STEAM,
                 endDate,
-                UserPlaytimeSource.STEAM,
+                startDate,
                 endDate,
-                UserPlaytimeSource.XBOX,
             ],
         );
-
-        const needsXboxSync = rows.some(
-            (row) =>
-                row.source === UserPlaytimeSource.XBOX &&
-                row.firstPlayedDate == null,
-        );
-        if (!needsXboxSync) {
-            return rows.map((row) => ({ ...row, previousSyncAt: null }));
-        }
-
-        // Rows of one import share createdAt, so the initial import has no earlier sync.
-        const syncRows = await this.playtimeHistoryRepository.query<
-            Array<{ createdAt: Date }>
-        >(
-            `SELECT DISTINCT createdAt
-             FROM user_playtime_history USE INDEX (IDX_playtime_observation_window)
-             WHERE profileUserId = ? AND source = ?
-             ORDER BY createdAt ASC`,
-            [userId, UserPlaytimeSource.XBOX],
-        );
-        const syncTimes = syncRows.map((row) => row.createdAt);
-        return rows.map((row) => ({
-            ...row,
-            previousSyncAt:
-                row.source === UserPlaytimeSource.XBOX &&
-                row.firstPlayedDate == null
-                    ? findPreviousSyncAt(syncTimes, row.observedAt)
-                    : null,
-        }));
     }
 
     /** Latest attributed cumulative total of each local series, for delta rows. */

@@ -25,12 +25,11 @@ type PlaytimeRow = {
     gameId: number;
     platformId: number;
     totalPlaytimeInPeriodSeconds: number;
-    estimatedPlaytimeSeconds?: number;
 };
 
 /**
  * Period summary behind the recap share card: playtime deltas from the
- * playtime history plus the estimate for games' first observations,
+ * playtime history plus first observations played entirely in the window,
  * with the same figures for the previous window so clients can show the
  * change.
  */
@@ -216,10 +215,7 @@ function toWindow(rows: PlaytimeRow[]): ProfileMetricsSummaryWindowDto {
             (total, row) => total + row.totalPlaytimeInPeriodSeconds,
             0,
         ),
-        estimatedPlaytimeSeconds: rows.reduce(
-            (total, row) => total + (row.estimatedPlaytimeSeconds ?? 0),
-            0,
-        ),
+        estimatedPlaytimeSeconds: 0,
         totalGames: [...secondsByGame.values()].filter((s) => s > 0).length,
     };
 }
