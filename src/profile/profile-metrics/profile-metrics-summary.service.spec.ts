@@ -172,6 +172,9 @@ describe("ProfileMetricsSummaryService", () => {
         expect(summary.topGames.map((game) => game.gameId)).toEqual([
             8, 7, 6, 5, 4,
         ]);
+        expect(summary.playedGames.map((game) => game.gameId)).toEqual([
+            8, 7, 6, 5, 4, 3, 2, 1,
+        ]);
     });
 
     it("returns empty figures when nothing was played", async () => {
@@ -350,6 +353,7 @@ describe("ProfileMetricsSummaryService", () => {
                 totalGames: 0,
             },
             topGames: [],
+            playedGames: [],
             topGenre: null,
             topPlatform: null,
             playedInPeriod: 0,
