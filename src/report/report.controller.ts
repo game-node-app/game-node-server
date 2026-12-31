@@ -47,7 +47,8 @@ export class ReportController {
     }
 
     @Post()
-    @Roles([EUserRoles.USER])
+    // Any signed-in account may report; roles are not hierarchical, so staff must be listed too.
+    @Roles(Object.values(EUserRoles))
     async create(
         @Session() session: SessionContainer,
         @Body() dto: CreateReportRequestDto,
