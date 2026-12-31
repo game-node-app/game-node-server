@@ -7,9 +7,4 @@ export interface PlaytimeInPeriod {
     platformId: number;
     lastPlayedDate: Date;
     firstPlayedDate: Date;
-    /**
-     * Part of `totalPlaytimeInPeriodSeconds` estimated from a game's first
-     * observation (see `firstObservationSpread`).
-     */
-    estimatedPlaytimeSeconds?: number;
 }

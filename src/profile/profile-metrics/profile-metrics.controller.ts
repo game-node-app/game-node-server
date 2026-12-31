@@ -105,8 +105,8 @@ export class ProfileMetricsController {
     /**
      * Playtime summary for the recap share card over a rolling week, month or
      * year, with the previous window of the same length for comparison.
-     * Playtime is estimated from observed totals; `estimatedPlaytimeSeconds`
-     * reports the part inferred from games' first observations.
+     * Playtime comes from observed totals. Time from before a game's first
+     * observation counts only when all of it was played in the window.
      */
     @Get("summary/:userId/:period")
     @ApiOkResponse({

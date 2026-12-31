@@ -279,7 +279,12 @@ export class PlaytimeService {
         const qb = this.userPlaytimeRepository
             .createQueryBuilder("up")
             .where("up.profileUserId = :profileUserId")
-            .andWhere("up.lastPlayedDate >= :lastPlayedDate")
+            // Recent time without a date covers up to 14 days, too long for a week.
+            .andWhere(
+                periodToMinusDay < 14
+                    ? "up.lastPlayedDate >= :lastPlayedDate"
+                    : "(up.lastPlayedDate >= :lastPlayedDate OR (up.lastPlayedDate IS NULL AND up.recentPlaytimeSeconds > 0))",
+            )
             .leftJoinAndSelect("up.platform", "platform")
             .skip(baseFindOptions.skip)
             .limit(baseFindOptions.take);
@@ -1388,7 +1393,16 @@ export class PlaytimeService {
                         playtime.recentPlaytimeSeconds != null,
                 ) !== checksum;
             if (changed)
-                await this.playtimeHistoryService.save(updated, observedAt);
+                await this.playtimeHistoryService.save(
+                    {
+                        ...updated,
+                        totalPlaytimeSeconds: await this.attributedTotal(
+                            updated,
+                            previous,
+                        ),
+                    },
+                    observedAt,
+                );
             prepared.push({ playtime: updated, previous, checksum, changed });
         }
         const recentByWindow = new Map<string, Map<number, number>>();
@@ -1457,6 +1471,34 @@ export class PlaytimeService {
             saved,
             changed: prepared.filter((item) => item.changed).length,
         };
+    }
+
+    /**
+     * The history total for a new lifetime total. History can differ from the current total, as
+     * after a mapping jump, so only the growth since the current row counts as new play.
+     */
+    private async attributedTotal(
+        playtime: CreateUserPlaytimeDto,
+        previous?: UserPlaytime,
+    ) {
+        if (!previous) return playtime.totalPlaytimeSeconds;
+        const gameId = Number(playtime.gameId);
+        const platformId = Number(playtime.platformId);
+        const latest = (
+            await this.playtimeHistoryService.getLatestTotalsForSeries(
+                playtime.profileUserId,
+                playtime.source,
+                [{ gameId, platformId }],
+            )
+        ).get(`${gameId}:${platformId}`);
+        if (latest === undefined) return playtime.totalPlaytimeSeconds;
+        return (
+            latest +
+            Math.max(
+                playtime.totalPlaytimeSeconds - previous.totalPlaytimeSeconds,
+                0,
+            )
+        );
     }
 
     /**
@@ -1601,8 +1643,9 @@ export class PlaytimeService {
         }
     }
 
+    @Transactional()
     async submit(userId: string, dto: SubmitUserPlaytimeDto) {
-        return await this.save({
+        const saved = await this.save({
             profileUserId: userId,
             gameId: dto.gameId,
             lastPlayedDate: dto.lastPlayedDate,
@@ -1610,8 +1653,51 @@ export class PlaytimeService {
             platformId: dto.platformId,
             source: dto.source,
             recentPlaytimeSeconds: undefined,
-            firstPlayedDate: undefined,
+            firstPlayedDate: dto.firstPlayedDate ?? undefined,
             totalPlayCount: undefined,
         });
+        await this.alignStreams(userId, dto);
+        return saved;
+    }
+
+    /**
+     * A submitted store total is the counter that the store sync also reads. Without this, the
+     * next sync counts the same growth again and puts its own guess over the real played date.
+     */
+    private async alignStreams(userId: string, dto: SubmitUserPlaytimeDto) {
+        if (PROVIDER_DATED_SOURCES.has(dto.source)) return;
+        const repositories = this.getStreamRepositories();
+        if (!repositories) return;
+        const { stateRepository, aliasRepository } = repositories;
+        const states = await stateRepository.findBy({
+            profileUserId: userId,
+            source: dto.source,
+            gameId: dto.gameId,
+            platformId: dto.platformId,
+        });
+        const last = validDate(dto.lastPlayedDate);
+        for (const state of states) {
+            if (last && state.lastPlayedDate && state.lastPlayedDate > last)
+                state.lastPlayedDate = last;
+        }
+        // shortcut: growth of a game with several store ids cannot be given to one of them, so the next sync counts it again; upgrade when the desktop sends the store id.
+        const [state] = states;
+        if (
+            states.length === 1 &&
+            dto.totalPlaytimeSeconds > state.totalPlaytimeSeconds
+        ) {
+            const aliases = await aliasRepository.findBy({
+                streamId: state.id,
+            });
+            if (aliases.length === 1) {
+                state.totalPlaytimeSeconds = dto.totalPlaytimeSeconds;
+                await aliasRepository.save({
+                    ...aliases[0],
+                    totalPlaytimeSeconds: dto.totalPlaytimeSeconds,
+                    checkpointPlaytimeSeconds: dto.totalPlaytimeSeconds,
+                });
+            }
+        }
+        if (states.length > 0) await stateRepository.save(states);
     }
 }

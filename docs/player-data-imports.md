@@ -575,7 +575,7 @@ marker clears only after the queue acknowledges the deterministic job ID. A
 still-pending marker means enqueue has not been confirmed; queue acceptance
 alone does not prove the feed worker completed successfully.
 
-## Playtime observation estimates
+## Playtime of a period
 
 History `createdAt` records when a cumulative total was observed; provider first/
 last-played dates describe provider activity and are not observation boundaries.
@@ -583,24 +583,24 @@ For a period `(start, end]`, each sample is compared with its predecessor in
 `createdAt, id` order. Samples at start establish the baseline; samples at end
 are included. A positive increment belongs to its ending observation. For
 example, 100 seconds before start and 160 inside the period contribute 60.
-The first-ever sample establishes an unknown lifetime baseline and contributes
-zero. For Steam, a first observation may also carry a provider recent total;
-that recent total is spread uniformly over the 14 days before the observation
-and only the part overlapping the requested window is counted. The lifetime
-total itself is still never treated as period playtime. Windows round the
-cumulative overlap at both edges, so adjacent windows conserve the estimated
-total. This is a provider-window estimate, not inferred sessions or daily play
-dates.
+The first-ever sample establishes a baseline. It counts only when all of it was
+certainly played in the period, and otherwise contributes zero: nothing is spread
+over an interval. The proof is the interval from the first-played date to the last
+play before the observation, or, for the recent total of Steam, the 14 days before
+the observation. Xbox, Epic Games and GOG give no first-played date, so their first
+samples contribute zero. An interval that crosses a period edge counts on neither
+side, so adjacent windows can add up to less than the window that holds both.
 A decrease establishes a corrected baseline: 100→80→90 contributes 10, while
-100→160→120→150 contributes 90. These are endpoint estimates, not exact play dates
+100→160→120→150 contributes 90. These are observation dates, not exact play dates
 or reconstructed sessions. Equal timestamps are ordered by history ID.
 
 PSN/Xbox recent time derives from the rolling 14-day observation window and
 expires on refresh even when lifetime totals do not change. Steam retains its
 provider-supplied recent total, including that provider's window semantics.
-The profile metrics summary reports the first-observation part separately as
-`estimatedPlaytimeSeconds` on each window; it is included in
-`totalPlaytimeSeconds` and is an estimate, not exact play dates.
+`estimatedPlaytimeSeconds` of the profile metrics summary is deprecated and always 0.
+The Steam sync knows no played dates: a last-played date is set only when a total
+grows, to the observation time. A game with recent time and no date counts as
+recently played in the guild and in month or longer playtime filters.
 For mapped Xbox games still present in a complete library, missing or valueless
 MinutesPlayed statistics reuse known cumulative values, dates, and counts while
 recalculating recent time. No zero lifetime sample or new history is invented.

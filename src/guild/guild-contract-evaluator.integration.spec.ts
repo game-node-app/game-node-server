@@ -1385,6 +1385,12 @@ describe("Guild contract evaluator (integration)", () => {
             ).resolves.toBe(false);
             await expect(matches({}, { staleDays: 180 })).resolves.toBe(true);
             await expect(matches({}, { staleDays: 400 })).resolves.toBe(false);
+            // Recent time without a date is still play.
+            await source.query(
+                "INSERT INTO user_playtime (source, profileUserId, gameId, recentPlaytimeSeconds, platformId) VALUES ('steam', ?, ?, 60, ?)",
+                [userId, gameId, platformId],
+            );
+            await expect(matches({}, { staleDays: 180 })).resolves.toBe(false);
         });
     });
 });

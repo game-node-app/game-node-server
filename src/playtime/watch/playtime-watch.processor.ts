@@ -293,36 +293,6 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
                 `${gameId}:${PC_PLATFORM_ID}`,
             );
 
-            const hasChangedTotalPlaytime =
-                existingPlaytimeInfo != undefined &&
-                existingPlaytimeInfo.totalPlaytimeSeconds !==
-                    totalPlaytimeSeconds;
-
-            /**
-             * After a recent Steam API change, most users won't have the 'lastPlayedTimestamp' defined.
-             * This limits most features that rely on the 'lastPlayedDate' being present, like wrapped (recently played games).
-             * We simply define the last played date as the week before last as a fallback if the user has recent playtime.
-             * PS: Steam always considers the two last weeks for "recentMinutes".
-             * PS2: This is also updated below if we detect the game has been played 'today'.
-             */
-            let lastPlayedDate: Date | undefined;
-            if (recentPlaytimeSeconds) {
-                const currentLastPlayedDate =
-                    existingPlaytimeInfo?.lastPlayedDate
-                        ? dayjs(existingPlaytimeInfo?.lastPlayedDate)
-                        : null;
-
-                const weekBeforeLast = dayjs().subtract(2, "weeks");
-
-                // Only manually updates if the last persisted date is older than two weeks ago.
-                if (
-                    currentLastPlayedDate == null ||
-                    weekBeforeLast.isAfter(currentLastPlayedDate)
-                ) {
-                    lastPlayedDate = weekBeforeLast.toDate();
-                }
-            }
-
             for (const externalGame of items) {
                 achievementJobs.push({
                     externalGameId: externalGame.id,
@@ -343,7 +313,8 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
                 ...existingPlaytimeInfo,
                 gameId: gameId,
                 profileUserId: userId,
-                lastPlayedDate: lastPlayedDate,
+                // Steam gives no date here; growth of a stream sets it to the observation time.
+                lastPlayedDate: undefined,
                 totalPlaytimeSeconds: totalPlaytimeSeconds,
                 recentPlaytimeSeconds: recentPlaytimeSeconds,
                 firstPlayedDate: undefined,
@@ -351,11 +322,6 @@ export class PlaytimeWatchProcessor extends WorkerHostProcessor {
                 platformId: PC_PLATFORM_ID,
                 streams,
             };
-
-            // We infer the game was played 'today'.
-            if (hasChangedTotalPlaytime) {
-                playtime.lastPlayedDate = new Date();
-            }
 
             job.updateProgress({
                 gameName: items[0].name,

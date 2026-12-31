@@ -44,6 +44,7 @@ function makeService(existing?: any) {
     };
     const history = {
         save: jest.fn(),
+        getLatestTotalsForSeries: jest.fn().mockResolvedValue(new Map()),
         getTotalPlaytimeForPeriod: jest
             .fn()
             .mockResolvedValue([

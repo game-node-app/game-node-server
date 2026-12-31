@@ -23,30 +23,23 @@ export class ProfileMetricsSummaryNamedTotalDto {
 
 export class ProfileMetricsSummaryWindowDto {
     totalPlaytimeSeconds: number;
-    /**
-     * Part of `totalPlaytimeSeconds` estimated from games' first observations:
-     * Steam's recent total spread over the 14 days before it, or the first
-     * total spread over the provider's played dates (PSN, Nintendo) or since
-     * the previous sync (Xbox games new to a syncing connection).
-     */
+    /** @deprecated Always 0: the server no longer estimates playtime. Kept for older clients. */
     estimatedPlaytimeSeconds: number;
     /** Distinct games with playtime in the window. */
     totalGames: number;
 }
 
 /**
- * Playtime figures are estimates from observed cumulative totals. Increments
- * are attributed to the observation that ended them; a game's first
- * observation is spread over the time it was likely played (see
- * `estimatedPlaytimeSeconds`). Values are not exact play sessions or dates.
+ * Playtime figures come from observed cumulative totals. Increments are
+ * attributed to the observation that ended them; a game's first observation
+ * counts only when all of it was played in the window. Values are not exact
+ * play sessions or dates.
  */
 export class ProfileMetricsSummaryResponseDto {
     period: ProfileMetricsSummaryPeriod;
     current: ProfileMetricsSummaryWindowDto;
     /**
      * The window of the same length that ends where the current one starts.
-     * A game first observed after this end can still contribute the part of
-     * its first-observation estimate that falls inside it.
      */
     previous: ProfileMetricsSummaryWindowDto;
     /** The five most played games of the current window, most played first. */

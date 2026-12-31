@@ -383,7 +383,7 @@ export class GuildProceduralBoardService {
                     `SELECT ce.gameId, ce.status, ce.plannedAt, ce.createdAt,
                             ce.startedAt, g.firstReleaseDate,
                             COALESCE(g.totalRatingCount, g.aggregatedRatingCount) AS ratingCount,
-                            (SELECT MAX(up.lastPlayedDate) FROM user_playtime up
+                            (SELECT MAX(COALESCE(up.lastPlayedDate, IF(up.recentPlaytimeSeconds > 0, ?, NULL))) FROM user_playtime up
                              WHERE up.profileUserId = ce.libraryUserId
                                AND up.gameId = ce.gameId) AS lastPlayedAt,
                             (SELECT GROUP_CONCAT(DISTINCT gg.gameGenreId)
@@ -408,6 +408,7 @@ export class GuildProceduralBoardService {
                      ORDER BY COALESCE(ce.plannedAt, ce.createdAt) ASC, ce.gameId ASC
                      LIMIT ?`,
                     [
+                        now,
                         userId,
                         CollectionEntryStatus.PLANNED,
                         CollectionEntryStatus.PLAYING,

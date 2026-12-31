@@ -23,7 +23,6 @@ import { UserPlaytimeSource } from "./playtime.constants";
 const HOUR_SECONDS = 3_600;
 const SWITCH_PLATFORM_ID = 130;
 const PS5_PLATFORM_ID = 167;
-const XBOX_ONE_PLATFORM_ID = 49;
 const XBOX_SERIES_PLATFORM_ID = 169;
 const PC_PLATFORM_ID = 6;
 
@@ -124,10 +123,7 @@ describe("First-observation playtime estimates on disposable MySQL", () => {
                 })
             ).map((total) => [
                 `${total.source}:${total.gameId}:${total.platformId}`,
-                {
-                    total: total.totalPlaytimeInPeriodSeconds,
-                    estimated: total.estimatedPlaytimeSeconds ?? 0,
-                },
+                total.totalPlaytimeInPeriodSeconds,
             ]),
         );
 
@@ -162,156 +158,66 @@ describe("First-observation playtime estimates on disposable MySQL", () => {
 
         expect(
             await read(userId, "2026-11-11T12:00:00Z", "2026-11-18T12:00:00Z"),
-        ).toEqual(
-            new Map([["nswitch:1:130", { total: 11_700, estimated: 7_200 }]]),
-        );
+        ).toEqual(new Map([["nswitch:1:130", 11_700]]));
         // The first row stays the baseline: a window after it holds only the delta.
         expect(
             await read(userId, "2026-11-16T15:10:00Z", "2026-11-18T12:00:00Z"),
-        ).toEqual(new Map([["nswitch:1:130", { total: 4_500, estimated: 0 }]]));
+        ).toEqual(new Map([["nswitch:1:130", 4_500]]));
         expect(
             await read(userId, "2026-11-04T12:00:00Z", "2026-11-11T12:00:00Z"),
         ).toEqual(new Map());
     });
 
-    it("spreads an initial PSN import's lifetime total from its first played date", async () => {
+    it("counts an initial PSN import only in a window that holds its played dates", async () => {
         const userId = randomUUID();
-        await historyRepository.insert(
+        const psn = (
+            gameId: number,
+            firstPlayedDate: string,
+            lastPlayedDate: string,
+        ) =>
             row(
                 userId,
                 UserPlaytimeSource.PSN,
                 PS5_PLATFORM_ID,
-                2,
+                gameId,
                 200 * HOUR_SECONDS,
                 "2026-11-15T12:00:00Z",
-                {
-                    firstPlayedDate: "2024-01-01T00:00:00Z",
-                    lastPlayedDate: "2026-11-10T00:00:00Z",
-                },
-            ),
-        );
-
-        expect(
-            await read(userId, "2026-11-08T12:00:00Z", "2026-11-15T12:00:00Z"),
-        ).toEqual(new Map([["psn:2:167", { total: 1_034, estimated: 1_034 }]]));
-        expect(
-            await read(userId, "2026-11-01T12:00:00Z", "2026-11-08T12:00:00Z"),
-        ).toEqual(new Map([["psn:2:167", { total: 4_828, estimated: 4_828 }]]));
-        expect(
-            await read(userId, "2023-01-01T00:00:00Z", "2026-11-16T00:00:00Z"),
-        ).toEqual(
-            new Map([
-                [
-                    "psn:2:167",
-                    {
-                        total: 200 * HOUR_SECONDS,
-                        estimated: 200 * HOUR_SECONDS,
-                    },
-                ],
-            ]),
-        );
-        // Earlier windows get their share too, but nothing before the first play.
-        expect(
-            await read(userId, "2025-01-01T00:00:00Z", "2026-01-01T00:00:00Z"),
-        ).toEqual(
-            new Map([["psn:2:167", { total: 251_724, estimated: 251_724 }]]),
-        );
-        expect(
-            await read(userId, "2023-01-01T00:00:00Z", "2024-01-01T00:00:00Z"),
-        ).toEqual(new Map());
-    });
-
-    it("counts Xbox games new to an already syncing connection, but not the initial import, platform flips or stale games", async () => {
-        const userId = randomUUID();
-        const firstSync = "2026-11-10T12:00:00Z";
-        const secondSync = "2026-11-14T12:00:00Z";
-        const xbox = (
-            platformId: number,
-            gameId: number,
-            total: number,
-            createdAt: string,
-            lastPlayedDate?: string,
-        ) =>
-            row(
-                userId,
-                UserPlaytimeSource.XBOX,
-                platformId,
-                gameId,
-                total,
-                createdAt,
-                { lastPlayedDate },
+                { firstPlayedDate, lastPlayedDate },
             );
         await historyRepository.insert([
-            xbox(XBOX_SERIES_PLATFORM_ID, 10, 1_000, firstSync, firstSync),
-            xbox(XBOX_ONE_PLATFORM_ID, 11, 5_000, firstSync, firstSync),
-            // New game played since the previous sync.
-            xbox(
-                XBOX_SERIES_PLATFORM_ID,
-                12,
-                HOUR_SECONDS,
-                secondSync,
-                "2026-11-14T10:00:00Z",
-            ),
-            // Preferred platform switched: lifetime total on a new key.
-            xbox(
-                XBOX_SERIES_PLATFORM_ID,
-                11,
-                5_000,
-                secondSync,
-                "2026-11-14T10:00:00Z",
-            ),
-            // Newly listed but last played before the previous sync.
-            xbox(
-                XBOX_SERIES_PLATFORM_ID,
-                13,
-                2_000,
-                secondSync,
-                "2026-11-09T00:00:00Z",
-            ),
-            // No last played date: spread over the whole gap between syncs.
-            xbox(XBOX_SERIES_PLATFORM_ID, 14, 960, secondSync),
+            // Years of play and one recent minute look the same here.
+            psn(2, "2024-01-01T00:00:00Z", "2026-11-10T00:00:00Z"),
+            psn(3, "2026-03-01T00:00:00Z", "2026-11-10T00:00:00Z"),
+            psn(4, "2025-03-01T00:00:00Z", "2025-06-01T00:00:00Z"),
         ]);
 
         expect(
-            await read(userId, "2026-11-08T12:00:00Z", "2026-11-15T12:00:00Z"),
+            await read(userId, "2026-01-01T00:00:00Z", "2027-01-01T00:00:00Z"),
         ).toEqual(
             new Map([
-                ["xbox:10:169", { total: 0, estimated: 0 }],
-                ["xbox:11:49", { total: 0, estimated: 0 }],
-                [
-                    "xbox:12:169",
-                    { total: HOUR_SECONDS, estimated: HOUR_SECONDS },
-                ],
-                ["xbox:11:169", { total: 0, estimated: 0 }],
-                ["xbox:13:169", { total: 0, estimated: 0 }],
-                ["xbox:14:169", { total: 960, estimated: 960 }],
+                ["psn:2:167", 0],
+                ["psn:3:167", 200 * HOUR_SECONDS],
+                ["psn:4:167", 0],
             ]),
         );
-        // Game 14's four days between syncs split across two windows.
         expect(
-            (
+            await read(userId, "2025-01-01T00:00:00Z", "2026-01-01T00:00:00Z"),
+        ).toEqual(new Map([["psn:4:167", 200 * HOUR_SECONDS]]));
+        expect(
+            await read(userId, "2026-11-08T12:00:00Z", "2026-11-14T12:00:00Z"),
+        ).toEqual(new Map());
+        expect([
+            ...(
                 await read(
                     userId,
-                    "2026-11-12T12:00:00Z",
-                    "2026-11-13T12:00:00Z",
+                    "2023-01-01T00:00:00Z",
+                    "2026-11-16T00:00:00Z",
                 )
-            ).get("xbox:14:169"),
-        ).toEqual({ total: 240, estimated: 240 });
-        // Filtering to the target platform still suppresses the platform-flip lifetime total.
-        expect(
-            (
-                await read(
-                    userId,
-                    "2026-11-08T12:00:00Z",
-                    "2026-11-15T12:00:00Z",
-                    UserPlaytimeSource.XBOX,
-                    XBOX_SERIES_PLATFORM_ID,
-                )
-            ).get("xbox:11:169"),
-        ).toEqual({ total: 0, estimated: 0 });
+            ).values(),
+        ]).toEqual(Array(3).fill(200 * HOUR_SECONDS));
     });
 
-    it("keeps Epic and GOG first observations at zero even after an earlier sync", async () => {
+    it("keeps Xbox, Epic and GOG first observations at zero even after an earlier sync", async () => {
         const userId = randomUUID();
         await historyRepository.insert([
             row(
@@ -330,6 +236,23 @@ describe("First-observation playtime estimates on disposable MySQL", () => {
                 HOUR_SECONDS,
                 "2026-11-14T12:00:00Z",
                 { lastPlayedDate: "2026-11-14T12:00:00Z" },
+            ),
+            row(
+                userId,
+                UserPlaytimeSource.XBOX,
+                XBOX_SERIES_PLATFORM_ID,
+                24,
+                100,
+                "2026-11-10T12:00:00Z",
+            ),
+            row(
+                userId,
+                UserPlaytimeSource.XBOX,
+                XBOX_SERIES_PLATFORM_ID,
+                25,
+                HOUR_SECONDS,
+                "2026-11-14T12:00:00Z",
+                { lastPlayedDate: "2026-11-14T10:00:00Z" },
             ),
             row(
                 userId,
@@ -354,12 +277,8 @@ describe("First-observation playtime estimates on disposable MySQL", () => {
             "2026-11-08T12:00:00Z",
             "2026-11-15T12:00:00Z",
         );
-        expect(totals.size).toBe(4);
-        expect(
-            [...totals.values()].every(
-                ({ total, estimated }) => total === 0 && estimated === 0,
-            ),
-        ).toBe(true);
+        expect(totals.size).toBe(6);
+        expect([...totals.values()].every((total) => total === 0)).toBe(true);
     });
 
     it("honors the source and platform filters", async () => {
@@ -409,17 +328,8 @@ describe("First-observation playtime estimates on disposable MySQL", () => {
         ]);
         expect(await read(userId, ...window, UserPlaytimeSource.PSN)).toEqual(
             new Map([
-                [
-                    "psn:30:167",
-                    { total: HOUR_SECONDS, estimated: HOUR_SECONDS },
-                ],
-                [
-                    "psn:31:48",
-                    {
-                        total: 2 * HOUR_SECONDS,
-                        estimated: 2 * HOUR_SECONDS,
-                    },
-                ],
+                ["psn:30:167", HOUR_SECONDS],
+                ["psn:31:48", 2 * HOUR_SECONDS],
             ]),
         );
         expect(
@@ -429,14 +339,7 @@ describe("First-observation playtime estimates on disposable MySQL", () => {
                 UserPlaytimeSource.PSN,
                 PS5_PLATFORM_ID,
             ),
-        ).toEqual(
-            new Map([
-                [
-                    "psn:30:167",
-                    { total: HOUR_SECONDS, estimated: HOUR_SECONDS },
-                ],
-            ]),
-        );
+        ).toEqual(new Map([["psn:30:167", HOUR_SECONDS]]));
         expect(await read(userId, ...window, UserPlaytimeSource.XBOX)).toEqual(
             new Map(),
         );
