@@ -218,6 +218,25 @@ export class DailyPoolService {
         return this.drawFrom(mode, await this.recognizableGames(mode));
     }
 
+    /** `count` distinct practice answers, or `null` when the pool is too small. */
+    async pickPracticeSet(
+        mode: DailyMode,
+        count: number,
+    ): Promise<{ gameId: number; meta: DailyPuzzleMeta }[] | null> {
+        const ids = await this.recognizableGames(mode);
+        if (ids.length < count) return null;
+        const picked = Array.from(
+            { length: count },
+            () => ids.splice(Math.floor(Math.random() * ids.length), 1)[0],
+        );
+        return Promise.all(
+            picked.map(async (gameId) => ({
+                gameId,
+                meta: await this.meta(mode, gameId),
+            })),
+        );
+    }
+
     /** The practice pool: recognizable games that aren't reserved as an answer. */
     async recognizableGames(mode: DailyMode): Promise<number[]> {
         const today = dailyToday();

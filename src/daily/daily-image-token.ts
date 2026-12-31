@@ -4,13 +4,13 @@ import { DAILY_IMAGE_LEVEL_COUNT } from "./daily.constants";
 export type DailyImageKind = "cover" | "artwork";
 
 export interface DailyImageTokenPayload {
-    /** Puzzle id, or the round id when `s` is "r". */
+    /** Puzzle id, the round id when `s` is "r", or "<duel id>.<game>" when "d". */
     p: number | string;
     k: DailyImageKind;
     /** Pixelation level, or "full" (only issued once the puzzle is finished). */
     l: number | "full";
-    /** Source: absent for a puzzle, "r" for a practice round. */
-    s?: "r";
+    /** Source: absent for a puzzle, "r" for a practice round, "d" for a duel. */
+    s?: "r" | "d";
 }
 
 const sign = (body: string, secret: string) =>
@@ -42,13 +42,12 @@ export function verifyDailyImageToken(
             (Number.isInteger(payload.l) &&
                 payload.l >= 0 &&
                 payload.l < DAILY_IMAGE_LEVEL_COUNT);
-        const validSource = payload.s === undefined || payload.s === "r";
-        const validId =
-            payload.s === "r"
-                ? typeof payload.p === "string" &&
-                  payload.p.length > 0 &&
-                  payload.p.length <= 36
-                : Number.isInteger(payload.p);
+        const validSource = [undefined, "r", "d"].includes(payload.s);
+        const validId = payload.s
+            ? typeof payload.p === "string" &&
+              payload.p.length > 0 &&
+              payload.p.length <= 38
+            : Number.isInteger(payload.p);
         return validSource &&
             validId &&
             ["cover", "artwork"].includes(payload.k) &&

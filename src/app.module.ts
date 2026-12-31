@@ -54,6 +54,7 @@ import { bullmqTelemetry } from "./tracing";
 import { DailyModule } from "./daily/daily.module";
 import { DailyCardsModule } from "./daily-cards/daily-cards.module";
 import { WordSearchDuelModule } from "./word-search-duel/word-search-duel.module";
+import { DailyDuelModule } from "./daily-duel/daily-duel.module";
 import { BillingModule } from "./billing/billing.module";
 import { SupportersModule } from "./supporters/supporters.module";
 import { ProfilePresenceModule } from "./profile/profile-presence/profile-presence.module";
@@ -245,6 +246,7 @@ import type { MiddlewareConsumer, NestModule } from "@nestjs/common";
         DailyModule,
         DailyCardsModule,
         WordSearchDuelModule,
+        DailyDuelModule,
         BillingModule,
         SupportersModule,
         ProfilePresenceModule,
