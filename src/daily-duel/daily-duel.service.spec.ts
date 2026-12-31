@@ -58,10 +58,10 @@ const createService = () => {
                 meta: {},
             })),
     } as unknown as DailyPoolService;
-    const { dataSource, matchOf } =
+    const { dataSource, matchOf, rowOf, stats } =
         createMemoryDataSource<DailyDuelMatch>(DailyDuel);
     const service = new DailyDuelService(dataSource, pool, daily);
-    return Object.assign(service, { matchOf });
+    return Object.assign(service, { matchOf, rowOf, stats });
 };
 
 describe("daily duel service", () => {
@@ -223,5 +223,111 @@ describe("daily duel service", () => {
         await expect(
             service.create("host", DailyMode.SPECS as DailyDuelMode),
         ).rejects.toThrow("in-another-duel");
+    });
+
+    it("polls lock-free and updates only presence columns until state changes", async () => {
+        const { service, id } = await start(DailyMode.COVER);
+        later();
+
+        const txBefore = service.stats.transactions;
+        const savesBefore = service.stats.saves;
+        const seenBefore = service.stats.seenUpdates;
+
+        // First poll after countdown: updates hostSeenAt without a transaction or full save.
+        await service.find(id, "host");
+        expect(service.stats.transactions).toBe(txBefore);
+        expect(service.stats.saves).toBe(savesBefore);
+        expect(service.stats.seenUpdates).toBe(seenBefore + 1);
+
+        // Poll within HEARTBEAT_MS: neither transaction nor presence write.
+        later(1_000);
+        await service.find(id, "host");
+        expect(service.stats.transactions).toBe(txBefore);
+        expect(service.stats.saves).toBe(savesBefore);
+        expect(service.stats.seenUpdates).toBe(seenBefore + 1);
+
+        // Host keeps polling while guest makes a move: hydrated hostSeenAt prevents false forfeit.
+        for (let i = 0; i < 6; i++) {
+            later(3_000);
+            await service.find(id, "host");
+            await service.find(id, "guest");
+        }
+        const afterGuess = await service.guess(id, "guest", {
+            round: 0,
+            gameId: WRONG,
+        });
+        expect(afterGuess.status).toBe("active");
+
+        // Guest stops polling for 14s: host's poll transitions the match atomically to forfeit.
+        for (let i = 0; i < 5; i++) {
+            later(3_000);
+            await service.find(id, "host");
+        }
+        const forfeited = await service.find(id, "host");
+        expect(forfeited).toMatchObject({
+            status: "finished",
+            winnerId: "host",
+            reason: "forfeit",
+        });
+
+        // Reading a finished duel never locks or writes.
+        const txAfter = service.stats.transactions;
+        const seenAfter = service.stats.seenUpdates;
+        later(5_000);
+        await service.find(id, "host");
+        expect(service.stats.transactions).toBe(txAfter);
+        expect(service.stats.seenUpdates).toBe(seenAfter);
+    });
+
+    it("reads finished history from summary columns without loading match JSON", async () => {
+        const { service, id } = await start(DailyMode.SPECS);
+        later();
+        await service.guess(id, "host", { round: 0, gameId: 1 });
+        await service.leave(id, "guest");
+
+        const row = service.rowOf(id);
+        expect(row).toMatchObject({
+            mode: DailyMode.SPECS,
+            winnerId: "host",
+            reason: "forfeit",
+            hostScore: 1,
+            guestScore: 0,
+        });
+        expect(row?.finishedAt).toBeInstanceOf(Date);
+
+        service.stats.historyMatchReads = 0;
+        const history = await service.history("host");
+        expect(history).toMatchObject([
+            {
+                id,
+                mode: DailyMode.SPECS,
+                opponentId: "guest",
+                winnerId: "host",
+                reason: "forfeit",
+                solved: 1,
+                opponentSolved: 0,
+            },
+        ]);
+        expect(service.stats.historyMatchReads).toBe(0);
+    });
+
+    it("still includes expired unread active duels in history", async () => {
+        const { service, id } = await start(DailyMode.COVER);
+        later();
+        await service.guess(id, "host", { round: 0, gameId: 1 });
+        // Advance past the 5-minute limit without polling.
+        later(6 * 60_000);
+
+        const history = await service.history("host");
+        expect(history).toMatchObject([
+            {
+                id,
+                mode: DailyMode.COVER,
+                winnerId: "host",
+                reason: "time",
+                solved: 1,
+                opponentSolved: 0,
+            },
+        ]);
     });
 });

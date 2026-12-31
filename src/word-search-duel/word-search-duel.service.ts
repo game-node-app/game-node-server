@@ -29,7 +29,8 @@ import { WordSearchDuel } from "./entity/word-search-duel.entity";
 export class WordSearchDuelService extends DuelStore<
     DuelPlayer,
     DuelMatch,
-    WordSearchDuelDto
+    WordSearchDuelDto,
+    WordSearchDuel
 > {
     protected readonly entity = WordSearchDuel;
 
@@ -60,20 +61,15 @@ export class WordSearchDuelService extends DuelStore<
 
     async history(userId: string): Promise<WordSearchDuelHistoryItemDto[]> {
         const duels = await this.ended(userId);
-        return duels.map(({ id, match, you, opponent }) => ({
-            id,
-            opponentId: opponent.userId,
-            winnerId: match.winnerId,
-            reason: match.reason!,
-            found: you.found.length,
-            opponentFound: opponent.found.length,
-            theme: match.theme,
-            finishedAt: new Date(
-                Math.min(
-                    match.finishedAt!,
-                    match.startsAt! + timeLimitOf(match),
-                ),
-            ).toISOString(),
+        return duels.map((entry) => ({
+            id: entry.id,
+            opponentId: entry.opponentId,
+            winnerId: entry.winnerId,
+            reason: entry.reason as WordSearchDuelHistoryItemDto["reason"],
+            found: entry.score,
+            opponentFound: entry.opponentScore,
+            theme: entry.row.theme,
+            finishedAt: entry.finishedAt.toISOString(),
         }));
     }
 
@@ -100,6 +96,40 @@ export class WordSearchDuelService extends DuelStore<
 
     protected tick(match: DuelMatch, viewerId: string | null, now: number) {
         tick(match, viewerId, now, Math.random);
+    }
+
+    protected timeLimit(match: DuelMatch) {
+        return timeLimitOf(match);
+    }
+
+    protected scoreOf(player: DuelPlayer) {
+        return player.found.length;
+    }
+
+    protected extraRowColumns(match: DuelMatch): Partial<WordSearchDuel> {
+        return { theme: match.theme };
+    }
+
+    protected extraHistorySelect(): (keyof WordSearchDuel)[] {
+        return ["theme"];
+    }
+
+    protected needsStateTick(
+        match: DuelMatch,
+        viewerId: string | null,
+        now: number,
+    ): boolean {
+        if (
+            match.status === "active" &&
+            match.players.some(
+                (player) =>
+                    player.effect?.card === "shuffle" &&
+                    !player.effect.applied &&
+                    now >= player.effect.from,
+            )
+        )
+            return true;
+        return super.needsStateTick(match, viewerId, now);
     }
 
     protected newPlayer(match: DuelMatch, userId: string, now: number) {

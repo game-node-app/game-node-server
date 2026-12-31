@@ -39,7 +39,8 @@ import { DailyDuel } from "./entity/daily-duel.entity";
 export class DailyDuelService extends DuelStore<
     DailyDuelPlayer,
     DailyDuelMatch,
-    DailyDuelDto
+    DailyDuelDto,
+    DailyDuel
 > {
     protected readonly entity = DailyDuel;
 
@@ -60,20 +61,15 @@ export class DailyDuelService extends DuelStore<
 
     async history(userId: string): Promise<DailyDuelHistoryItemDto[]> {
         const duels = await this.ended(userId);
-        return duels.map(({ id, match, you, opponent }) => ({
-            id,
-            mode: match.mode,
-            opponentId: opponent.userId,
-            winnerId: match.winnerId,
-            reason: match.reason!,
-            solved: solvedBy(you),
-            opponentSolved: solvedBy(opponent),
-            finishedAt: new Date(
-                Math.min(
-                    match.finishedAt!,
-                    match.startsAt! + DAILY_DUEL_TIME_MS[match.mode],
-                ),
-            ).toISOString(),
+        return duels.map((entry) => ({
+            id: entry.id,
+            mode: entry.row.mode,
+            opponentId: entry.opponentId,
+            winnerId: entry.winnerId,
+            reason: entry.reason as DailyDuelHistoryItemDto["reason"],
+            solved: entry.score,
+            opponentSolved: entry.opponentScore,
+            finishedAt: entry.finishedAt.toISOString(),
         }));
     }
 
@@ -135,6 +131,22 @@ export class DailyDuelService extends DuelStore<
         now: number,
     ) {
         tick(match, viewerId, now);
+    }
+
+    protected timeLimit(match: DailyDuelMatch) {
+        return DAILY_DUEL_TIME_MS[match.mode];
+    }
+
+    protected scoreOf(player: DailyDuelPlayer) {
+        return solvedBy(player);
+    }
+
+    protected extraRowColumns(match: DailyDuelMatch): Partial<DailyDuel> {
+        return { mode: match.mode };
+    }
+
+    protected extraHistorySelect(): (keyof DailyDuel)[] {
+        return ["mode"];
     }
 
     protected newPlayer(_match: DailyDuelMatch, userId: string, now: number) {

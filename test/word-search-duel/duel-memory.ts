@@ -12,12 +12,12 @@ export const createMemoryDuelService = (
     titles: { gameId: number; name: string; genre: string | null }[],
     covers: { url: string; game: { id: number } }[] = [],
 ) => {
-    const { dataSource, matchOf } = createMemoryDataSource<DuelMatch>(
+    const { dataSource, matchOf, rowOf, stats } = createMemoryDataSource<DuelMatch>(
         WordSearchDuel,
         { find: async () => covers },
     );
     const service = new WordSearchDuelService(dataSource, {
         wordSearchCandidates: async () => titles,
     } as unknown as DailyPoolService);
-    return Object.assign(service, { matchOf });
+    return Object.assign(service, { matchOf, rowOf, stats });
 };

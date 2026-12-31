@@ -9,7 +9,7 @@ export const DUEL_DISCONNECT_MS = 14_000;
 /** Silence after which the opponent is told the walkover is coming, 10 s of it. */
 export const DUEL_AWAY_MS = DUEL_DISCONNECT_MS - 10_000;
 /** `lastSeenAt` is only rewritten this often. */
-const HEARTBEAT_MS = 2_000;
+export const HEARTBEAT_MS = 2_000;
 
 export type DuelStatus = "waiting" | "active" | "finished" | "cancelled";
 
@@ -78,6 +78,26 @@ export const leaderOf = <P extends DuelSeat>(
         score(first) === score(second) &&
         scoredAt(first) === scoredAt(second);
     return tied ? null : first.userId;
+};
+
+/** Whether the clock or a walkover would change the match state right now. */
+export const needsLifecycleTick = <M extends DuelShell>(
+    match: M,
+    viewerId: string | null,
+    now: number,
+    timeLimit: number,
+): boolean => {
+    if (match.status === "waiting")
+        return now - match.createdAt >= DUEL_INVITE_MS;
+    if (match.status !== "active") return false;
+    if (now >= match.startsAt! + timeLimit) return true;
+    const viewer = match.players.find((item) => item.userId === viewerId);
+    const opponent = viewer && opponentOf(match, viewer.userId);
+    return !!(
+        opponent &&
+        now - viewer.lastSeenAt < DUEL_DISCONNECT_MS &&
+        now - opponent.lastSeenAt >= DUEL_DISCONNECT_MS
+    );
 };
 
 /** Applies the invite expiry, the clock and the walkover, and records that `viewerId` is here. */
