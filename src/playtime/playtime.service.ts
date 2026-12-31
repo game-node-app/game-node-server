@@ -279,7 +279,12 @@ export class PlaytimeService {
         const qb = this.userPlaytimeRepository
             .createQueryBuilder("up")
             .where("up.profileUserId = :profileUserId")
-            .andWhere("up.lastPlayedDate >= :lastPlayedDate")
+            // Recent time without a date covers up to 14 days, too long for a week.
+            .andWhere(
+                periodToMinusDay < 14
+                    ? "up.lastPlayedDate >= :lastPlayedDate"
+                    : "(up.lastPlayedDate >= :lastPlayedDate OR (up.lastPlayedDate IS NULL AND up.recentPlaytimeSeconds > 0))",
+            )
             .leftJoinAndSelect("up.platform", "platform")
             .skip(baseFindOptions.skip)
             .limit(baseFindOptions.take);

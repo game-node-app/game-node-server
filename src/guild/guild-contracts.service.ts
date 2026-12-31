@@ -1189,7 +1189,7 @@ export class GuildContractsService {
                    SELECT 1 FROM user_playtime up
                    WHERE up.profileUserId = ce.libraryUserId
                      AND up.gameId = ce.gameId
-                     AND up.lastPlayedDate >= ?
+                     AND (up.lastPlayedDate >= ? OR (up.lastPlayedDate IS NULL AND up.recentPlaytimeSeconds > 0))
                )
              LIMIT 1`,
             [

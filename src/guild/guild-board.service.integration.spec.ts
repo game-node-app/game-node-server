@@ -293,15 +293,20 @@ describe("GuildBoardService (integration)", () => {
         );
     }
 
-    async function playtime(userId: string, gameId: number, at: Date) {
+    async function playtime(
+        userId: string,
+        gameId: number,
+        at: Date | null,
+        recentPlaytimeSeconds = 0,
+    ) {
         const platformId = nextPlatformId++;
         await source.query(
             "INSERT IGNORE INTO game_platform (id, name) VALUES (?, ?)",
             [platformId, "PC"],
         );
         await source.query(
-            "INSERT INTO user_playtime (source, profileUserId, gameId, lastPlayedDate, platformId) VALUES ('steam', ?, ?, ?, ?)",
-            [userId, gameId, at, platformId],
+            "INSERT INTO user_playtime (source, profileUserId, gameId, lastPlayedDate, recentPlaytimeSeconds, platformId) VALUES ('steam', ?, ?, ?, ?, ?)",
+            [userId, gameId, at, recentPlaytimeSeconds, platformId],
         );
     }
 
@@ -719,6 +724,13 @@ describe("GuildBoardService (integration)", () => {
             createdAt: new Date("2023-04-01T00:00:00Z"),
         });
         await playtime(userId, playedGame, new Date("2026-05-01T00:00:00Z"));
+        // Steam told recent time but no date.
+        const undatedGame = await game("Recently played without a date");
+        await entry(userId, undatedGame, {
+            plannedAt: new Date("2023-03-01T00:00:00Z"),
+            createdAt: new Date("2023-03-01T00:00:00Z"),
+        });
+        await playtime(userId, undatedGame, null, 60);
 
         const board = await service.getBoard(userId, { now: WEDNESDAY });
         const relic = board.quests.find(

@@ -227,6 +227,7 @@ describe("Steam first-import playtime estimates on disposable MySQL", () => {
             totalPlaytimeSeconds: 60_000 * 60,
             recentPlaytimeSeconds: 600 * 60,
         });
+        expect(imported.lastPlayedDate).toBeNull();
 
         const previous = await read(
             userId,
@@ -296,6 +297,25 @@ describe("Steam first-import playtime estimates on disposable MySQL", () => {
         });
         expect(await historyRepository.countBy({ profileUserId: userId })).toBe(
             1,
+        );
+
+        const lastPlayedAfter = async (minutes: number) => {
+            library[0].minutes = minutes;
+            await withFrozenNow(new Date(NOW.getTime() + 2 * DAY_MS), () =>
+                processor.updateSteamPlaytimeInfo({
+                    data: { userId },
+                    updateProgress: jest.fn(),
+                } as any),
+            );
+            return (
+                await currentRepository.findOneByOrFail({
+                    profileUserId: userId,
+                })
+            ).lastPlayedDate;
+        };
+        expect(await lastPlayedAfter(59_000)).toBeNull();
+        expect(await lastPlayedAfter(59_010)).toEqual(
+            new Date(NOW.getTime() + 2 * DAY_MS),
         );
     });
 
