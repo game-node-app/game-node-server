@@ -71,7 +71,7 @@ export const toCumulativePlaytime = (
         if (
             userPlaytime.firstPlayedDate != undefined &&
             (cumulativePlaytime.firstPlayedDate == undefined ||
-                cumulativePlaytime.firstPlayedDate.getTime() <
+                cumulativePlaytime.firstPlayedDate.getTime() >
                     userPlaytime.firstPlayedDate.getTime())
         ) {
             cumulativePlaytime.firstPlayedDate = userPlaytime.firstPlayedDate;
