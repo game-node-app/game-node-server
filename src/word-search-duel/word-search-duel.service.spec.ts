@@ -112,4 +112,31 @@ describe("word search duel service", () => {
         for (const word of words)
             expect(!!word.coverUrl).toBe(word.name !== "");
     });
+
+    it("reads finished history from summary columns and still supports legacy rows", async () => {
+        const service = createMemoryDuelService(titles);
+        const { id } = await service.create("host");
+        await service.join(id, "guest");
+        await service.ready(id, "host");
+        await service.ready(id, "guest");
+        await service.leave(id, "guest");
+
+        service.stats.historyMatchReads = 0;
+        expect(await service.history("host")).toMatchObject([
+            { id, opponentId: "guest", winnerId: "host", reason: "forfeit" },
+        ]);
+        expect(service.stats.historyMatchReads).toBe(0);
+
+        // Simulate a pre-migration row whose summary columns are still null.
+        const row = service.rowOf(id)!;
+        row.finishedAt = null;
+        row.hostScore = null;
+        row.guestScore = null;
+        row.reason = null;
+
+        expect(await service.history("host")).toMatchObject([
+            { id, opponentId: "guest", winnerId: "host", reason: "forfeit" },
+        ]);
+        expect(service.stats.historyMatchReads).toBe(1);
+    });
 });

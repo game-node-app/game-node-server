@@ -16,6 +16,7 @@ import { DataSource, In, LessThan, Not, Repository } from "typeorm";
 import { DailyPuzzle } from "./entity/daily-puzzle.entity";
 import { DailyResult } from "./entity/daily-result.entity";
 import { DailyPracticeRound } from "./entity/daily-practice-round.entity";
+import { DailyDuel } from "../daily-duel/entity/daily-duel.entity";
 import {
     addDays,
     DAILY_MAX_ATTEMPTS,
@@ -783,9 +784,11 @@ export class DailyService {
         const answer =
             payload.s === "r"
                 ? await this.practiceAnswer(String(payload.p))
-                : await this.puzzleRepository.findOneBy({
-                      id: Number(payload.p),
-                  });
+                : payload.s === "d"
+                  ? await this.duelAnswer(String(payload.p))
+                  : await this.puzzleRepository.findOneBy({
+                        id: Number(payload.p),
+                    });
         if (!answer)
             throw new NotFoundException(
                 payload.s === "r"
@@ -872,6 +875,18 @@ export class DailyService {
             .getRepository(GameArtwork)
             .findOneBy({ id: puzzle.meta.artworkId });
         return igdbImageUrl(artwork?.url, "t_1080p");
+    }
+
+    /** The answer of one game of a duel, from "<duel id>.<game>". */
+    private async duelAnswer(key: string): Promise<DailyAnswerSource | null> {
+        const [id, index] = key.split(".");
+        const duel = await this.dataSource
+            .getRepository(DailyDuel)
+            .findOneBy({ id });
+        const game = duel?.match.games[Number(index)];
+        return game
+            ? { mode: duel!.match.mode, gameId: game.gameId, meta: game.meta }
+            : null;
     }
 
     /** The round's answer, or `null` once the round is past its lifetime. */
