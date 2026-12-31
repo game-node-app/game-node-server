@@ -33,7 +33,10 @@ describe("daily playtime attribution on disposable MySQL", () => {
             database,
             entities: [resolve(__dirname, "..", "**/*.entity.ts")],
         }).initialize();
-        await createBaselineTables(source, ["user_playtime_history"]);
+        await createBaselineTables(source, [
+            "user_playtime",
+            "user_playtime_history",
+        ]);
         const runner = source.createQueryRunner();
         try {
             await new AddPlaytimeHistoryObservedGame1802100000000().up(runner);

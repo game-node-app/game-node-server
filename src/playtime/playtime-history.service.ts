@@ -57,6 +57,9 @@ type FirstObservation = {
     lastPlayedDate: Date | null;
     /** Latest earlier sync of the same source; only fetched for Xbox candidates. */
     previousSyncAt: Date | null;
+    /** Provider dates of a Steam series, which can arrive after its first observation. */
+    seriesFirstPlayedDate?: Date | null;
+    seriesLastPlayedDate?: Date | null;
 };
 
 /** Largest timestamp strictly before `observedAt` in a sorted ascending array, or null. */
@@ -127,6 +130,35 @@ export function firstObservationSpread(observation: FirstObservation) {
     }
     // shortcut: Epic/GOG are excluded because a newly mapped old game (e.g. the Epic namespace fill) brings its lifetime total, upgrade when they expose a real last-played date.
     return null;
+}
+
+/**
+ * Steam lifetime time from before the recent window of the first observation,
+ * or null while nobody told when the game was first played.
+ */
+export function steamEarlierSpread(observation: FirstObservation) {
+    const { source, observedAt, lastPlayedDate, seriesLastPlayedDate } =
+        observation;
+    const from = observation.seriesFirstPlayedDate;
+    if (source !== UserPlaytimeSource.STEAM || !from) return null;
+    const total = nonNegativeSeconds(observation.totalPlaytimeSeconds);
+    // Without a date of its own, the first observation came from the Steam sync, whose recent total covers the last 14 days.
+    const end = Math.min(
+        lastPlayedDate?.getTime() ??
+            observedAt.getTime() - STEAM_RECENT_WINDOW_MS,
+        seriesLastPlayedDate?.getTime() ?? Infinity,
+        observedAt.getTime(),
+    );
+    return {
+        amount: Math.max(
+            total - nonNegativeSeconds(observation.recentPlaytimeSeconds),
+            0,
+        ),
+        from,
+        to: new Date(
+            Math.min(Math.max(end, from.getTime()), observedAt.getTime()),
+        ),
+    };
 }
 
 export interface DailyPlaytime {
@@ -339,14 +371,22 @@ export class PlaytimeHistoryService {
             });
         }
         for (const estimate of estimates) {
-            const spread = firstObservationSpread(estimate);
-            if (!spread) continue;
-            const seconds = spreadPlaytimeSeconds(
-                spread.amount,
-                spread.from,
-                spread.to,
-                startDate,
-                endDate,
+            const seconds = [
+                firstObservationSpread(estimate),
+                steamEarlierSpread(estimate),
+            ].reduce(
+                (sum, spread) =>
+                    spread
+                        ? sum +
+                          spreadPlaytimeSeconds(
+                              spread.amount,
+                              spread.from,
+                              spread.to,
+                              startDate,
+                              endDate,
+                          )
+                        : sum,
+                0,
             );
             if (seconds <= 0) continue;
             const gameId = Number(estimate.gameId);
@@ -410,7 +450,9 @@ export class PlaytimeHistoryService {
                 ph.recentPlaytimeSeconds AS recentPlaytimeSeconds,
                 ph.totalPlaytimeSeconds AS totalPlaytimeSeconds,
                 ph.firstPlayedDate AS firstPlayedDate,
-                ph.lastPlayedDate AS lastPlayedDate
+                ph.lastPlayedDate AS lastPlayedDate,
+                dated.firstPlayedDate AS seriesFirstPlayedDate,
+                dated.lastPlayedDate AS seriesLastPlayedDate
              FROM (
                  SELECT
                      seriesFirst.gameId,
@@ -447,9 +489,15 @@ export class PlaytimeHistoryService {
                          AND tie.platformId = firstObs.platformId
                          AND tie.createdAt = firstObs.firstAt
                  )
+             LEFT JOIN user_playtime dated
+                 ON dated.profileUserId = ph.profileUserId
+                 AND dated.gameId = ph.gameId
+                 AND dated.source = ph.source
+                 AND dated.platformId = ph.platformId
              WHERE ${outerFilters.join(" AND ")}
                  AND (
                      (ph.source = ? AND ph.recentPlaytimeSeconds > 0 AND ph.createdAt < ?)
+                     OR (ph.source = ? AND dated.firstPlayedDate <= ?)
                      OR (ph.source <> ? AND ph.firstPlayedDate IS NOT NULL
                          AND LEAST(ph.firstPlayedDate, COALESCE(ph.lastPlayedDate, ph.createdAt), ph.createdAt) <= ?)
                      OR (ph.source = ? AND ph.firstPlayedDate IS NULL
@@ -462,6 +510,8 @@ export class PlaytimeHistoryService {
                 ...outerParams,
                 UserPlaytimeSource.STEAM,
                 steamEndDate,
+                UserPlaytimeSource.STEAM,
+                endDate,
                 UserPlaytimeSource.STEAM,
                 endDate,
                 UserPlaytimeSource.XBOX,

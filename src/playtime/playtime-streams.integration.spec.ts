@@ -73,8 +73,14 @@ describe("playtime stream identity on disposable MySQL", () => {
         ]);
         // On its own, so that no foreign key asks for a row of each fixture user.
         await createBaselineTables(source, ["profile"]);
+        await createBaselineTables(source, ["game_platform"]);
         const runner = source.createQueryRunner();
         try {
+            await runner.query("SET SESSION sql_mode = ''");
+            await runner.query("INSERT INTO game_platform (id) VALUES (?)", [
+                PC,
+            ]);
+            await runner.query("SET SESSION sql_mode = DEFAULT");
             await new AddPlaytimeStreamState1800500000000().up(runner);
             await new AddPlaytimeHistoryObservedGame1802100000000().up(runner);
         } finally {
@@ -222,6 +228,172 @@ describe("playtime stream identity on disposable MySQL", () => {
         expect(await periodTotal(userId, first, second)).toBe(0);
         const [current] = await rowsFor(userId);
         expect(current.totalPlaytimeSeconds).toBe(25260);
+    });
+
+    describe("Steam totals submitted by GameNode Desktop", () => {
+        const app = (
+            gameId: number,
+            totalPlaytimeSeconds: number,
+            uid = `${gameId}`,
+        ): RawPlaytimeStreamEntry => ({
+            streamKey: uid,
+            aliasKey: uid,
+            gameId,
+            platformId: PC,
+            totalPlaytimeSeconds,
+        });
+        const submitAt = (
+            userId: string,
+            gameId: number,
+            totalPlaytimeSeconds: number,
+            dates: { firstPlayedDate?: Date; lastPlayedDate?: Date },
+            when: Date,
+        ) =>
+            withFrozenNow(when, async () => {
+                await playtimes.submit(userId, {
+                    gameId,
+                    platformId: PC,
+                    source: UserPlaytimeSource.STEAM,
+                    totalPlaytimeSeconds,
+                    lastPlayedDate: dates.lastPlayedDate,
+                    firstPlayedDate: dates.firstPlayedDate,
+                });
+            });
+
+        it("spreads the time from before the first sync once the dates are known", async () => {
+            const userId = randomUUID();
+            const synced = new Date("2026-11-03T18:00:00Z");
+            const submitted = new Date("2026-12-30T12:00:00Z");
+            const yearStart = new Date("2026-01-01T00:00:00Z");
+            const recentStart = new Date("2026-10-20T18:00:00Z");
+            await importAt(
+                userId,
+                UserPlaytimeSource.STEAM,
+                [app(510, 276_600)],
+                synced,
+            );
+            expect(await periodTotal(userId, yearStart, submitted)).toBe(0);
+
+            const firstPlayedDate = new Date("2026-03-05T18:00:00Z");
+            const lastPlayedDate = new Date("2026-12-09T01:30:00Z");
+            await submitAt(
+                userId,
+                510,
+                276_600,
+                { firstPlayedDate, lastPlayedDate },
+                submitted,
+            );
+
+            expect(await periodTotal(userId, yearStart, submitted)).toBe(
+                276_600,
+            );
+            // The first sync saw no play in the 14 days before it.
+            expect(await periodTotal(userId, recentStart, submitted)).toBe(0);
+            expect(await periodTotal(userId, yearStart, firstPlayedDate)).toBe(
+                0,
+            );
+            const [current] = await rowsFor(userId);
+            expect(current).toMatchObject({ firstPlayedDate, lastPlayedDate });
+        });
+
+        it("counts growth once and keeps the real played date at the next sync", async () => {
+            const userId = randomUUID();
+            const first = new Date("2026-12-01T12:00:00Z");
+            const submitted = new Date("2026-12-10T21:35:00Z");
+            const lastPlayedDate = new Date("2026-12-10T21:31:53Z");
+            const next = new Date("2026-12-11T05:00:00Z");
+            const later = new Date("2026-12-12T05:00:00Z");
+            await importAt(
+                userId,
+                UserPlaytimeSource.STEAM,
+                [app(511, 3_600)],
+                first,
+            );
+            await submitAt(userId, 511, 5_400, { lastPlayedDate }, submitted);
+            await importAt(
+                userId,
+                UserPlaytimeSource.STEAM,
+                [app(511, 5_400)],
+                next,
+            );
+
+            expect(await periodTotal(userId, first, next)).toBe(1_800);
+            expect((await rowsFor(userId))[0]).toMatchObject({
+                totalPlaytimeSeconds: 5_400,
+                lastPlayedDate,
+            });
+
+            await importAt(
+                userId,
+                UserPlaytimeSource.STEAM,
+                [app(511, 6_000)],
+                later,
+            );
+            expect(await periodTotal(userId, first, later)).toBe(2_400);
+        });
+
+        it("replaces a guessed date with an earlier real one", async () => {
+            const userId = randomUUID();
+            const lastPlayedDate = new Date("2026-12-10T21:31:53Z");
+            await importAt(
+                userId,
+                UserPlaytimeSource.STEAM,
+                [app(512, 3_600)],
+                new Date("2026-12-01T12:00:00Z"),
+            );
+            await importAt(
+                userId,
+                UserPlaytimeSource.STEAM,
+                [app(512, 5_400)],
+                new Date("2026-12-11T05:00:00Z"),
+            );
+            await submitAt(
+                userId,
+                512,
+                5_400,
+                { lastPlayedDate },
+                new Date("2026-12-26T12:00:00Z"),
+            );
+            await importAt(
+                userId,
+                UserPlaytimeSource.STEAM,
+                [app(512, 5_400)],
+                new Date("2026-12-26T13:00:00Z"),
+            );
+            expect((await rowsFor(userId))[0].lastPlayedDate).toEqual(
+                lastPlayedDate,
+            );
+        });
+
+        it("does not turn a mapping jump into play when only the dates are new", async () => {
+            const userId = randomUUID();
+            const first = new Date("2026-11-01T12:00:00Z");
+            const mapped = new Date("2026-11-02T12:00:00Z");
+            const submitted = new Date("2026-12-30T12:00:00Z");
+            await importAt(
+                userId,
+                UserPlaytimeSource.STEAM,
+                [app(513, 3_600, "a")],
+                first,
+            );
+            await importAt(
+                userId,
+                UserPlaytimeSource.STEAM,
+                [app(513, 3_600, "a"), app(513, 21_660, "b")],
+                mapped,
+            );
+            await submitAt(
+                userId,
+                513,
+                25_260,
+                {
+                    firstPlayedDate: new Date("2020-01-01T00:00:00Z"),
+                    lastPlayedDate: new Date("2021-01-01T00:00:00Z"),
+                },
+                submitted,
+            );
+            expect(await periodTotal(userId, first, submitted)).toBe(0);
+        });
     });
 
     it("consolidates Silksong across Switch and Switch 2 and counts returns per alias", async () => {

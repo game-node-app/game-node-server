@@ -66,4 +66,11 @@ export class SubmitUserPlaytimeDto extends OmitType(CreateUserPlaytimeDto, [
     @Type(() => Date)
     @IsDate()
     lastPlayedDate: Date | null | undefined;
+
+    /** Absent or null keeps the date that is already known. */
+    @ApiPropertyOptional({ type: Date, nullable: true })
+    @IsOptional()
+    @Type(() => Date)
+    @IsDate()
+    firstPlayedDate?: Date | null;
 }
