@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Maintains consistent observed cumulative playtime and honest period estimates while avoiding redundant database work and polling-dependent session statistics.
+Maintains consistent observed cumulative playtime and provable period playtime while avoiding redundant database work and polling-dependent session statistics.
 
 ## Requirements
 
@@ -87,48 +87,53 @@ The system SHALL persist history as the cumulative attributed total of each loca
 - **WHEN** a provider reports a lower cumulative total
 - **THEN** the alias baseline updates downward with zero delta and later growth counts from the corrected baseline
 
-### Requirement: Period estimates include a baseline and first-observation spreads
-Period playtime SHALL use the latest trusted observation at or before the period start and non-negative increments through its end. An increment SHALL be attributed to its ending observation for existing period responses and documented as an estimate. A first-ever cumulative sample SHALL NOT be invented as historical playtime. The first persisted observation for a playtime identity SHALL instead be spread uniformly over an interval, counting only its overlap with the period, when that interval is known: for Steam with a provider recent total, the recent total over the 14 days before the observation; for an observation with a provider first-played date (PSN, Nintendo), the lifetime total from that date to the earlier of its last-played date and the observation; for Xbox, the lifetime total from the user's previous Xbox sync to the earlier of its last-played date and the observation, only when an earlier Xbox sync exists, the last-played date is not before it, and the game has no earlier Xbox observation on another platform. For Steam, once a first-played date of the game is known, also when it arrives after that observation, the lifetime total without the recent part SHALL be spread from that date to the last play before the observation; a first observation of the Steam sync without a date of its own ends that interval at the start of its 14 recent days. Any other first observation, including Epic Games and GOG, SHALL contribute zero. An empty interval SHALL attribute the whole amount to its end. Overlap SHALL round the cumulative weight at both period edges so adjacent windows conserve the estimate. Negative or invalid recent time SHALL contribute zero, and recent time SHALL be capped to the non-negative lifetime total. Read-time estimates SHALL NOT create synthetic history, sessions, migrations, or daily calendars, and SHALL disclose that the uniform spread is a provider-window approximation rather than exact play dates. Summary period responses SHALL expose the first-observation part additively while keeping it included in the window total.
+### Requirement: Period playtime counts only what is known
+Period playtime SHALL use the latest trusted observation at or before the period start and non-negative increments through its end. An increment SHALL be attributed to its ending observation, so its date is only as precise as the sync interval. The system SHALL NOT spread or estimate playtime over an interval. Reads SHALL NOT create synthetic history, sessions, migrations, or daily calendars. Existing response fields for estimated playtime SHALL stay and report zero.
 
 #### Scenario: One observation inside the period
 - **WHEN** the baseline is 100 seconds before the period and one later observation is 160 seconds inside it
-- **THEN** the period contains an estimated 60 seconds rather than zero
+- **THEN** the period contains 60 seconds rather than zero
 
-#### Scenario: First-ever lifetime sample
-- **WHEN** the first known observation reports 160 lifetime seconds without a trusted prior baseline and no provider recent total
-- **THEN** that sample establishes a baseline without asserting that all 160 seconds were played during the period
+### Requirement: First observations count when their played interval is inside the period
+The first persisted observation of a playtime identity SHALL count in a period only when all of its time was certainly played there, and SHALL otherwise contribute zero. The interval SHALL run from the first-played date to the earlier of the last-played date and the observation, and dates that arrive after the observation SHALL be used. For Steam, the provider recent total SHALL count when the 14 days before the observation are inside the period, also without a first-played date.
 
-#### Scenario: First Steam observation inside a rolling window
-- **WHEN** the first Steam observation reports 50,400 recent seconds 2 days before the end of a 7-day window
-- **THEN** the window includes 18,000 seconds, the 5 of 14 recent days that overlap it
+#### Scenario: Played only inside the year
+- **WHEN** a game's first observation has 200 hours, first played in March 2026 and last played in November 2026
+- **THEN** 2026 has all 200 hours
 
-#### Scenario: First Steam observation after the window end
-- **WHEN** the first Steam observation ends after a previous window's end but its 14-day recent interval still overlaps that window
-- **THEN** the previous window includes its rounded overlap instead of losing the estimate because the observation itself is outside the window
+#### Scenario: Played across years
+- **WHEN** a game's first observation has 200 hours, first played in 2024 and last played in 2026
+- **THEN** neither 2024, 2025 nor 2026 gets any of them, and the total of the game keeps them
 
-#### Scenario: First sample with a provider first-played date
-- **WHEN** a Nintendo game's first observation reports 7,200 lifetime seconds first played and last played inside a 7-day window
-- **THEN** the window includes all 7,200 seconds as estimated playtime
+#### Scenario: Recent Steam time across a period edge
+- **WHEN** the first Steam observation on 5 January reports 10 recent hours
+- **THEN** neither year gets them, and a window that holds the 14 days before the observation gets all 10 hours
 
-#### Scenario: Steam time from before the connection
-- **WHEN** the first Steam observation had 276,600 lifetime seconds and no recent time, and the desktop later submits the same total with a first-played date in March
-- **THEN** a period that holds March to 14 days before that observation includes all 276,600 seconds as estimated playtime, and the 14 days before it include none
+#### Scenario: Steam dates known later
+- **WHEN** the first Steam observation had 276,600 lifetime seconds and no date, and the desktop later submits the same total first played in March of that year
+- **THEN** that year includes all 276,600 seconds
 
-#### Scenario: Xbox game new to a syncing connection
-- **WHEN** an Xbox game first appears after an earlier Xbox sync of the same user, with no earlier observation on another platform and a last-played date after that sync
-- **THEN** its lifetime total is spread from the earlier sync to its last-played date
-
-#### Scenario: First sample without a known interval
-- **WHEN** the first observation is an initial Xbox import, or any Epic Games, GOG or other identity without a provider first-played date
-- **THEN** it contributes zero period playtime
+#### Scenario: First sample without a first-played date
+- **WHEN** the first observation is from Xbox, Epic Games, GOG or another identity without a first-played date
+- **THEN** it contributes zero period playtime, also when the connection synced before
 
 #### Scenario: Invalid or inflated first Steam recent total
 - **WHEN** the first Steam observation reports negative recent time or more recent time than its non-negative lifetime total
 - **THEN** negative recent contributes zero and recent is capped to the lifetime total
 
-#### Scenario: Adjacent windows conserve the estimate
-- **WHEN** one first Steam observation overlaps two adjacent windows
-- **THEN** their rounded contributions sum to the rounded contribution of the combined window without double counting
+### Requirement: Played dates are not invented
+The system SHALL NOT store a last-played date only because a store reports recent time. For a store without played dates, only growth of a total SHALL set the last-played date, to the observation time. A game with recent time and no last-played date SHALL count as recently played where the system looks for untouched games and in playtime filters of a month or longer. A game total over several stores SHALL show the earliest first-played and the latest last-played date.
+
+#### Scenario: First Steam sync with recent time
+- **WHEN** the first Steam sync reports recent time for a planned game that was added long ago
+- **THEN** the game has no last-played date and is not offered as an untouched backlog game
+
+#### Scenario: Total corrected down
+- **WHEN** Steam reports a lower total than before
+- **THEN** the last-played date does not change
+
+### Requirement: Cumulative corrections
+A lower provider total SHALL start a new baseline and SHALL NOT give a negative or inflated period value.
 
 #### Scenario: Provider cumulative correction
 - **WHEN** cumulative totals change from 100 to 80 and later to 90
