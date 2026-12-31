@@ -39,6 +39,22 @@ export enum ReportContentAction {
 }
 
 /**
+ * Profile parts staff can clear. A profile itself is never removed, so `remove` must name them.
+ */
+export enum ReportProfileField {
+    BIO = "bio",
+    AVATAR = "avatar",
+    BANNER = "banner",
+    /**
+     * Replaced with a generated username, because it is mandatory.
+     */
+    USERNAME = "username",
+}
+
+/** Limit of `safeReason` in the moderation notification. */
+export const REPORT_AUTHOR_MESSAGE_MAX_LENGTH = 240;
+
+/**
  * What staff decided to do with the author of the reported content.
  */
 export enum ReportUserAction {

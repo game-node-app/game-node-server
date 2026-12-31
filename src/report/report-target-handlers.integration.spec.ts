@@ -29,6 +29,7 @@ import { NotificationsLifecycleService } from "../notifications/notifications-li
 import { UserPlaytime } from "../playtime/entity/user-playtime.entity";
 import { Profile } from "../profile/entities/profile.entity";
 import { ProfileVideo } from "../profile/entities/profile-video.entity";
+import { toProfileSlug } from "../profile/profile-slug";
 import { ProfileService } from "../profile/profile.service";
 import { PostsService } from "../posts/posts.service";
 import { Post } from "../posts/entity/post.entity";
@@ -37,12 +38,14 @@ import { Review } from "../reviews/entities/review.entity";
 import { SteamSyncService } from "../sync/steam/steam-sync.service";
 import { ContentTranslationQueueService } from "../translation/content-translation-queue.service";
 import { UploadService } from "../upload/upload.service";
-import { ReportSourceType } from "./report.constants";
+import { ReportProfileField, ReportSourceType } from "./report.constants";
 import { buildReportTargetHandlers } from "./report-target.handlers";
 
 describe("report target handlers", () => {
     let source: DataSource;
     let handlers: ReturnType<typeof buildReportTargetHandlers>;
+
+    const profileUpload = { delete: jest.fn() };
 
     beforeAll(async () => {
         source = await createNotificationTestDataSource();
@@ -113,7 +116,7 @@ describe("report target handlers", () => {
             source.getRepository(Profile),
             source.getRepository(ProfileVideo),
             {} as any,
-            {} as any,
+            profileUpload as any,
             enqueue as any,
             lifecycle,
         );
@@ -420,11 +423,72 @@ describe("report target handlers", () => {
         },
     );
 
-    it("only exposes remove for removable content", () => {
-        expect(handlers.profile.remove).toBeUndefined();
-        for (const type of Object.values(ReportSourceType)) {
-            if (type === ReportSourceType.PROFILE) continue;
-            expect(handlers[type].remove).toBeDefined();
-        }
+    it("clears only the chosen profile parts and deletes their files after commit", async () => {
+        const userId = await createProfile({
+            bio: "Profile bio",
+            avatarKey: "clear-avatar.webp",
+            bannerKey: "clear-banner.webp",
+        });
+        await source.query(
+            "INSERT INTO profile_video (profileUserId, type, filename, status) VALUES (?, 'avatar', 'clear-video', 'ready'), (?, 'banner', 'keep-video', 'ready')",
+            [userId, userId],
+        );
+
+        const cleanup = await source.transaction((manager) =>
+            handlers.profile.remove(manager, userId, userId, [
+                ReportProfileField.BIO,
+                ReportProfileField.AVATAR,
+            ]),
+        );
+
+        expect(profileUpload.delete).not.toHaveBeenCalled();
+        const profile = await source.getRepository(Profile).findOneOrFail({
+            where: { userId },
+            relations: { avatar: true, banner: true },
+        });
+        expect(profile).toMatchObject({
+            bio: null,
+            avatar: null,
+            banner: { filename: "clear-banner" },
+            username: `user_${userId.slice(0, 8)}`,
+        });
+        expect(
+            await source.getRepository(ProfileVideo).findBy({
+                profileUserId: userId,
+            }),
+        ).toMatchObject([{ type: "banner" }]);
+        expect(
+            await source.query(
+                "SELECT id FROM profile_avatar WHERE filename = 'clear-avatar'",
+            ),
+        ).toHaveLength(0);
+
+        await cleanup?.();
+        expect(profileUpload.delete.mock.calls).toEqual([
+            ["clear-avatar.webp"],
+            ["clear-video.mp4"],
+        ]);
+    });
+
+    it("replaces a cleared username and lets the user pick another at once", async () => {
+        const userId = await createProfile({ bio: "Kept bio" });
+        await source.query(
+            "UPDATE profile SET usernameLastUpdatedAt = NOW() WHERE userId = ?",
+            [userId],
+        );
+
+        await source.transaction((manager) =>
+            handlers.profile.remove(manager, userId, userId, [
+                ReportProfileField.USERNAME,
+            ]),
+        );
+
+        const profile = await source
+            .getRepository(Profile)
+            .findOneByOrFail({ userId });
+        expect(profile.username).not.toBe(`user_${userId.slice(0, 8)}`);
+        expect(profile.slug).toBe(toProfileSlug(profile.username));
+        expect(profile.usernameLastUpdatedAt).toBeNull();
+        expect(profile.bio).toBe("Kept bio");
     });
 });

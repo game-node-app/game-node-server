@@ -64,7 +64,7 @@ If the cleanup fails after commit, the database result stands and the failure is
 
 *Alternative:* add captures to the deletion loop in `handle`. It would be a fourth copy of cleanup that has already drifted once.
 
-The lockout still runs before the transaction, for the reason given in the existing comment: a failure leaves the reports open and a retry applies the same lockout. The profile `remove` check and the admin-only ban check run before the lockout.
+The lockout still runs before the transaction, for the reason given in the existing comment: a failure leaves the reports open and a retry applies the same lockout. The check that a profile `remove` names the parts to clear and the admin-only ban check run before the lockout.
 
 ### 4. `keep` or `remove`, with no "hide"
 

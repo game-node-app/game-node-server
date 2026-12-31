@@ -21,6 +21,7 @@ import { CapturesService } from "../captures/captures.service";
 import { ProfileService } from "../profile/profile.service";
 import { appendNotificationIntent } from "../notifications/notifications-outbox.service";
 import {
+    assertReportDecision,
     buildReportTargetHandlers,
     ReportTargetHandler,
 } from "./report-target.handlers";
@@ -241,12 +242,7 @@ export class ReportService {
             );
         }
 
-        if (removesContent && !handler?.remove) {
-            throw new HttpException(
-                "The reported content type cannot be removed.",
-                HttpStatus.BAD_REQUEST,
-            );
-        }
+        assertReportDecision(report.sourceType, dto);
 
         if (
             userAction === ReportUserAction.BAN &&
@@ -302,14 +298,14 @@ export class ReportService {
             }
 
             // Already gone counts as removed: a report can outlive its target.
-            const afterCommit =
-                removesContent && handler?.remove
-                    ? await handler.remove(
-                          manager,
-                          report.targetProfileUserId,
-                          report.targetId,
-                      )
-                    : undefined;
+            const afterCommit = removesContent
+                ? await handler.remove(
+                      manager,
+                      report.targetProfileUserId,
+                      report.targetId,
+                      dto.profileFields,
+                  )
+                : undefined;
 
             await reportRepository.update(
                 { id: In(openReports.map((entry) => entry.id)) },
@@ -335,6 +331,9 @@ export class ReportService {
                     reportId: report.id,
                     action: notificationAction,
                     contentRemoved: removesContent,
+                    ...(dto.authorMessage
+                        ? { safeReason: dto.authorMessage }
+                        : {}),
                 },
             });
             return afterCommit;

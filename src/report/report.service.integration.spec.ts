@@ -49,6 +49,7 @@ import { Report } from "./entity/report.entity";
 import {
     ReportCategory,
     ReportContentAction,
+    ReportProfileField,
     ReportSourceType,
     ReportUserAction,
 } from "./report.constants";
@@ -756,7 +757,7 @@ describe("ReportService", () => {
             });
         });
 
-        it("rejects removing a reported profile before the lockout", async () => {
+        it("rejects removing a whole reported profile before the lockout", async () => {
             const authorId = await createProfile();
             const reporterId = await createProfile();
             const moderator = await createProfile();
@@ -779,6 +780,85 @@ describe("ReportService", () => {
                 isClosed: false,
             });
             expect(await moderationNotifications(authorId)).toHaveLength(0);
+        });
+
+        it("clears a reported bio and passes the staff message to its author", async () => {
+            const authorId = await createProfile();
+            await source.query("UPDATE profile SET bio = ? WHERE userId = ?", [
+                "Offensive bio",
+                authorId,
+            ]);
+            const report = await createReport({
+                reporterId: await createProfile(),
+                authorId,
+                sourceType: ReportSourceType.PROFILE,
+                targetId: authorId,
+            });
+
+            await service.handle(await createProfile(), report.id, {
+                contentAction: ReportContentAction.REMOVE,
+                userAction: ReportUserAction.ALERT,
+                profileFields: [ReportProfileField.BIO],
+                authorMessage: "Your bio broke the rules.",
+            });
+
+            const [row] = await source.query(
+                "SELECT bio FROM profile WHERE userId = ?",
+                [authorId],
+            );
+            expect(row.bio).toBeNull();
+            const [notification] = await moderationNotifications(authorId);
+            expect(notification.payload).toMatchObject({
+                action: "alert",
+                contentRemoved: true,
+                safeReason: "Your bio broke the rules.",
+            });
+        });
+
+        it.each([
+            {
+                name: "profile fields while keeping the content",
+                sourceType: ReportSourceType.PROFILE,
+                dto: {
+                    contentAction: ReportContentAction.KEEP,
+                    userAction: ReportUserAction.SUSPEND,
+                    profileFields: [ReportProfileField.BIO],
+                },
+            },
+            {
+                name: "profile fields for another content type",
+                sourceType: ReportSourceType.POST,
+                dto: {
+                    contentAction: ReportContentAction.REMOVE,
+                    userAction: ReportUserAction.SUSPEND,
+                    profileFields: [ReportProfileField.BIO],
+                },
+            },
+            {
+                name: "a message on a dismissal",
+                sourceType: ReportSourceType.PROFILE,
+                dto: {
+                    contentAction: ReportContentAction.KEEP,
+                    userAction: ReportUserAction.NONE,
+                    authorMessage: "Never delivered",
+                },
+            },
+        ])("rejects $name", async ({ sourceType, dto }) => {
+            const authorId = await createProfile();
+            const report = await createReport({
+                reporterId: await createProfile(),
+                authorId,
+                sourceType,
+                targetId: authorId,
+            });
+
+            await expect(
+                service.handle(await createProfile(), report.id, dto),
+            ).rejects.toMatchObject({ status: 400 });
+            expect(auth.lockOut).not.toHaveBeenCalled();
+            expect(await storedReport(report.id)).toMatchObject({
+                isClosed: false,
+            });
         });
 
         it("rejects a ban by a mod, keeps the report open and sanctions nobody", async () => {

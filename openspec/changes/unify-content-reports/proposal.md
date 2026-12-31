@@ -27,7 +27,6 @@ Handling a report is also hard to reason about. One `action` describes what happ
 Not included:
 
 - **Hiding content or restoring it after removal.** Removal stays permanent for staff, as it is today. See design.md, decision 4.
-- Clearing a profile's username, bio or images from a report. `remove` is rejected for profiles.
 - Reporting collections, capture albums or awards suggestions.
 - Appeals, notifying reporters of the outcome, and automatic action based on report counts.
 

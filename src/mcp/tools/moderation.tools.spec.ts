@@ -806,7 +806,7 @@ describe("ModerationTools", () => {
         });
     });
 
-    it("refuses to preview removing a profile", async () => {
+    it("refuses to preview removing a whole profile and previews clearing its parts", async () => {
         reports.findDetailById.mockResolvedValue({
             ...detail,
             sourceType: ReportSourceType.PROFILE,
@@ -823,6 +823,31 @@ describe("ModerationTools", () => {
             text: expect.stringContaining("cannot be removed"),
         });
         expect(reports.handle).not.toHaveBeenCalled();
+
+        const input = {
+            report_id: 7,
+            content_action: "remove",
+            user_action: "alert",
+            profile_fields: ["bio", "banner"],
+            author_message: "Please change your bio.",
+        };
+        const preview = await toolsByName.get("handle_report")!.handler(input);
+        expect(preview.structuredContent).toMatchObject({
+            applied: false,
+            preview: {
+                author_message: "Please change your bio.",
+                effect: "permanently clears the profile's bio, banner and alerts the reported user; closes 2 open report(s)",
+            },
+        });
+        expect(reports.handle).not.toHaveBeenCalled();
+
+        await toolsByName
+            .get("handle_report")!
+            .handler({ ...input, confirm: true });
+        expect(reports.handle.mock.calls[0][2]).toMatchObject({
+            profileFields: ["bio", "banner"],
+            authorMessage: "Please change your bio.",
+        });
     });
 
     it("refuses an already closed report in the preview and in the handler", async () => {
